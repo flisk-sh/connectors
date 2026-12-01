@@ -41,13 +41,11 @@ describe('read actions', () => {
     expect((await res.json()).error).toBe('not_connected');
   });
 
-  test('platform and no-auth connectors answer 501 for now', async () => {
+  test('a platform connector without an adapter answers 501 for now', async () => {
     const h = harness({ fetch: createUpstream().fetch });
     const pod = await h.post('/api/call', { connector: 'fleet', action: 'pod', args: {} }, { auth: await appAuth(['spend']) });
     expect(pod.status).toBe(501);
     expect(await pod.json()).toEqual({ error: 'not wired yet' });
-    const maps = await h.post('/api/call', { connector: 'maps', action: 'places', args: {} }, { auth: await appAuth(['read']) });
-    expect(maps.status).toBe(501);
   });
 });
 

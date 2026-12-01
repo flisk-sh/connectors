@@ -1,0 +1,107 @@
+{
+  "service": "fleet-computers",
+  "title": "Computers",
+  "kind": "platform",
+  "origin": "https://fleet.flisk.si",
+  "auth": "fleet-key",
+  "note": "Fleet (fleet.flisk.si) runs the user's sandbox computers (pods) with the user's own provider keys. Those keys stay in fleet and never enter the connectors vault (ADR 0110). Connectors holds only FLEET_SERVICE_SECRET and passes the user as x-on-behalf-of. The adapter is worker/src/adapters/fleet-computers.js. The browser computer (src/browserpod.js in chat) is presentation only and is not a connector action.",
+  "platformEnv": ["FLEET_SERVICE_SECRET", "FLEET_URL", "APP_HOST"],
+  "capabilities": [
+    {
+      "id": "pod_create",
+      "title": "Start a computer",
+      "does": "Starts a pod on one of the user's own sandbox providers. The provider may bill while it runs.",
+      "access": "spend",
+      "http": "POST /v1/pods",
+      "input": {
+        "cpu": "optional: vCPUs, 1 to 16, default 2",
+        "ram": "optional: GB of memory, 1 to 64, default 4",
+        "public": "optional: true (default) so a port can later get a public link",
+        "order": "optional: provider ids to try, in this order",
+        "provider": "optional: this provider only (sent as order with one entry)"
+      }
+    },
+    {
+      "id": "pod_run",
+      "title": "Run a command",
+      "does": "Runs one shell command in a pod. It stops after 60 seconds.",
+      "access": "write",
+      "http": "POST /v1/pods/{id}/run",
+      "input": {
+        "id": "pod id",
+        "command": "shell command, 1 to 8000 characters"
+      }
+    },
+    {
+      "id": "pod_write_file",
+      "title": "Write a file",
+      "does": "Writes a file in a pod. The content is at most 256 KB per call.",
+      "access": "write",
+      "http": "PUT /v1/pods/{id}/files",
+      "input": {
+        "id": "pod id",
+        "path": "file path",
+        "content": "file content, at most 256 KB"
+      }
+    },
+    {
+      "id": "pod_read_file",
+      "title": "Read a file",
+      "does": "Reads a file from a pod.",
+      "access": "read",
+      "http": "GET /v1/pods/{id}/files",
+      "input": {
+        "id": "pod id",
+        "path": "file path"
+      }
+    },
+    {
+      "id": "pod_share",
+      "title": "Share a port",
+      "does": "Gives a port of a running pod a public link, for an app the user wants to show.",
+      "access": "write",
+      "http": "POST /v1/pods/{id}/public",
+      "input": {
+        "id": "pod id",
+        "port": "port number, 1 to 65535",
+        "startup": "optional: the command that starts the app on that port"
+      }
+    },
+    {
+      "id": "pod_stop",
+      "title": "Stop a computer",
+      "does": "Stops a pod.",
+      "access": "write",
+      "http": "DELETE /v1/pods/{id}",
+      "input": {
+        "id": "pod id"
+      }
+    },
+    {
+      "id": "pod_list",
+      "title": "List computers",
+      "does": "Lists the user's pods.",
+      "access": "read",
+      "http": "GET /v1/pods",
+      "input": {
+        "status": "optional filter"
+      }
+    },
+    {
+      "id": "connections",
+      "title": "Provider connections",
+      "does": "Lists the sandbox providers and whether the user has connected each one. No keys are returned.",
+      "access": "read",
+      "http": "GET /v1/connections",
+      "input": {}
+    },
+    {
+      "id": "providers",
+      "title": "Providers and prices",
+      "does": "Lists the sandbox providers fleet can use, with their names and prices. Public, no account needed.",
+      "access": "read",
+      "http": "GET /v1/prices",
+      "input": {}
+    }
+  ]
+}

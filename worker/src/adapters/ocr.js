@@ -1,0 +1,46 @@
+// OCR (ADR 0111): embedded text from PDFs, pure JS (pdf-text.js, ported from chat's src/ocr.js). No AI call here:
+// photo OCR needs the Workers AI binding and stays in chat (see connectors/ocr.json note).
+// Action: read_text {files: [{name, data}]} where data is base64. Answers one entry per file, in order:
+//   {name, isPdf, text}. A scan with no text layer gives text ''. A file that is not a PDF is reported with isPdf false.
+// Refusals (400): not a list of 1 to 5 files, a file with no data or bad base64, a file over 3 MB.
+import { extractPdfText } from '../pdf-text.js';
+
+export const MAX_FILES = 5;
+export const MAX_BYTES = 3 * 1024 * 1024;
+
+const badInput = (message) => Object.assign(new Error(message), { status: 400 });
+
+export function fromBase64(data) {
+  let bin;
+  try {
+    bin = atob(data.replace(/\s+/g, ''));
+  } catch {
+    throw badInput('file data must be base64');
+  }
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+const isPdfBytes = (bytes) => bytes.length >= 5 && String.fromCharCode(...bytes.subarray(0, 5)) === '%PDF-';
+
+export async function readText(args) {
+  const files = Array.isArray(args.files) ? args.files : null;
+  if (!files || files.length < 1 || files.length > MAX_FILES) throw badInput(`files must be a list of 1 to ${MAX_FILES} PDFs`);
+  const out = [];
+  for (const f of files) {
+    if (!f || typeof f !== 'object' || typeof f.data !== 'string' || !f.data) throw badInput('each file needs data (base64)');
+    const bytes = fromBase64(f.data);
+    if (bytes.length > MAX_BYTES) throw badInput('each file is at most 3 MB');
+    const name = typeof f.name === 'string' ? f.name.slice(0, 200) : '';
+    const isPdf = isPdfBytes(bytes);
+    out.push({ name, isPdf, text: isPdf ? await extractPdfText(bytes) : '' });
+  }
+  return { results: out };
+}
+
+// The gateway calls this. Only read_text exists; anything else is refused.
+export async function call({ action, args }) {
+  if (action !== 'read_text') throw badInput(`unknown ocr action: ${action}`);
+  return readText(args && typeof args === 'object' ? args : {});
+}
