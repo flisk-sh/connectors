@@ -29,6 +29,7 @@ Package exports: `./*` maps to `./*.js`. So `.../weather` is `weather.js` and `.
 | --- | --- | --- |
 | `words.js` | `POLITE`, `words(raw)` | Splits a command on whitespace and drops a leading polite phrase ("please", "can you", "could you", "tell me"). |
 | `weather.js` | `parseWeatherCommand(text)` | `what's the weather in X`, `weather for X`, `forecast at X`. Returns `{cmd: 'forecast', place}` or `null`. |
+| `github.js` | `parseGithubCommand(text)` | `open my pull requests`, `open pr 12`, `show issue 7 in owner/repo`, `open owner/repo#12`. Returns `{cmd, number, repo?}` or `null`. The app then calls the gateway: `github.my_pull_requests`, `github.get_pull_request`, `github.get_issue`, or `github.find_item_repo` when no repo is named. |
 
 A parser is for a fixed command. It is not for free text: a model reads free text and calls the gateway directly.
 Adding a parser means one file here, one test file next to it, and nothing in the Worker.
