@@ -10,13 +10,14 @@ export function statusOf(kind, row) {
   return 'not_connected';
 }
 
-export async function listConnections(db, login, catalog) {
-  const { results } = await db
-    .prepare('SELECT connector, status, grant_enc, revoked_at FROM grants WHERE login = ?')
-    .bind(login)
-    .all();
+// A guest (anon) has no grants and sees only the kind none connectors, which need no sign-in.
+export async function listConnections(db, login, catalog, { anon = false } = {}) {
+  const { results } = anon
+    ? { results: [] }
+    : await db.prepare('SELECT connector, status, grant_enc, revoked_at FROM grants WHERE login = ?').bind(login).all();
   const rows = new Map((results || []).map((r) => [r.connector, r]));
-  return catalog.names().map((name) => {
+  const names = anon ? catalog.names().filter((name) => catalog.get(name).kind === 'none') : catalog.names();
+  return names.map((name) => {
     const desc = catalog.get(name);
     return {
       name,

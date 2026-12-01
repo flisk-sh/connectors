@@ -187,7 +187,7 @@ export async function embedConnections(req, env, deps) {
 
   try {
     vaultKey(env);
-    return json(200, { connections: await listConnections(env.DB, claims.login, deps.catalog) });
+    return json(200, { connections: await listConnections(env.DB, claims.login, deps.catalog, { anon: claims.anon }) });
   } catch (err) {
     if (err instanceof VaultUnavailable) return json(503, { error: 'vault_unavailable' });
     throw err;

@@ -13,6 +13,8 @@ export const MAX_TTL_SECONDS = 300;
 export const SCOPES = ['read', 'write', 'spend', 'approve', 'manage'];
 export const APPS = ['chat', 'account', 'build', 'code'];
 const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
+// A guest: an anonymous chat visitor. Accepted, but claims.anon is true and the gateway limits it.
+const ANON_LOGIN = /^anon-[0-9a-f]{8,64}$/;
 
 export class AppTokenError extends Error {
   constructor(reason) {
@@ -49,7 +51,7 @@ export async function signAppToken(payload, secret) {
 }
 
 // Verify a token. `secrets` is the parsed env.APP_SECRETS object; `now` is unix seconds.
-// Returns the claims {app, login, exp, scopes} or throws AppTokenError(reason).
+// Returns the claims {app, login, exp, scopes} (plus anon: true for a guest login) or throws AppTokenError(reason).
 export async function verifyAppToken(token, { secrets, now }) {
   if (typeof token !== 'string') throw new AppTokenError('format');
   const parts = token.split('.');
@@ -86,7 +88,8 @@ export async function verifyAppToken(token, { secrets, now }) {
   if (exp > now + MAX_TTL_SECONDS) throw new AppTokenError('exp_too_far');
 
   const login = payload.login;
-  if (typeof login !== 'string' || !LOGIN.test(login) || /^anon-/i.test(login)) {
+  const anon = typeof login === 'string' && ANON_LOGIN.test(login);
+  if (typeof login !== 'string' || (!anon && (!LOGIN.test(login) || /^anon-/i.test(login)))) {
     throw new AppTokenError('login');
   }
 
@@ -95,5 +98,5 @@ export async function verifyAppToken(token, { secrets, now }) {
     throw new AppTokenError('scopes');
   }
 
-  return { app, login, exp, scopes };
+  return anon ? { app, login, exp, scopes, anon: true } : { app, login, exp, scopes };
 }

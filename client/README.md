@@ -48,3 +48,20 @@ Adding a parser means one file here, one test file next to it, and nothing in th
 - No network, no secrets, no global state. A parser takes text and returns a value.
 - Input over 200 characters is refused (`null`). Loops, not backtracking regexes, so a long input costs linear time.
 - Tests live next to the module (`*.test.js`) and run with `bun test ./client` from the repo root (also run by CI).
+
+## Use it from another app (package)
+
+The repo root is a package named `flisk-connectors`. An app can depend on it at a pinned commit:
+
+```json
+"dependencies": { "flisk-connectors": "github:flisk-sh/connectors#<commit>" }
+```
+
+Then import a parser by its path inside the repo (both forms work):
+
+```js
+import { parseWeatherCommand } from 'flisk-connectors/client/weather.js';
+import { words, POLITE } from 'flisk-connectors/client/words';
+```
+
+The package ships only `client/` and `connectors/` (see `files` in the root `package.json`). The catalog JSON is at `flisk-connectors/connectors/<name>.json`.

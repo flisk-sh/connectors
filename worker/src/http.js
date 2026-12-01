@@ -21,13 +21,18 @@ export function appSecrets(env) {
   }
 }
 
+// A guest (claims.anon, a chat visitor who is not signed in) may only read. Anything else answers 403 "sign in".
+export const SIGN_IN = { error: 'sign in' };
+
 // Verify the App token from "Authorization: App <token>". Returns {claims} or {response}.
 // With a scope, a token lacking it is 403. Without one, the token is only verified.
+// A guest passes only the read scope here; the gateway limits a guest's /api/call to kind none reads.
 export async function authenticate(req, env, deps, scope = null) {
   const header = req.headers.get('Authorization') || '';
   if (!header.startsWith('App ')) return { response: json(401, { error: 'unauthorized' }) };
   try {
     const claims = await verifyAppToken(header.slice(4).trim(), { secrets: appSecrets(env), now: deps.now() });
+    if (claims.anon && scope && scope !== 'read') return { response: json(403, SIGN_IN) };
     if (scope && !claims.scopes.includes(scope)) return { response: json(403, { error: 'scope' }) };
     return { claims };
   } catch (err) {

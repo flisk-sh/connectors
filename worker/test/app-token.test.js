@@ -65,6 +65,26 @@ describe('fa1 app tokens', () => {
     }
   });
 
+  test('a guest login anon-<8 to 64 lowercase hex> is accepted and marked anon', async () => {
+    for (const login of ['anon-0123abcd', `anon-${'f'.repeat(64)}`]) {
+      const token = await signAppToken(claims({ login }), SECRETS.chat);
+      const got = await verifyAppToken(token, { secrets: SECRETS, now: NOW });
+      expect(got).toEqual({ app: 'chat', login, exp: NOW + 60, scopes: ['read'], anon: true });
+    }
+  });
+
+  test('a login that only looks like a guest is refused (wrong length, case or characters)', async () => {
+    for (const login of ['anon-0123abc', `anon-${'a'.repeat(65)}`, 'anon-0123ABCD', 'anon-0123xyzw', 'anon-', 'anon-0123abcd-x']) {
+      const token = await signAppToken(claims({ login }), SECRETS.chat);
+      expect(await reason(verifyAppToken(token, { secrets: SECRETS, now: NOW }))).toBe('login');
+    }
+  });
+
+  test('an ordinary login has no anon claim', async () => {
+    const got = await verifyAppToken(await signAppToken(claims(), SECRETS.chat), { secrets: SECRETS, now: NOW });
+    expect('anon' in got).toBe(false);
+  });
+
   test('a token that is not fa1 or has the wrong shape is refused', async () => {
     expect(await reason(verifyAppToken('fa2.a.b', { secrets: SECRETS, now: NOW }))).toBe('format');
     expect(await reason(verifyAppToken('fa1.onlytwo', { secrets: SECRETS, now: NOW }))).toBe('format');

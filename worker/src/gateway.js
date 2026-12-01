@@ -12,7 +12,7 @@ import { encodeUtf8, bytesToB64url } from './base64url.js';
 import { ConnectionError, accessToken } from './oauth.js';
 import { runTool } from './upstream.js';
 import { listConnections } from './connections.js';
-import { json, NO_STORE } from './http.js';
+import { json, NO_STORE, SIGN_IN } from './http.js';
 import { loadGrant, markNeedsReconnect, vaultKey } from './vault.js';
 import { ADAPTERS } from './adapters.generated.js';
 
@@ -188,6 +188,9 @@ async function execute(ctx, desc, cap, login, input) {
 
 const refusedBody = (reason) => ({ status: 409, body: { error: reason } });
 
+// A guest may run only a read of a kind none connector (no sign-in, no vault, no platform key).
+const guestMayRun = (desc, cap) => desc.kind === 'none' && cap.access === 'read';
+
 // The one path for every action, used by /api/call and by the MCP "call" tool.
 // claims: {login, app, scopes}. Returns {status, body}.
 export async function runCall(ctx, claims, connector, action, args) {
@@ -196,6 +199,7 @@ export async function runCall(ctx, claims, connector, action, args) {
   if (!desc) return { status: 404, body: { error: 'unknown_connector' } };
   const cap = catalog.capability(connector, action);
   if (!cap) return { status: 404, body: { error: 'unknown_action' } };
+  if (claims.anon && !guestMayRun(desc, cap)) return { status: 403, body: SIGN_IN };
   if (cap.returnsSecret === true) return { status: 403, body: { error: 'secret_action' } };
 
   const scope = ACCESS_SCOPES[cap.access];
@@ -315,11 +319,12 @@ const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error
 async function toolCall(ctx, claims, name, args) {
   const { catalog } = ctx;
   if (name === 'list_connections') {
-    return { status: 200, body: { connections: await listConnections(ctx.db, claims.login, catalog) } };
+    return { status: 200, body: { connections: await listConnections(ctx.db, claims.login, catalog, { anon: claims.anon }) } };
   }
   if (name === 'describe') {
     const desc = catalog.get(args.connector);
     if (!desc) return { status: 404, body: { error: 'unknown_connector' } };
+    if (claims.anon && desc.kind !== 'none') return { status: 403, body: SIGN_IN };
     return {
       status: 200,
       body: {

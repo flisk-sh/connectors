@@ -45,8 +45,8 @@ The D1 binding is `DB` (database `flisk-connectors`, migration `migrations/0001_
 `token = "fa1." + b64url(payload) + "." + b64url(HMAC-SHA256(secret_for_app, "fa1." + b64url(payload)))`
 
 The payload is `{"app", "login", "exp", "scopes"}`. `exp` is at most 300 seconds ahead. Scopes are
-`read`, `write`, `spend`, `approve` and `manage`. The signature check is constant time. `anon-` logins are
-refused. Send it as `Authorization: App <token>`, or as the form field `t` on `/connect/<name>/start`.
+`read`, `write`, `spend`, `approve` and `manage`. The signature check is constant time. A guest login `anon-<8 to 64 hex>` is accepted
+with `anon: true` and may only run kind `none` reads (ADR 0006, Guests); other `anon-` logins are refused. Send it as `Authorization: App <token>`, or as the form field `t` on `/connect/<name>/start`.
 
 ## Grants
 

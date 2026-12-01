@@ -43,7 +43,7 @@ export async function handle(req, env, deps = {}) {
       const auth = await authenticate(req, env, d, 'read');
       if (auth.response) return auth.response;
       vaultKey(env);
-      return json(200, { connections: await listConnections(ctx.db, auth.claims.login, d.catalog) });
+      return json(200, { connections: await listConnections(ctx.db, auth.claims.login, d.catalog, { anon: auth.claims.anon }) });
     }
 
     if (pathname === '/api/call') {

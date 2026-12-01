@@ -131,6 +131,7 @@ export async function startConnect(req, ctx, desc) {
     if (err instanceof AppTokenError) return json(401, { error: 'unauthorized', reason: err.reason });
     throw err;
   }
+  if (claims.anon) return json(403, { error: 'sign in' });
   if (!claims.scopes.includes('manage')) return json(403, { error: 'scope' });
   const ret = safeReturnUrl(form.get('return'));
   if (!ret) return json(400, { error: 'return' });

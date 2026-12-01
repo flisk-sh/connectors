@@ -1,0 +1,11 @@
+{
+  "name": "flisk-connectors",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./client/*.js": "./client/*.js",
+    "./client/*": "./client/*.js",
+    "./connectors/*": "./connectors/*"
+  },
+  "files": ["client", "connectors"]
+}
