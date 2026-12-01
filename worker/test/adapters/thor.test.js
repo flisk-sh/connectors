@@ -1,0 +1,113 @@
+// The thor adapter (Thor Admin, read only) with a stubbed MCP server: the three pass-through reads, the composed discover_store, and the
+// refusals. The token is the user's own; the stub checks nothing else.
+import { describe, expect, test } from 'bun:test';
+import { call, DISCOVER_QUERY, jsonOf, projectSlugs } from '../../src/adapters/thor.js';
+
+const MCP = 'https://mcp.thorcommerce.io/mcp';
+const TOKEN = 'access-token-for-tests';
+
+// A stub MCP server: handlers[tool](arguments) gives the tool's result. Records each tools/call.
+function mcp(handlers, { refuse = false } = {}) {
+  const tools = [];
+  const fetch = async (url, init) => {
+    if (String(url) !== MCP) throw new Error(`unexpected url ${url}`);
+    if (refuse) return new Response('no', { status: 401 });
+    const msg = JSON.parse(init.body);
+    if (msg.id === undefined) return new Response(null, { status: 202 });
+    const headers = { 'content-type': 'application/json' };
+    if (msg.method === 'initialize') {
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2025-06-18', capabilities: {}, serverInfo: { name: 'stub', version: '1' } } }), { headers: { ...headers, 'mcp-session-id': 's1' } });
+    }
+    if (msg.method === 'tools/call') {
+      tools.push({ name: msg.params.name, arguments: msg.params.arguments });
+      const handler = handlers[msg.params.name];
+      if (!handler) return new Response('unknown tool', { status: 500 });
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: handler(msg.params.arguments) }), { headers });
+    }
+    return new Response('{}', { status: 200, headers });
+  };
+  return { fetch, tools };
+}
+const asText = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data) }] });
+
+describe('the pass-through reads', () => {
+  test('list_projects runs with the token and answers the MCP result unchanged', async () => {
+    const result = asText([{ slug: 'acme-shop' }]);
+    const s = mcp({ list_projects: () => result });
+    expect(await call({ action: 'projects_list', args: {}, token: TOKEN, fetch: s.fetch })).toEqual(result);
+    expect(s.tools).toEqual([{ name: 'list_projects', arguments: {} }]);
+  });
+
+  test('admin_query passes its arguments through to query_graphql', async () => {
+    const s = mcp({ query_graphql: () => asText({ stores: { nodes: [] } }) });
+    const args = { operation: 'AdminQuery', project: 'acme-shop', query: 'query X { stores { nodes { id } } }' };
+    await call({ action: 'admin_query', args, token: TOKEN, fetch: s.fetch });
+    expect(s.tools).toEqual([{ name: 'query_graphql', arguments: args }]);
+  });
+
+  test('schema_describe passes through to describe_schema', async () => {
+    const s = mcp({ describe_schema: () => asText({ types: [] }) });
+    await call({ action: 'schema_describe', args: { operation: 'DescribeSchema', project: 'acme-shop' }, token: TOKEN, fetch: s.fetch });
+    expect(s.tools[0].name).toBe('describe_schema');
+  });
+
+  test('an upstream error is a 502 and a refused token is a 401', async () => {
+    const broken = mcp({ list_projects: () => ({ isError: true, content: [] }) });
+    await expect(call({ action: 'projects_list', args: {}, token: TOKEN, fetch: async (u, i) => (JSON.parse(i.body).method === 'tools/call' ? new Response('x', { status: 500 }) : broken.fetch(u, i)) })).rejects.toMatchObject({ status: 502 });
+    const refused = mcp({}, { refuse: true });
+    await expect(call({ action: 'projects_list', args: {}, token: TOKEN, fetch: refused.fetch })).rejects.toMatchObject({ status: 401 });
+  });
+});
+
+describe('discover_store', () => {
+  const projects = () => ({ structuredContent: { projects: [{ slug: 'acme-shop' }, { slug: 'other-shop' }] } });
+  const stores = () => asText({ stores: { nodes: [{ id: 'st_1', name: 'Main' }] }, priceChannels: { nodes: [{ id: 'pc_1', currencyCode: 'EUR', countryCodes: ['DE'] }] } });
+
+  test('a known project answers its stores and price channels, from one fixed read-only query', async () => {
+    const s = mcp({ list_projects: projects, query_graphql: stores });
+    const out = await call({ action: 'discover_store', args: { project: 'acme-shop' }, token: TOKEN, fetch: s.fetch });
+    expect(out.project).toBe('acme-shop');
+    expect(out.data.stores.nodes[0].id).toBe('st_1');
+    expect(s.tools.map((t) => t.name)).toEqual(['list_projects', 'query_graphql']);
+    expect(s.tools[1].arguments).toEqual({ operation: 'AdminQuery', project: 'acme-shop', query: DISCOVER_QUERY });
+    expect(DISCOVER_QUERY).not.toMatch(/mutation|subscription/i);
+  });
+
+  test('a project the organization cannot reach is refused 400, and no Admin query is run', async () => {
+    const s = mcp({ list_projects: projects, query_graphql: stores });
+    await expect(call({ action: 'discover_store', args: { project: 'not-mine' }, token: TOKEN, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    expect(s.tools.map((t) => t.name)).toEqual(['list_projects']);
+  });
+
+  test('a project slug that is not a slug is refused 400 before any call', async () => {
+    const s = mcp({ list_projects: projects });
+    await expect(call({ action: 'discover_store', args: { project: '../x' }, token: TOKEN, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    expect(s.tools.length).toBe(0);
+  });
+
+  test('an answer that is not JSON still comes back, as null data', async () => {
+    const s = mcp({ list_projects: projects, query_graphql: () => ({ content: [{ type: 'text', text: 'plain' }] }) });
+    expect((await call({ action: 'discover_store', args: { project: 'acme-shop' }, token: TOKEN, fetch: s.fetch })).data).toBeNull();
+  });
+});
+
+describe('helpers and guards', () => {
+  test('jsonOf reads structuredContent, then the JSON text, else null', () => {
+    expect(jsonOf({ structuredContent: { a: 1 } })).toEqual({ a: 1 });
+    expect(jsonOf(asText([1]))).toEqual([1]);
+    expect(jsonOf({ content: [{ type: 'text', text: 'not json' }] })).toBeNull();
+    expect(jsonOf(null)).toBeNull();
+  });
+
+  test('projectSlugs keeps only well-formed slugs from a list or an object', () => {
+    expect(projectSlugs([{ slug: 'ok-1' }, { slug: 'Bad Slug' }, { name: 'x' }])).toEqual(['ok-1']);
+    expect(projectSlugs({ nodes: [{ slug: 'n-1' }] })).toEqual(['n-1']);
+    expect(projectSlugs({})).toEqual([]);
+  });
+
+  test('an unknown action and a missing token are refused 400', async () => {
+    const s = mcp({});
+    await expect(call({ action: 'delete_store', args: {}, token: TOKEN, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    await expect(call({ action: 'projects_list', args: {}, token: null, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+  });
+});

@@ -1,0 +1,58 @@
+// Thor Commerce Admin (connectors/thor.json, the merchant's read-only admin grant), with one composed action (ADR 0106).
+// The three MCP reads pass through unchanged (list_projects, describe_schema, query_graphql), so the gateway's MCP path and this adapter
+// answer the same. discover_store composes them: it checks the project is one the approved organization can reach, then reads its stores
+// and price channels with one fixed read-only Admin query, so a shop owner can pick the store id, price channel, country and currency.
+// The token is the user's access token from the vault (refreshed by the gateway); it is never returned or logged.
+import { CATALOG } from '../catalog.generated.js';
+import { runTool } from '../upstream.js';
+
+const desc = CATALOG.thor;
+const PASS_THROUGH = { projects_list: 'list_projects', schema_describe: 'describe_schema', admin_query: 'query_graphql' };
+const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const bad = (message) => Object.assign(new Error(message), { status: 400 });
+
+// Read-only: the words "mutation" and "subscription" are refused by the gateway for every read, and this query uses neither.
+export const DISCOVER_QUERY = 'query DiscoverStore { stores { nodes { id name } } priceChannels { nodes { id name currencyCode countryCodes } } }';
+
+// One MCP tools/call. A refused token is 401 (the gateway refreshes once, then asks for a reconnect); anything else upstream is 502.
+async function mcp(fetchImpl, token, tool, args) {
+  const out = await runTool(desc, fetchImpl, token, tool, args);
+  if (out.status === 401) throw Object.assign(new Error('upstream rejected the token'), { status: 401 });
+  if (out.status !== 200) throw Object.assign(new Error(out.error || `upstream HTTP ${out.status}`), { status: 502 });
+  return out.result;
+}
+
+// The JSON an MCP tool answered with: its structuredContent, else the JSON text of its first text part, else null.
+export function jsonOf(result) {
+  if (result && result.structuredContent !== undefined) return result.structuredContent;
+  const text = result && Array.isArray(result.content) ? result.content.find((c) => c && c.type === 'text')?.text : undefined;
+  if (typeof text !== 'string') return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+// The project slugs list_projects answered with (a list, or an object with projects or nodes).
+export function projectSlugs(data) {
+  const list = Array.isArray(data) ? data : Array.isArray(data?.projects) ? data.projects : Array.isArray(data?.nodes) ? data.nodes : [];
+  return list.map((p) => p && p.slug).filter((s) => typeof s === 'string' && SLUG.test(s));
+}
+
+async function discoverStore(fetchImpl, token, input) {
+  const project = input.project;
+  if (typeof project !== 'string' || !SLUG.test(project)) throw bad('project must be the Thor project slug from projects_list');
+  const known = projectSlugs(jsonOf(await mcp(fetchImpl, token, 'list_projects', {})));
+  if (!known.includes(project)) throw bad('that project is not one the connected organization can reach');
+  const result = await mcp(fetchImpl, token, 'query_graphql', { operation: 'AdminQuery', project, query: DISCOVER_QUERY });
+  return { project, data: jsonOf(result) };
+}
+
+export async function call({ action, args, token, fetch: fetchImpl }) {
+  const input = args && typeof args === 'object' ? args : {};
+  if (!token) throw bad('This connection has no token.');
+  if (action in PASS_THROUGH) return mcp(fetchImpl, token, PASS_THROUGH[action], input);
+  if (action === 'discover_store') return discoverStore(fetchImpl, token, input);
+  throw bad(`unknown thor action: ${action}`);
+}
