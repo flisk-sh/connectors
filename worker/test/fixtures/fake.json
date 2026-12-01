@@ -1,0 +1,30 @@
+{
+  "service": "fake",
+  "origin": "https://fake-provider.example",
+  "auth": "login.flisk.si",
+  "connect": "fake",
+  "kind": "oauth",
+  "oauth": {
+    "authorize": "https://fake-provider.example/oauth2/authorize",
+    "token": "https://fake-provider.example/oauth2/token",
+    "scope": "openid offline_access",
+    "resource": "https://fake-provider.example/mcp",
+    "pkce": "S256",
+    "client": "https://connectors.flisk.si/oauth/fake-client.json",
+    "redirect": "https://connectors.flisk.si/oauth/fake/callback"
+  },
+  "mcp": "https://fake-provider.example/mcp",
+  "note": "Test fixture: an OAuth MCP connector with one read action.",
+  "capabilities": [
+    {
+      "id": "items_list",
+      "title": "List items",
+      "does": "Lists items for the approved account.",
+      "access": "read",
+      "http": "POST /read",
+      "graphql": false,
+      "mcpTool": "list_items",
+      "input": {}
+    }
+  ]
+}

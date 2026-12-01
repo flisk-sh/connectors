@@ -1,0 +1,9 @@
+{
+  "name": "flisk-connectors",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun scripts/build-catalog.mjs",
+    "test": "bun run build && bun test"
+  }
+}

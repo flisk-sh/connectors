@@ -1,0 +1,20 @@
+name = "flisk-connectors"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# Secrets (never in this file; set with `bunx wrangler@4 secret put <NAME>`):
+#   VAULT_KEY    master key for the grant vault (HKDF input). Missing -> 503.
+#   APP_SECRETS  JSON object {"chat":"...","account":"...","build":"...","code":"..."}
+#                one HMAC secret per app, used to verify fa1 app tokens.
+
+[vars]
+PUBLIC_ORIGIN = "https://connectors.flisk.si"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "flisk-connectors"
+database_id = "TO_BE_SET"
+
+[[routes]]
+pattern = "connectors.flisk.si"
+custom_domain = true

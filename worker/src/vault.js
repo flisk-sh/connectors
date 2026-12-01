@@ -1,0 +1,148 @@
+// The grant vault: one sealed grant per (login, connector) in D1 table `grants`.
+//
+// grant_enc = "v1." + b64url(iv) + "." + b64url(ciphertext)
+//   AES-GCM, 96-bit random iv, key = HKDF-SHA256(env.VAULT_KEY, salt "flisk-connectors-v1",
+//   info "grant:<login>:<connector>"), additionalData "<login>|<connector>".
+// A missing or empty VAULT_KEY throws VaultUnavailable (the handler answers 503). Never an empty key.
+
+import { b64urlToBytes, bytesToB64url, encodeUtf8 } from './base64url.js';
+
+const SALT = 'flisk-connectors-v1';
+const VERSION = 'v1';
+
+export class VaultUnavailable extends Error {
+  constructor() {
+    super('vault unavailable: VAULT_KEY is not set');
+    this.name = 'VaultUnavailable';
+  }
+}
+
+export class VaultError extends Error {
+  constructor(reason) {
+    super(`vault refused: ${reason}`);
+    this.name = 'VaultError';
+    this.reason = reason;
+  }
+}
+
+function vaultKey(env) {
+  const key = env && env.VAULT_KEY;
+  if (typeof key !== 'string' || key.length === 0) throw new VaultUnavailable();
+  return key;
+}
+
+async function grantKey(env, login, connector) {
+  const ikm = await crypto.subtle.importKey('raw', encodeUtf8(vaultKey(env)), 'HKDF', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: encodeUtf8(SALT),
+      info: encodeUtf8(`grant:${login}:${connector}`),
+    },
+    ikm,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  );
+}
+
+const aad = (login, connector) => encodeUtf8(`${login}|${connector}`);
+
+export async function sealGrant(env, login, connector, grant) {
+  const key = await grantKey(env, login, connector);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv, additionalData: aad(login, connector) },
+      key,
+      encodeUtf8(JSON.stringify(grant)),
+    ),
+  );
+  return `${VERSION}.${bytesToB64url(iv)}.${bytesToB64url(ct)}`;
+}
+
+// Throws VaultError when the value is not ours or was sealed for another login/connector.
+export async function openGrant(env, login, connector, sealed) {
+  const parts = typeof sealed === 'string' ? sealed.split('.') : [];
+  if (parts.length !== 3 || parts[0] !== VERSION) throw new VaultError('format');
+  const key = await grantKey(env, login, connector);
+  let plain;
+  try {
+    plain = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: b64urlToBytes(parts[1]), additionalData: aad(login, connector) },
+      key,
+      b64urlToBytes(parts[2]),
+    );
+  } catch {
+    throw new VaultError('auth');
+  }
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+
+const isoOf = (now) => new Date(now * 1000).toISOString();
+const changesOf = (res) => (res && res.meta ? res.meta.changes : (res && res.changes) || 0);
+
+// Row for one (login, connector), with the grant opened when it exists and is not revoked.
+export async function loadGrant(db, env, login, connector) {
+  const row = await db
+    .prepare('SELECT * FROM grants WHERE login = ? AND connector = ?')
+    .bind(login, connector)
+    .first();
+  if (!row) return null;
+  if (!row.grant_enc || row.revoked_at) return { row, grant: null };
+  return { row, grant: await openGrant(env, login, connector, row.grant_enc) };
+}
+
+// Store (or replace) the sealed grant and mark the row ok.
+export async function saveGrant(db, env, login, connector, grant, now) {
+  const sealed = await sealGrant(env, login, connector, grant);
+  const expires = typeof grant.expires === 'number' ? Math.floor(grant.expires) : null;
+  await db
+    .prepare(
+      `INSERT INTO grants (login, connector, grant_enc, key_version, access_expires_at, refresh_version, status, last_error, updated, revoked_at)
+       VALUES (?, ?, ?, 1, ?, 0, 'ok', NULL, ?, NULL)
+       ON CONFLICT(login, connector) DO UPDATE SET
+         grant_enc = excluded.grant_enc,
+         access_expires_at = excluded.access_expires_at,
+         status = 'ok',
+         last_error = NULL,
+         updated = excluded.updated,
+         revoked_at = NULL`,
+    )
+    .bind(login, connector, sealed, expires, isoOf(now))
+    .run();
+}
+
+// Compare-and-set used before a refresh: bumps refresh_version only if it still equals `expected`.
+// Returns true when this caller won the refresh; false means re-read the row and use the stored token.
+export async function claimRefresh(db, login, connector, expected) {
+  const res = await db
+    .prepare(
+      'UPDATE grants SET refresh_version = refresh_version + 1 WHERE login = ? AND connector = ? AND refresh_version = ?',
+    )
+    .bind(login, connector, expected)
+    .run();
+  return changesOf(res) > 0;
+}
+
+export async function markNeedsReconnect(db, login, connector, error, now) {
+  await db
+    .prepare("UPDATE grants SET status = 'needs_reconnect', last_error = ?, updated = ? WHERE login = ? AND connector = ?")
+    .bind(String(error || 'refresh failed').slice(0, 500), isoOf(now), login, connector)
+    .run();
+}
+
+// Revoke every grant of one login: the sealed grant is deleted and each row is marked revoked.
+// Returns the number of rows changed.
+export async function revokeAll(db, login, now) {
+  const res = await db
+    .prepare(
+      "UPDATE grants SET grant_enc = NULL, status = 'revoked', revoked_at = ?, updated = ? WHERE login = ?",
+    )
+    .bind(isoOf(now), isoOf(now), login)
+    .run();
+  return changesOf(res);
+}
+
+export { vaultKey };
