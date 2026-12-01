@@ -36,3 +36,12 @@ test('a POST read needs graphql: true, a GET read does not', () => {
   assert.equal(problems('x.json', withAction({ http: 'POST /storefront/graphql' })).length, 1);
   assert.deepEqual(problems('x.json', withAction({ http: 'GET /categories' })), []);
 });
+
+// Login-run OAuth connectors (thor): the flow's addresses live here, never a secret, and every read names its MCP tool.
+import { readFileSync } from 'node:fs';
+const thor = JSON.parse(readFileSync(new URL('connectors/thor.json', import.meta.url), 'utf8'));
+test('thor is valid', () => assert.deepEqual(problems('thor.json', thor), []));
+test('an oauth block with a secret is refused', () => assert.ok(problems('thor.json', { ...thor, oauth: { ...thor.oauth, client_secret: 'x' } }).some((p) => /secret/.test(p))));
+test('an oauth block without PKCE is refused', () => assert.ok(problems('thor.json', { ...thor, oauth: { ...thor.oauth, pkce: undefined } }).some((p) => /pkce/.test(p))));
+test('a read without its mcpTool is refused', () => assert.ok(problems('thor.json', { ...thor, capabilities: [{ ...thor.capabilities[0], mcpTool: undefined }] }).some((p) => /mcpTool/.test(p))));
+test('thor has no write tool', () => assert.ok(thor.capabilities.every((c) => c.access === 'read' && c.mcpTool !== 'mutate_graphql')));

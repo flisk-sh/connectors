@@ -15,9 +15,17 @@ export function problems(file, m) {
   if (!AUTH.includes(m.auth)) out.push(`auth must be one of: ${AUTH.join(', ')}`);
   if (!Array.isArray(m.capabilities) || !m.capabilities.length) return [...out, 'capabilities must be a non-empty list'];
   if (m.auth === 'login.flisk.si' && !m.connect) out.push('connect is required when auth is login.flisk.si');
+  if (m.oauth !== undefined) {
+    const o = m.oauth;
+    if (m.auth !== 'login.flisk.si') out.push('oauth is only for auth login.flisk.si (login runs the flow)');
+    for (const k of ['authorize', 'token', 'client', 'redirect']) if (!/^https:\/\//.test(o?.[k] || '')) out.push(`oauth.${k} must be an https address`);
+    if (o?.pkce !== 'S256') out.push('oauth.pkce must be S256 (public client, no secret)');
+    if (o && Object.keys(o).some((k) => /secret|key|password/i.test(k))) out.push('oauth must not hold a secret');
+  }
   const seen = new Set();
   for (const c of m.capabilities) {
     if (!c.id || !c.title || !c.does) out.push(`${c.id || '?'}: needs id, title and does`);
+    if (m.oauth && m.mcp && c.access === 'read' && typeof c.mcpTool !== 'string') out.push(`${c.id}: a read on an MCP connector names its mcpTool (login allows only these)`);
     if (seen.has(c.id)) out.push(`${c.id}: id is used twice`);
     seen.add(c.id);
     if (!/^(GET|POST|PUT|PATCH|DELETE) \//.test(c.http || '')) out.push(`${c.id}: http must be a method and a path`);

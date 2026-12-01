@@ -1,14 +1,18 @@
-// fleet.json also lives in flisk-sh/chat. Fails when the two differ. Run: node check-chat-copy.mjs
+// Some descriptions also live in another repo, which reads them at run time. Fails when a copy differs.
+// Run: node check-chat-copy.mjs
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 
-const res = await fetch('https://raw.githubusercontent.com/flisk-sh/chat/main/capabilities/fleet.json');
-if (res.status === 404) {
-  console.log('chat has no capabilities/fleet.json on main yet: nothing to compare');
-} else if (!res.ok) {
-  console.error(`could not read chat's copy: ${res.status}`);
-  process.exit(1);
-} else if (!isDeepStrictEqual(await res.json(), JSON.parse(readFileSync(new URL('connectors/fleet.json', import.meta.url), 'utf8')))) {
-  console.error('connectors/fleet.json differs from chat/capabilities/fleet.json');
-  process.exit(1);
-} else console.log('fleet.json matches chat');
+const COPIES = [
+  ['fleet.json', 'https://raw.githubusercontent.com/flisk-sh/chat/main/capabilities/fleet.json'],
+  ['thor.json', 'https://raw.githubusercontent.com/flisk-sh/login/main/connectors/thor.json'],
+];
+let bad = 0;
+for (const [file, url] of COPIES) {
+  const res = await fetch(url);
+  if (res.status === 404) { console.log(`${file}: no copy at ${url} yet, nothing to compare`); continue; }
+  if (!res.ok) { console.error(`${file}: could not read the copy (${res.status})`); bad++; continue; }
+  if (!isDeepStrictEqual(await res.json(), JSON.parse(readFileSync(new URL(`connectors/${file}`, import.meta.url), 'utf8')))) { console.error(`${file}: differs from ${url}`); bad++; }
+  else console.log(`${file}: matches`);
+}
+process.exit(bad ? 1 : 0);

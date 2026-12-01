@@ -10,6 +10,7 @@ calls a service or enforces approval.
 | [fleet](connectors/fleet.json) | fleet API key | 6 |
 | [host](connectors/host.json) | host API key | 5 |
 | [github](connectors/github.json) | login.flisk.si, `connect=github-read` | 9 (read only) |
+| [thor](connectors/thor.json) | login.flisk.si, `connect=thor` (Thor OAuth, PKCE, built) | 3 (Admin reads via Thor MCP; no write) |
 | [commerce](connectors/commerce.json) | login.flisk.si, `connect=commerce-storefront` (not built in login yet) | 7 (Thor prices and hosted checkout; no pay or order action) |
 | [linear](connectors/linear.json) | Linear OAuth (moving to login.flisk.si) | 5 |
 | [google-maps](connectors/google-maps.json) | Google API key, billed | 2 |
@@ -30,6 +31,10 @@ Commerce (Thor) is described only. `flisk-sh/login` has no `connect=commerce-sto
 
 GitHub (read only) is built: see [flisk-sh/login](https://github.com/flisk-sh/login). Linear still runs inside `flisk-sh/chat` (its own OAuth app and `linear_tokens` table) and is the next one to move into `login`.
 
+## A connector login runs (Thor today)
+
+Anything can be a connector. For one that signs in with OAuth, the description holds everything provider-specific: the `oauth` block (authorize and token addresses, scope, RFC 8707 `resource`, PKCE, the client document and the redirect), the `mcp` server, and which MCP tools are allowed (`capabilities[].mcpTool` of the read actions). `flisk-sh/login` keeps a copy at `connectors/thor.json` and builds the flow and its allow list from it, so adding a provider is a description plus a `connect` name, not new code. There is never a client secret: public PKCE clients only. The merchant approves once on the provider's page; nobody types an id or a token.
+
 ## Format
 
 | Field | Meaning |
@@ -41,12 +46,13 @@ GitHub (read only) is built: see [flisk-sh/login](https://github.com/flisk-sh/lo
 | `capabilities[].id`, `title`, `does` | What the action is |
 | `capabilities[].http` | Method and path |
 | `capabilities[].access` | `read`, `write` (changes something) or `spend` (may cost money) |
-| `mcp`, `capabilities[].mcpTool` | Optional: the service's MCP server and the tool there that does the same action |
+| `oauth` | Optional, for `login.flisk.si` connectors login signs in to: `authorize`, `token`, `scope`, `resource`, `pkce` (`S256`), `client`, `redirect`. Never a secret |
+| `mcp`, `capabilities[].mcpTool` | Optional: the service's MCP server and the tool there that does the same action. Required on every read when `oauth` and `mcp` are both set: login runs only those tools |
 | `capabilities[].returnsSecret` | `true` when the answer holds a credential. Do not log it or show it to a model |
 
 `access` and `returnsSecret` are labels. Whatever uses a connector has to act on them.
 
-`fleet.json` is also in `flisk-sh/chat` as `capabilities/fleet.json`. `maps.json` is a copy of `docs/capabilities.json` in `flisk-sh/maps`, which chat syncs as `capabilities/maps.json`. `check-chat-copy.mjs` fails when the two differ; CI runs it on pushes, pull requests and daily. It does not copy changes.
+`fleet.json` is also in `flisk-sh/chat` as `capabilities/fleet.json`, and `thor.json` is in `flisk-sh/login` as `connectors/thor.json`. `maps.json` is a copy of `docs/capabilities.json` in `flisk-sh/maps`, which chat syncs as `capabilities/maps.json`. `check-chat-copy.mjs` fails when the two differ; CI runs it on pushes, pull requests and daily. It does not copy changes.
 
 ## Check
 
