@@ -1,0 +1,94 @@
+// Google Drive (kind oauth, ADR 0103). The user approves drive.metadata.readonly once; the gateway passes their token.
+// Actions: search_files (full-text search), open_file (exact name, returns the web link) and open_drive (a fixed URL, no call).
+// Drive's q language: text inside '...' has \ and ' escaped, so user text cannot close the string.
+// Errors: 401 makes the gateway refresh once, then ask for a reconnect. 403 insufficientPermissions is reported as 401
+// (a missing scope needs a reconnect). Any other 403, 429 or 5xx is a plain upstream error.
+// Gated: nothing runs unless the Worker env has GDRIVE_ENABLED set to 'true' (default off, ADR 0103 step 1).
+// The fetch is the one the gateway passes in, so tests stub it. Redirects are never followed.
+
+const FILES = 'https://www.googleapis.com/drive/v3/files';
+const MY_DRIVE = 'https://drive.google.com/drive/my-drive';
+const TIMEOUT_MS = 5000;
+const MAX_TEXT = 200;
+const FIELDS = 'files(id,name,mimeType,webViewLink,modifiedTime)';
+
+const fail = (status, message) => Object.assign(new Error(message), { status });
+
+// Escapes a value for a Drive q string literal: backslash first, then the single quote.
+export const escapeQ = (text) => String(text).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+
+function text(value, name) {
+  const s = typeof value === 'string' ? value.trim() : '';
+  if (!s || s.length > MAX_TEXT) throw fail(400, `${name} must be 1 to ${MAX_TEXT} characters`);
+  return s;
+}
+
+// One Drive file as the gateway answers it.
+export function toFile(f) {
+  return {
+    id: typeof f.id === 'string' ? f.id : '',
+    name: typeof f.name === 'string' ? f.name : '',
+    mimeType: typeof f.mimeType === 'string' ? f.mimeType : '',
+    url: typeof f.webViewLink === 'string' ? f.webViewLink : null,
+    modifiedTime: typeof f.modifiedTime === 'string' ? f.modifiedTime : null,
+  };
+}
+
+// One GET on the Drive files endpoint. Throws an Error whose status tells the gateway what to do.
+async function driveGet(fetchImpl, token, params) {
+  let r;
+  try {
+    r = await fetchImpl(`${FILES}?${params}`, {
+      method: 'GET',
+      headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch {
+    throw fail(502, 'Google Drive unreachable');
+  }
+  if (r.ok) {
+    const j = await r.json().catch(() => null);
+    if (!j || typeof j !== 'object') throw fail(502, 'Google Drive gave no JSON');
+    return j;
+  }
+  if (r.status === 401) throw fail(401, 'Google Drive refused the token');
+  if (r.status === 403) {
+    const body = await r.json().catch(() => null);
+    const reasons = Array.isArray(body?.error?.errors) ? body.error.errors.map((e) => e?.reason) : [];
+    if (reasons.includes('insufficientPermissions')) throw fail(401, 'Google Drive needs a new grant');
+    throw fail(502, 'Google Drive refused the request (HTTP 403)');
+  }
+  if (r.status === 429) throw fail(502, 'Google Drive rate limit reached; try again later');
+  throw fail(502, `Google Drive HTTP ${r.status}`);
+}
+
+async function searchFiles(args, { fetch: fetchImpl, token }) {
+  const query = text(args.query, 'query');
+  const q = `fullText contains '${escapeQ(query)}' and trashed = false`;
+  const j = await driveGet(fetchImpl, token, new URLSearchParams({ q, fields: FIELDS, pageSize: '10' }));
+  const files = Array.isArray(j.files) ? j.files : [];
+  return { files: files.map(toFile) };
+}
+
+async function openFile(args, { fetch: fetchImpl, token }) {
+  const name = text(args.name, 'name');
+  const q = `name = '${escapeQ(name)}' and trashed = false`;
+  const j = await driveGet(fetchImpl, token, new URLSearchParams({ q, fields: 'files(webViewLink)', pageSize: '1' }));
+  const first = Array.isArray(j.files) ? j.files[0] : null;
+  return { url: first && typeof first.webViewLink === 'string' ? first.webViewLink : null };
+}
+
+// Makes no call: the fixed My Drive URL.
+const openDrive = () => ({ url: MY_DRIVE });
+
+// The gateway calls this. action is the catalog id; anything else is refused.
+export async function call({ action, args, env, fetch: fetchImpl, token }) {
+  if (!env || env.GDRIVE_ENABLED !== 'true') throw fail(503, 'Google Drive is not enabled yet');
+  const input = args && typeof args === 'object' ? args : {};
+  const ctx = { fetch: fetchImpl, token };
+  if (action === 'search_files') return searchFiles(input, ctx);
+  if (action === 'open_file') return openFile(input, ctx);
+  if (action === 'open_drive') return openDrive();
+  throw fail(400, `unknown google-drive action: ${action}`);
+}
