@@ -1,113 +1,67 @@
 {
   "service": "github",
   "kind": "oauth",
-  "origin": "https://login.flisk.si/github",
-  "auth": "login.flisk.si",
-  "connect": "github-read",
+  "origin": "https://github.com",
+  "auth": "github-oauth",
+  "note": "The user's own GitHub account (ADR 0102). Sign-in asks GitHub for public_repo, the same scope chat asks for today. The provider app is not registered yet: provider app not registered yet, so the oauth client id is set by the owner when it exists (a second OAuth app for connectors, ADR 0102 step 4). The adapter is worker/src/adapters/github.js. Reads only here; git_credential returns a secret and the gateway refuses it, so it is reachable only from an internal caller.",
   "oauth": {
     "authorize": "https://github.com/login/oauth/authorize",
     "token": "https://github.com/login/oauth/access_token",
-    "scope": "repo read:org",
+    "scope": "public_repo",
     "pkce": "S256",
     "client": "https://connectors.flisk.si/oauth/github-client.json",
     "redirect": "https://connectors.flisk.si/oauth/github/callback"
   },
-  "note": "Read-only. A site asks login.flisk.si for connect=github-read, receives a grant after the visitor signs in, and calls these paths on login.flisk.si/github/<path> with Authorization: Bearer <grant>. login makes the GitHub call and enforces GET and this list. Server to server only; the grant lasts 8 hours. Writes are not part of this connector.",
   "capabilities": [
     {
-      "id": "repos_list",
-      "title": "List repositories",
-      "does": "Lists repositories the signed-in user owns or can reach.",
+      "id": "my_pull_requests",
+      "title": "My pull requests",
+      "does": "Lists the open pull requests the signed-in GitHub user authored, and the ones waiting for their review (up to 10 each, newest first). Public repositories only as scoped by the grant.",
       "access": "read",
-      "http": "GET /user/repos",
+      "http": "GET /search/issues?q=is:pr is:open author:{login}",
       "input": {}
     },
     {
-      "id": "orgs_list",
-      "title": "List organisations",
-      "does": "Lists the organisations the signed-in user belongs to.",
+      "id": "get_pull_request",
+      "title": "Get a pull request",
+      "does": "Reads one pull request: title, state, author, branches, size, comments, body excerpt and the check-run totals of its head commit.",
       "access": "read",
-      "http": "GET /user/orgs",
+      "http": "GET /repos/{repo}/pulls/{number}",
+      "input": {
+        "repo": "owner/repo",
+        "number": "the pull request number"
+      }
+    },
+    {
+      "id": "get_issue",
+      "title": "Get an issue",
+      "does": "Reads one issue: title, state, author, labels, comment count and body excerpt. A number that is a pull request reports isPullRequest.",
+      "access": "read",
+      "http": "GET /repos/{repo}/issues/{number}",
+      "input": {
+        "repo": "owner/repo",
+        "number": "the issue number"
+      }
+    },
+    {
+      "id": "find_item_repo",
+      "title": "Find the repository of a number",
+      "does": "Finds which of the user's own pull requests and issues carries this number, and returns the repositories it appears in (zero, one or more).",
+      "access": "read",
+      "http": "GET /search/issues?q=involves:{login}",
+      "input": {
+        "number": "the pull request or issue number",
+        "kind": "optional: pr or issue"
+      }
+    },
+    {
+      "id": "git_credential",
+      "title": "Git credential for a task computer",
+      "does": "Returns the user's GitHub login and token so a task computer can run git and gh as them. Internal only: the gateway refuses it, because the answer is a secret.",
+      "access": "read",
+      "http": "GET /user",
+      "returnsSecret": true,
       "input": {}
-    },
-    {
-      "id": "org_repos",
-      "title": "List an organisation's repositories",
-      "does": "Lists repositories of an organisation the signed-in user can see, newest push first.",
-      "access": "read",
-      "http": "GET /orgs/{org}/repos",
-      "input": {
-        "org": "organisation login"
-      }
-    },
-    {
-      "id": "pulls_search",
-      "title": "Search pull requests",
-      "does": "Searches issues and pull requests the signed-in user can see, for example open PRs of an organisation.",
-      "access": "read",
-      "http": "GET /search/issues?q={q}",
-      "input": {
-        "q": "GitHub search query, e.g. is:pr is:open org:flisk-sh"
-      }
-    },
-    {
-      "id": "pulls_list",
-      "title": "List a repository's pull requests",
-      "does": "Lists pull requests of one repository.",
-      "access": "read",
-      "http": "GET /repos/{owner}/{repo}/pulls",
-      "input": {
-        "owner": "account",
-        "repo": "repository"
-      }
-    },
-    {
-      "id": "workflow_runs",
-      "title": "List workflow runs",
-      "does": "Lists runs of one workflow file, for example the GEL runs of a repository.",
-      "access": "read",
-      "http": "GET /repos/{owner}/{repo}/actions/workflows/{workflow}/runs",
-      "input": {
-        "owner": "account",
-        "repo": "repository",
-        "workflow": "workflow file name, e.g. gel.yml"
-      }
-    },
-    {
-      "id": "run_jobs",
-      "title": "List the jobs of a run",
-      "does": "Lists the jobs of one workflow run and how each ended.",
-      "access": "read",
-      "http": "GET /repos/{owner}/{repo}/actions/runs/{run}/jobs",
-      "input": {
-        "owner": "account",
-        "repo": "repository",
-        "run": "run number"
-      }
-    },
-    {
-      "id": "job_logs",
-      "title": "Read a job log",
-      "does": "Reads the plain-text log of one job, for example to see which GEL guards failed.",
-      "access": "read",
-      "http": "GET /repos/{owner}/{repo}/actions/jobs/{job}/logs",
-      "input": {
-        "owner": "account",
-        "repo": "repository",
-        "job": "job number"
-      }
-    },
-    {
-      "id": "check_annotations",
-      "title": "Read a check run's annotations",
-      "does": "Reads the failure annotations of a check run, which say why a job never started (billing, runner).",
-      "access": "read",
-      "http": "GET /repos/{owner}/{repo}/check-runs/{check}/annotations",
-      "input": {
-        "owner": "account",
-        "repo": "repository",
-        "check": "check run number"
-      }
     }
   ]
 }

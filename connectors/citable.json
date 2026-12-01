@@ -1,0 +1,19 @@
+{
+  "service": "citable",
+  "kind": "none",
+  "origin": "https://citable.flisk.si",
+  "auth": "none",
+  "note": "AI search check (ADR 0111, ported from chat's capabilities/citable.json). No key, no user grant: a plain GET through the generic transport. The page URL is a call arg and is never logged for kind none.",
+  "capabilities": [
+    {
+      "id": "check",
+      "title": "AI search check",
+      "does": "Scores whether AI search can read and cite a page, with the fixes that matter most. Returns a score from 0 to 100, a grade from A to F, and a list of checks, each with a title, a status and a summary.",
+      "access": "read",
+      "http": "GET https://citable.flisk.si/api/check?url={url}",
+      "input": {
+        "url": "the page to check"
+      }
+    }
+  ]
+}

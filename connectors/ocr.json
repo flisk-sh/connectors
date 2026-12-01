@@ -1,0 +1,19 @@
+{
+  "service": "ocr",
+  "kind": "none",
+  "origin": "https://connectors.flisk.si",
+  "auth": "none",
+  "note": "Text from PDFs (ADR 0111, from chat's src/ocr.js). Pure JS, no key, no AI binding: photo OCR needs the Workers AI binding, which the gateway does not pass to adapters (only string platformEnv), so it stays in chat for now. The adapter is worker/src/adapters/ocr.js.",
+  "capabilities": [
+    {
+      "id": "read_text",
+      "title": "Read text from PDFs",
+      "does": "Pulls the embedded text out of up to 5 PDF files (each at most 3 MB) and returns it per file. Scanned PDFs with no text layer come back empty. Files that are not PDFs are reported, not read.",
+      "access": "read",
+      "http": "GET /read-text",
+      "input": {
+        "files": "list of 1 to 5 objects { name, data } where data is the PDF as base64"
+      }
+    }
+  ]
+}
