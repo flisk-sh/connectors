@@ -9,6 +9,8 @@
 //   POST /connect/<name>/start               form t (manage) + return: top-level navigation to the provider
 //   GET  /oauth/<name>/callback              provider return: stores the grant, 303 to return
 //   GET  /oauth/<name>-client.json           public OAuth client metadata
+//   GET  /embed                              "My connections" widget page (iframe, no cookies)
+//   POST /embed/api/connections              widget's list call; fa1 token in the JSON body, Origin must be this site
 
 import { CATALOG } from './catalog.generated.js';
 import { createCatalog } from './catalog.js';
@@ -17,6 +19,7 @@ import { VaultUnavailable, revokeAll, vaultKey } from './vault.js';
 import { appSecrets, authenticate, isBrowserCall, json } from './http.js';
 import { approvePending, handleMcp, runCall } from './gateway.js';
 import { callback, clientDocument, startConnect } from './oauth.js';
+import { embedConnections, embedResponse } from './embed.js';
 
 export { json, appSecrets };
 
@@ -102,6 +105,10 @@ export async function handle(req, env, deps = {}) {
       vaultKey(env);
       return callback(req, ctx, desc);
     }
+
+    if (pathname === '/embed') return embedResponse(req);
+
+    if (pathname === '/embed/api/connections') return embedConnections(req, env, d);
 
     const client = pathname.match(/^\/oauth\/([a-z0-9-]+)-client\.json$/);
     if (client) {
