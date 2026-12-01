@@ -21,6 +21,7 @@ test('a provider search that POSTs is allowed only with postRead on an oauth con
   assert.equal(problems('x.json', withAction({ http: 'POST /a', postRead: true })).length, 1);
 });
 test('linear-oauth is a known auth', () => assert.deepEqual(problems('x.json', { ...good, auth: 'linear-oauth' }), []));
+test('slack-oauth is a known auth', () => assert.deepEqual(problems('x.json', { ...good, auth: 'slack-oauth' }), []));
 test('google-oauth is a known auth', () => assert.deepEqual(problems('x.json', { ...good, auth: 'google-oauth' }), []));
 const gql = (change) => withAction({ http: 'POST /g', graphql: true, input: { operation: 'ProductGrid' }, ...change });
 test('a write may POST with graphql: true', () => assert.deepEqual(problems('x.json', gql({ access: 'write', input: { operation: 'CartCreate' } })), []));

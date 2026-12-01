@@ -1,0 +1,154 @@
+// Slack (kind oauth, ADR 0105). The user approves once; the gateway passes their token from the vault.
+// Actions: search_messages (a user token only), list_channels, post_message (a write: the gateway approves it first).
+// Slack answers HTTP 200 with {ok: false, error}; every such answer is an error here, never a success.
+// A 429 is reported with its Retry-After delay; nothing is retried inside the Worker request.
+// Channel names resolve to ids through conversations.list (paged, cached per token for a few minutes, in memory only).
+// Gated: nothing runs unless the Worker env has SLACK_ENABLED set to 'true' (default off, ADR 0105 step 1).
+// The fetch is the one the gateway passes in, so tests stub it. Redirects are never followed.
+
+const API = 'https://slack.com/api';
+const TIMEOUT_MS = 5000;
+const CHANNEL_TTL_MS = 5 * 60 * 1000;
+const MAX_PAGES = 10;
+const MAX_QUERY = 200;
+const MAX_TEXT = 4000;
+const MAX_SHOWN = 1000;
+
+// Slack error codes that mean the token itself is refused: the gateway refreshes once, then asks to reconnect.
+const TOKEN_ERRORS = new Set(['invalid_auth', 'not_authed', 'token_revoked', 'token_expired', 'account_inactive', 'missing_scope']);
+// Slack error codes caused by the request, so a 400 (the person can fix them).
+const INPUT_ERRORS = new Set(['channel_not_found', 'is_archived', 'not_in_channel', 'msg_too_long', 'no_text']);
+
+const fail = (status, message) => Object.assign(new Error(message), { status });
+
+// Channel list per token, in memory only. Keyed by the token so one person never sees another's channels.
+const channelCache = new Map();
+
+export const clearSlackCache = () => channelCache.clear();
+
+function text(value, name, max) {
+  const s = typeof value === 'string' ? value.trim() : '';
+  if (!s || s.length > max) throw fail(400, `${name} must be 1 to ${max} characters`);
+  return s;
+}
+
+function intIn(value, min, max, fallback, name) {
+  if (value === undefined) return fallback;
+  const n = Math.round(Number(value));
+  if (!Number.isFinite(n) || n < min || n > max) throw fail(400, `${name} must be a number from ${min} to ${max}`);
+  return n;
+}
+
+// One Slack Web API call. Throws an Error whose status tells the gateway what to do.
+async function slack(fetchImpl, token, endpoint, { params, body } = {}) {
+  const url = `${API}/${endpoint}${params ? `?${new URLSearchParams(params)}` : ''}`;
+  const headers = { authorization: `Bearer ${token}`, accept: 'application/json' };
+  if (body) headers['content-type'] = 'application/json; charset=utf-8';
+  let r;
+  try {
+    r = await fetchImpl(url, {
+      method: body ? 'POST' : 'GET',
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch {
+    throw fail(502, 'Slack unreachable');
+  }
+  if (r.status === 429) {
+    const wait = Math.ceil(Number(r.headers.get('retry-after')));
+    throw fail(502, `Slack rate limit reached; retry in ${Number.isFinite(wait) && wait > 0 ? wait : 'a few'} seconds`);
+  }
+  if (r.status === 401) throw fail(401, 'Slack refused the token');
+  if (!r.ok) throw fail(502, `Slack HTTP ${r.status}`);
+  const j = await r.json().catch(() => null);
+  if (!j || typeof j !== 'object') throw fail(502, 'Slack gave no JSON');
+  if (j.ok !== true) {
+    const code = typeof j.error === 'string' ? j.error.slice(0, 60) : 'unknown_error';
+    if (TOKEN_ERRORS.has(code)) throw fail(401, `Slack refused the token (${code})`);
+    if (INPUT_ERRORS.has(code)) throw fail(400, `Slack: ${code}`);
+    throw fail(502, `Slack error: ${code}`);
+  }
+  return j;
+}
+
+async function searchMessages(args, { fetch: fetchImpl, token }) {
+  // search.messages is refused for bot tokens (xoxb-) by Slack; say so before the call.
+  if (token.startsWith('xoxb-')) throw fail(400, 'search needs a user token (xoxp-), not a bot token: reconnect Slack as a user');
+  const query = text(args.query, 'query', MAX_QUERY);
+  const count = intIn(args.count, 1, 20, 10, 'count');
+  const j = await slack(fetchImpl, token, 'search.messages', { params: { query, count: String(count), sort: 'timestamp', sort_dir: 'desc' } });
+  const matches = Array.isArray(j.messages && j.messages.matches) ? j.messages.matches : [];
+  return {
+    messages: matches.map((m) => ({
+      text: typeof m.text === 'string' ? m.text.slice(0, MAX_SHOWN) : '',
+      user: typeof m.username === 'string' ? m.username : typeof m.user === 'string' ? m.user : null,
+      channel: m.channel && typeof m.channel.name === 'string' ? m.channel.name : null,
+      ts: typeof m.ts === 'string' ? m.ts : null,
+      url: typeof m.permalink === 'string' ? m.permalink : null,
+    })),
+  };
+}
+
+// Every visible channel, paged, cached for a few minutes per token.
+async function allChannels(fetchImpl, token) {
+  const hit = channelCache.get(token);
+  if (hit && Date.now() - hit.at < CHANNEL_TTL_MS) return hit.channels;
+  const channels = [];
+  let cursor = '';
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const params = { types: 'public_channel,private_channel', exclude_archived: 'true', limit: '200' };
+    if (cursor) params.cursor = cursor;
+    const j = await slack(fetchImpl, token, 'conversations.list', { params });
+    for (const c of Array.isArray(j.channels) ? j.channels : []) {
+      if (typeof c.id === 'string' && typeof c.name === 'string') channels.push({ id: c.id, name: c.name });
+    }
+    cursor = j.response_metadata && typeof j.response_metadata.next_cursor === 'string' ? j.response_metadata.next_cursor : '';
+    if (!cursor) break;
+  }
+  channelCache.set(token, { at: Date.now(), channels });
+  return channels;
+}
+
+async function listChannels(args, { fetch: fetchImpl, token }) {
+  const limit = intIn(args.limit, 1, 200, 100, 'limit');
+  const channels = await allChannels(fetchImpl, token);
+  return { channels: channels.slice(0, limit) };
+}
+
+// "#ops" or "ops" becomes an id through the channel list; an id such as C0123456789 is used as it is.
+const CHANNEL_ID = /^[CGD][A-Z0-9]{8,}$/;
+const CHANNEL_NAME = /^[a-z0-9_-]{1,80}$/;
+
+export async function resolveChannel(raw, fetchImpl, token) {
+  const s = typeof raw === 'string' ? raw.trim() : '';
+  if (!s) throw fail(400, 'channel must be a channel name or id');
+  if (CHANNEL_ID.test(s)) return { id: s, name: null };
+  const name = s.replace(/^#/, '').toLowerCase();
+  if (!CHANNEL_NAME.test(name)) throw fail(400, 'channel must be a name such as #ops or a channel id');
+  const found = (await allChannels(fetchImpl, token)).find((c) => c.name === name);
+  if (!found) throw fail(400, `no channel named #${name} is visible to this Slack user`);
+  return found;
+}
+
+async function postMessage(args, { fetch: fetchImpl, token }) {
+  const message = text(args.text, 'text', MAX_TEXT);
+  const channel = await resolveChannel(args.channel, fetchImpl, token);
+  const j = await slack(fetchImpl, token, 'chat.postMessage', { body: { channel: channel.id, text: message } });
+  return {
+    channel: { id: typeof j.channel === 'string' ? j.channel : channel.id, name: channel.name },
+    ts: typeof j.ts === 'string' ? j.ts : null,
+  };
+}
+
+// The gateway calls this. action is the catalog id; anything else is refused.
+export async function call({ action, args, env, fetch: fetchImpl, token }) {
+  if (!env || env.SLACK_ENABLED !== 'true') throw fail(503, 'Slack is not enabled yet');
+  const input = args && typeof args === 'object' ? args : {};
+  const ctx = { fetch: fetchImpl, token };
+  if (action === 'search_messages') return searchMessages(input, ctx);
+  if (action === 'list_channels') return listChannels(input, ctx);
+  if (action === 'post_message') return postMessage(input, ctx);
+  throw fail(400, `unknown slack action: ${action}`);
+}

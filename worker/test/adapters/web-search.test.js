@@ -1,0 +1,341 @@
+// The web-search adapter with a stubbed fetch: search (mcp and local), lookup, mentions, read (SSRF and redirects).
+// Ported cases from chat's test/search-cache.test.js, test/lookup.test.js and the widget reader rules (ADR 0108).
+import { describe, expect, test } from 'bun:test';
+import {
+  bm25Rank, call, cacheSeconds, cacheTopic, isPrivateHost, parseDuckDuckGo, relevant, titled,
+} from '../../src/adapters/web-search.js';
+
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const html = (body, status = 200) => new Response(body, { status, headers: { 'content-type': 'text/html' } });
+const hostOf = (url) => new URL(String(url)).host;
+
+// The fake internet for the local backend: one answer per host. Anything else answers 500.
+function internet(overrides = {}) {
+  return async (url) => {
+    const u = new URL(String(url));
+    if (overrides[u.host]) return overrides[u.host](u);
+    if (u.host === 'hn.algolia.com') return json({ hits: [{ title: 'Bun 1.3 released', url: 'https://bun.sh/blog/bun-v1.3', points: 900, num_comments: 300, objectID: '1' }] });
+    if (u.host === 'api.github.com' && u.pathname.endsWith('/releases/latest')) return json({ name: 'Bun v1.3.2', tag_name: 'bun-v1.3.2', html_url: 'https://github.com/oven-sh/bun/releases/tag/bun-v1.3.2', published_at: '2026-11-10T10:00:00Z', body: 'Faster installs.' });
+    if (u.host === 'api.github.com') return json({ items: [{ full_name: 'oven-sh/bun', html_url: 'https://github.com/oven-sh/bun', description: 'Bun runtime', stargazers_count: 80000 }] });
+    if (u.host === 'en.wikipedia.org' && u.pathname.startsWith('/api/rest_v1/page/summary/')) return json({ extract: 'Bun is a JavaScript runtime.' });
+    if (u.host === 'en.wikipedia.org') return json({ query: { search: [{ title: 'Bun (software)', snippet: 'Bun is a JavaScript runtime' }] } });
+    if (u.host === 'api.stackexchange.com') return json({ items: [] });
+    if (u.host === 'export.arxiv.org') return html('<feed></feed>');
+    if (u.host === 'html.duckduckgo.com') return html('<html></html>');
+    return html('blocked', 500);
+  };
+}
+
+// A cache with the two methods the adapter uses (match, put), keyed by URL.
+const memoryCache = () => {
+  const m = new Map();
+  return {
+    m,
+    match: async (req) => (m.has(req.url) ? new Response(m.get(req.url)) : undefined),
+    put: async (req, res) => { m.set(req.url, await res.text()); },
+  };
+};
+
+describe('search through search.flisk.si (default backend)', () => {
+  const mcpAnswer = (results) => json({ jsonrpc: '2.0', id: 1, result: { structuredContent: { results } } });
+
+  test('a search posts tools/call search_web and returns the deduplicated results', async () => {
+    const calls = [];
+    const fetch = async (url, init) => {
+      calls.push({ url: String(url), init });
+      return mcpAnswer([
+        { title: 'Bun 1.3', url: 'https://bun.sh/blog/bun-v1.3', snippet: 'Bun is fast' },
+        { title: 'Bun 1.3 again', url: 'https://www.bun.sh/blog/bun-v1.3/', snippet: 'same page' },
+      ]);
+    };
+    const out = await call({ action: 'search', args: { query: 'bun release' }, env: {}, fetch });
+    expect(out.results).toEqual([{ title: 'Bun 1.3', url: 'https://bun.sh/blog/bun-v1.3', snippet: 'Bun is fast', source: 'search.flisk.si' }]);
+    expect(calls[0].url).toBe('https://search.flisk.si/mcp');
+    expect(calls[0].init.redirect).toBe('manual');
+    expect(JSON.parse(calls[0].init.body)).toEqual({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search_web', arguments: { q: 'bun release' } } });
+  });
+
+  test('an answer sent as one server-sent event line is read too', async () => {
+    const fetch = async () => new Response(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: 1, result: { structuredContent: { results: [{ title: 'Bun', url: 'https://bun.sh/', snippet: 'runtime' }] } } })}\n`, { status: 200 });
+    const out = await call({ action: 'search', args: { query: 'bun' }, env: {}, fetch });
+    expect(out.results.map((r) => r.url)).toEqual(['https://bun.sh/']);
+  });
+
+  test('a notice from the service is an empty answer, not an error', async () => {
+    const fetch = async () => json({ jsonrpc: '2.0', id: 1, result: { isError: true, content: [{ type: 'text', text: 'nothing found' }] } });
+    expect(await call({ action: 'search', args: { query: 'zzqx' }, env: {}, fetch })).toEqual({ results: [] });
+  });
+
+  test('an upstream error is a 502', async () => {
+    const fetch = async () => new Response('down', { status: 500 });
+    await expect(call({ action: 'search', args: { query: 'bun' }, env: {}, fetch })).rejects.toMatchObject({ status: 502 });
+  });
+
+  test('a network failure is a 502', async () => {
+    const fetch = async () => { throw new Error('reset'); };
+    await expect(call({ action: 'search', args: { query: 'bun' }, env: {}, fetch })).rejects.toMatchObject({ status: 502 });
+  });
+
+  test('an answer with no result is a 502', async () => {
+    const fetch = async () => json({ jsonrpc: '2.0', id: 1, error: { message: 'bad tool' } });
+    await expect(call({ action: 'search', args: { query: 'bun' }, env: {}, fetch })).rejects.toMatchObject({ status: 502 });
+  });
+
+  test('SEARCH_URL is used only when it is https', async () => {
+    const seen = [];
+    const fetch = async (url) => { seen.push(String(url)); return mcpAnswer([]); };
+    await call({ action: 'search', args: { query: 'bun' }, env: { SEARCH_URL: 'https://search.staging.example/' }, fetch });
+    await call({ action: 'search', args: { query: 'bun' }, env: { SEARCH_URL: 'http://evil.example' }, fetch });
+    expect(seen).toEqual(['https://search.staging.example/mcp', 'https://search.flisk.si/mcp']);
+  });
+
+  test('an empty query is a 400 and nothing is sent', async () => {
+    const seen = [];
+    const fetch = async () => { seen.push(1); return mcpAnswer([]); };
+    await expect(call({ action: 'search', args: { query: '   ' }, env: {}, fetch })).rejects.toMatchObject({ status: 400 });
+    await expect(call({ action: 'search', args: { query: 42 }, env: {}, fetch })).rejects.toMatchObject({ status: 400 });
+    expect(seen.length).toBe(0);
+  });
+});
+
+describe('search through the local fan-out (WEB_SEARCH_BACKEND=local)', () => {
+  const local = { WEB_SEARCH_BACKEND: 'local' };
+
+  test('every source is asked, the best results come back ranked, with their source', async () => {
+    const out = await call({ action: 'search', args: { query: 'latest bun release' }, env: local, fetch: internet() });
+    expect(out.results.length).toBeGreaterThan(0);
+    expect(out.results.some((r) => r.source === 'github')).toBe(true);
+    expect(out.results.some((r) => r.source === 'hackernews')).toBe(true);
+    expect(out.results.every((r) => r.url.startsWith('https://') && r.title)).toBe(true);
+  });
+
+  test('the same question again is served from the cache, with no upstream call', async () => {
+    const cache = memoryCache();
+    const first = await call({ action: 'search', args: { query: 'latest bun release' }, env: local, fetch: internet(), cache });
+    expect(first.cached).toBeUndefined();
+    expect(cache.m.size).toBe(1);
+    let calls = 0;
+    const second = await call({ action: 'search', args: { query: 'latest bun release' }, env: local, fetch: async (u, i) => { calls++; return internet()(u, i); }, cache });
+    expect(second.cached).toBe(true);
+    expect(calls).toBe(0);
+  });
+
+  test('a rate-limited source is a failure: the partial answer is not cached', async () => {
+    const cache = memoryCache();
+    const out = await call({ action: 'search', args: { query: 'latest bun release' }, env: local, fetch: internet({ 'hn.algolia.com': () => json({}, 429) }), cache });
+    expect(out.results.length).toBeGreaterThan(0);
+    expect(cache.m.size).toBe(0);
+  });
+
+  test('DuckDuckGo bot challenge (202) is a failure, not "no results"', async () => {
+    const cache = memoryCache();
+    const out = await call({ action: 'search', args: { query: 'latest bun release' }, env: local, fetch: internet({ 'html.duckduckgo.com': () => html('challenge', 202) }), cache });
+    expect(out.results.length).toBeGreaterThan(0);
+    expect(cache.m.size).toBe(0);
+  });
+
+  test('when every source fails the answer is a 502', async () => {
+    const fetch = async () => html('down', 500);
+    await expect(call({ action: 'search', args: { query: 'bun release' }, env: local, fetch })).rejects.toMatchObject({ status: 502 });
+  });
+
+  test('a question nothing answers is an empty list, not an error', async () => {
+    const fetch = internet({ 'en.wikipedia.org': () => json({}) , 'hn.algolia.com': () => json({ hits: [] }) });
+    const out = await call({ action: 'search', args: { query: 'zzqx plorb' }, env: local, fetch });
+    expect(out.results).toEqual([]);
+  });
+});
+
+describe('ranking, relevance and the DuckDuckGo parser', () => {
+  test('bm25 puts the page whose title holds the question first, and drops a page with no question word', () => {
+    const ranked = bm25Rank('bun release', [
+      { title: 'Cooking pasta', snippet: 'boil water', source: 'arxiv' },
+      { title: 'Bun release notes', snippet: 'new bun version', source: 'github' },
+    ]);
+    expect(ranked.map((r) => r.title)).toEqual(['Bun release notes']);
+  });
+
+  test('a title must carry a subject word; a snippet must carry most of the question', () => {
+    expect(titled('latest bun release', { title: 'Android 17' })).toBe(false);
+    expect(titled('latest bun release', { title: 'Bun (software)' })).toBe(true);
+    expect(relevant('bun release', { title: 'Bun', snippet: 'a runtime' })).toBe(false);
+    expect(relevant('bun release', { title: 'Bun release', snippet: '' })).toBe(true);
+  });
+
+  test('DuckDuckGo links are unwrapped, and a javascript: link is dropped', () => {
+    const page = '<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fbun.sh%2F&amp;rut=1">Bun &amp; friends</a><a class="result__snippet" href="x">Fast runtime</a>'
+      + '<a class="result__a" href="javascript:alert(1)">bad</a>';
+    expect(parseDuckDuckGo(page)).toEqual([{ title: 'Bun & friends', url: 'https://bun.sh/', snippet: 'Fast runtime' }]);
+  });
+
+  test('the cache lifetime follows how fast the answer goes stale, and word order is part of the key', () => {
+    expect(cacheSeconds('latest bun release')).toBe(600);
+    expect(cacheSeconds('capital of france')).toBe(86400);
+    expect(cacheTopic('convert python to javascript')).not.toBe(cacheTopic('convert javascript to python'));
+    expect(cacheTopic('latest bun release').startsWith('fresh|')).toBe(true);
+  });
+});
+
+describe('lookup (Wikipedia)', () => {
+  const page = (index, title, extract) => ({ index, title, extract, fullurl: `https://en.wikipedia.org/wiki/${title.replace(/ /g, '_')}` });
+  const wiki = (pages) => async () => json({ query: { pages: Object.fromEntries(pages.map((p, i) => [i, p])) } });
+  const Q = 'The Animals - House Of The Rising Sun - best song?';
+
+  test('returns the related pages, best first, and drops the unrelated ones', async () => {
+    const urls = [];
+    const fetch = async (u, init) => { urls.push(String(u)); return wiki([
+      page(3, 'Perfect Days', 'A 2023 film.'),
+      page(2, 'The Animals', 'The Animals are an English rock band formed in Newcastle upon Tyne in 1962, known for the song "The House of the Rising Sun".'),
+      page(1, 'The House of the Rising Sun', '"The House of the Rising Sun" is an American traditional folk song.'),
+    ])(u, init); };
+    const out = await call({ action: 'lookup', args: { query: Q }, env: {}, fetch });
+    expect(out.map((p) => p.title)).toEqual(['The House of the Rising Sun', 'The Animals']);
+    expect(out[0].url).toBe('https://en.wikipedia.org/wiki/The_House_of_the_Rising_Sun');
+    expect(hostOf(urls[0])).toBe('en.wikipedia.org');
+    expect(new URL(urls[0]).searchParams.get('gsrsearch')).toBe('animals house rising sun song');
+  });
+
+  test('a Cyrillic question goes to the Ukrainian Wikipedia; lang can be set', async () => {
+    const urls = [];
+    const fetch = async (u) => { urls.push(String(u)); return json({}); };
+    await call({ action: 'lookup', args: { query: 'що таке борщ' }, env: {}, fetch });
+    await call({ action: 'lookup', args: { query: 'what is borscht', lang: 'uk' }, env: {}, fetch });
+    expect(hostOf(urls[0])).toBe('uk.wikipedia.org');
+    expect(hostOf(urls[1])).toBe('uk.wikipedia.org');
+  });
+
+  test('an unknown lang is a 400', async () => {
+    await expect(call({ action: 'lookup', args: { query: 'what is borscht', lang: 'fr' }, env: {}, fetch: wiki([]) })).rejects.toMatchObject({ status: 400 });
+  });
+
+  test('a question with no subject words is an empty list and nothing is fetched', async () => {
+    let calls = 0;
+    const fetch = async () => { calls++; return json({}); };
+    expect(await call({ action: 'lookup', args: { query: 'yes ok thanks' }, env: {}, fetch })).toEqual([]);
+    expect(calls).toBe(0);
+  });
+
+  test('pages that are not related are dropped, so the answer is empty', async () => {
+    const out = await call({ action: 'lookup', args: { query: 'is Inception a good movie?' }, env: {}, fetch: wiki([page(1, 'Perfect Days', 'A 2023 film.')]) });
+    expect(out).toEqual([]);
+  });
+
+  test('an upstream error is a 502, and so is a network failure', async () => {
+    await expect(call({ action: 'lookup', args: { query: 'is Inception a good movie?' }, env: {}, fetch: async () => new Response('x', { status: 503 }) })).rejects.toMatchObject({ status: 502 });
+    await expect(call({ action: 'lookup', args: { query: 'is Inception a good movie?' }, env: {}, fetch: async () => { throw new Error('down'); } })).rejects.toMatchObject({ status: 502 });
+  });
+
+  test('a query that is missing is a 400', async () => {
+    await expect(call({ action: 'lookup', args: {}, env: {}, fetch: wiki([]) })).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe('mentions (Hacker News, GitHub, npm, Wikipedia)', () => {
+  const ok = (body) => json(body);
+  const answers = {
+    'hn.algolia.com': () => ok({ hits: [
+      { title: 'Show HN: flisk.sh', url: 'https://flisk.sh', points: 5, num_comments: 2, objectID: '42' },
+      { title: 'Other', url: 'https://other.dev', points: 1, num_comments: 0, objectID: '43' },
+    ] }),
+    'api.github.com': () => ok({ items: [{ full_name: 'x/flisk', html_url: 'https://github.com/x/flisk', description: 'deploy flisk.sh apps', homepage: null }] }),
+    'registry.npmjs.org': () => ok({ objects: [{ package: { name: 'flisk', description: 'CLI for flisk.sh', links: { npm: 'https://www.npmjs.com/package/flisk' } } }] }),
+    'en.wikipedia.org': () => ok({ query: { search: [{ title: 'Flisk', snippet: 'Flisk.sh is a tool' }] } }),
+  };
+  const route = (table) => async (url) => {
+    const host = hostOf(url);
+    return table[host] ? table[host](new URL(String(url))) : new Response('none', { status: 500 });
+  };
+
+  test('each source keeps only the results that contain the name', async () => {
+    const out = await call({ action: 'mentions', args: { name: 'flisk.sh' }, env: {}, fetch: route(answers) });
+    expect(out.map((m) => m.title)).toEqual(['Hacker News: Show HN: flisk.sh', 'GitHub: x/flisk', 'npm: flisk', 'Wikipedia: Flisk']);
+    expect(out[0].url).toBe('https://news.ycombinator.com/item?id=42');
+  });
+
+  test('a name shorter than 3 characters is a 400', async () => {
+    await expect(call({ action: 'mentions', args: { name: 'ab' }, env: {}, fetch: route(answers) })).rejects.toMatchObject({ status: 400 });
+  });
+
+  test('one source that fails does not stop the others', async () => {
+    const fetch = route({ ...answers, 'hn.algolia.com': () => { throw new Error('down'); } });
+    const out = await call({ action: 'mentions', args: { name: 'flisk.sh' }, env: {}, fetch });
+    expect(out.some((m) => m.title.startsWith('GitHub'))).toBe(true);
+    expect(out.some((m) => m.title.startsWith('Hacker News'))).toBe(false);
+  });
+
+  test('when all four sources fail the answer is a 502', async () => {
+    await expect(call({ action: 'mentions', args: { name: 'flisk.sh' }, env: {}, fetch: route({}) })).rejects.toMatchObject({ status: 502 });
+  });
+});
+
+describe('read (a public page or feed, with the private-address guard)', () => {
+  test('an HTML page comes back as its text, without its scripts', async () => {
+    const fetch = async () => html('<html><script>x()</script><body><h1>Hello &amp; welcome</h1> <p>Text here</p></body></html>');
+    expect(await call({ action: 'read', args: { url: 'https://example.com/page' }, env: {}, fetch })).toEqual({
+      url: 'https://example.com/page', host: 'example.com', items: [], text: 'Hello & welcome Text here',
+    });
+  });
+
+  test('a feed comes back as its titles with links', async () => {
+    const body = '<rss><channel><item><title>First &amp; story</title><link>https://news.example/1</link></item>'
+      + '<item><title>Second</title><link>https://news.example/2</link></item></channel></rss>';
+    const out = await call({ action: 'read', args: { url: 'https://news.example/feed' }, env: {}, fetch: async () => new Response(body, { status: 200 }) });
+    expect(out.items).toEqual([{ title: 'First & story', link: 'https://news.example/1' }, { title: 'Second', link: 'https://news.example/2' }]);
+    expect(out.text).toBe('');
+  });
+
+  test('a private, local or non-web address is refused as a 400 and never fetched', async () => {
+    let calls = 0;
+    const fetch = async () => { calls++; return html('x'); };
+    for (const url of ['http://127.0.0.1/admin', 'http://localhost:8080/', 'http://10.1.2.3/', 'http://[::1]/', 'ftp://example.com/', 'not a url']) {
+      await expect(call({ action: 'read', args: { url }, env: {}, fetch })).rejects.toMatchObject({ status: 400 });
+    }
+    expect(calls).toBe(0);
+  });
+
+  test('a redirect into a private address is refused as a 400', async () => {
+    const calls = [];
+    const fetch = async (u) => {
+      calls.push(String(u));
+      return new Response(null, { status: 302, headers: { location: 'http://10.0.0.5/secret' } });
+    };
+    await expect(call({ action: 'read', args: { url: 'https://example.com/go' }, env: {}, fetch })).rejects.toMatchObject({ status: 400 });
+    expect(calls.length).toBe(1);
+  });
+
+  test('a redirect to another public page is followed, one checked hop at a time', async () => {
+    const calls = [];
+    const fetch = async (u) => {
+      calls.push(String(u));
+      if (calls.length === 1) return new Response(null, { status: 301, headers: { location: '/final' } });
+      return html('<p>Done</p>');
+    };
+    const out = await call({ action: 'read', args: { url: 'https://example.com/start' }, env: {}, fetch });
+    expect(out.url).toBe('https://example.com/final');
+    expect(out.text).toBe('Done');
+    expect(calls.length).toBe(2);
+  });
+
+  test('a redirect loop stops after five hops with a 502', async () => {
+    let calls = 0;
+    const fetch = async () => { calls++; return new Response(null, { status: 302, headers: { location: 'https://example.com/loop' } }); };
+    await expect(call({ action: 'read', args: { url: 'https://example.com/loop' }, env: {}, fetch })).rejects.toMatchObject({ status: 502 });
+    expect(calls).toBe(5);
+  });
+
+  test('an upstream error page is a 502, and an empty page is a 502', async () => {
+    await expect(call({ action: 'read', args: { url: 'https://example.com/x' }, env: {}, fetch: async () => html('gone', 404) })).rejects.toMatchObject({ status: 502 });
+    await expect(call({ action: 'read', args: { url: 'https://example.com/x' }, env: {}, fetch: async () => html('   ') })).rejects.toMatchObject({ status: 502 });
+  });
+
+  test('isPrivateHost knows loopback, private, link-local and local names', () => {
+    for (const h of ['127.0.0.1', '10.1.2.3', '192.168.0.1', '172.16.0.1', '169.254.1.1', '[::1]', 'localhost', 'intranet.internal']) expect(isPrivateHost(h)).toBe(true);
+    for (const h of ['8.8.8.8', '172.32.0.1', 'example.com']) expect(isPrivateHost(h)).toBe(false);
+  });
+});
+
+describe('dispatch', () => {
+  test('an unknown action is a 400', async () => {
+    await expect(call({ action: 'delete', args: {}, env: {}, fetch: async () => json({}) })).rejects.toMatchObject({ status: 400 });
+  });
+});
