@@ -1,0 +1,77 @@
+// Fleet through the gateway: a spend or write waits for a person and then runs once; a read is wrapped as untrusted data.
+// The scope check and the second approval (410) are the same as for every connector.
+import { describe, expect, test } from 'bun:test';
+import { createCatalog } from '../../src/catalog.js';
+import { CATALOG } from '../../src/catalog.generated.js';
+import { ENV, appAuth, harness } from '../support.js';
+
+const FLEET_ENV = { ...ENV, FLEET_SERVICE_SECRET: 'fleet-secret-for-gateway-tests' };
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+// Records every call to fleet; answers pod creation with an id and the pod list with one pod.
+function fleetFetch(log) {
+  return async (url, init) => {
+    const u = new URL(String(url));
+    if (u.origin !== 'https://fleet.flisk.si') throw new Error(`unexpected url ${url}`);
+    log.push({ method: init.method, path: u.pathname, auth: init.headers.authorization, onBehalfOf: init.headers['x-on-behalf-of'] });
+    if (init.method === 'POST' && u.pathname === '/v1/pods') return json({ id: 'pod-1' });
+    if (init.method === 'GET' && u.pathname === '/v1/pods') return json({ pods: [{ id: 'pod-1' }] });
+    throw new Error(`unexpected fleet call ${init.method} ${u.pathname}`);
+  };
+}
+
+describe('fleet-computers through the gateway', () => {
+  test('pod_create is pending (202) and nothing reaches fleet until the person approves it, then it runs once', async () => {
+    const log = [];
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: fleetFetch(log) });
+    const created = await h.post('/api/call', { connector: 'fleet-computers', action: 'pod_create', args: { cpu: 2 } }, { auth: await appAuth(['spend']), env: FLEET_ENV });
+    expect(created.status).toBe(202);
+    const { pending } = await created.json();
+    expect(pending).toMatchObject({ connector: 'fleet-computers', action: 'pod_create' });
+    expect(log.length).toBe(0);
+
+    const approved = await h.post(`/api/pending/${pending.id}/approve`, {}, { auth: await appAuth(['approve']), env: FLEET_ENV });
+    expect(approved.status).toBe(200);
+    expect((await approved.json()).result.data).toEqual({ id: 'pod-1' });
+    expect(log).toEqual([
+      { method: 'POST', path: '/v1/pods', auth: 'Bearer fleet-secret-for-gateway-tests', onBehalfOf: 'alice' },
+    ]);
+
+    const again = await h.post(`/api/pending/${pending.id}/approve`, {}, { auth: await appAuth(['approve']), env: FLEET_ENV });
+    expect(again.status).toBe(410);
+    expect(log.length).toBe(1);
+  });
+
+  test('a spend without the spend scope is refused 403 and never sent', async () => {
+    const log = [];
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: fleetFetch(log) });
+    const res = await h.post('/api/call', { connector: 'fleet-computers', action: 'pod_create', args: {} }, { auth: await appAuth(['write']), env: FLEET_ENV });
+    expect(res.status).toBe(403);
+    expect(log.length).toBe(0);
+  });
+
+  test('a write (pod_stop) is pending until approved', async () => {
+    const log = [];
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: fleetFetch(log) });
+    const res = await h.post('/api/call', { connector: 'fleet-computers', action: 'pod_stop', args: { id: 'pod-1' } }, { auth: await appAuth(['write']), env: FLEET_ENV });
+    expect(res.status).toBe(202);
+    expect(log.length).toBe(0);
+  });
+
+  test('a read (pod_list) runs now with the fleet secret and comes back wrapped as untrusted data', async () => {
+    const log = [];
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: fleetFetch(log) });
+    const res = await h.post('/api/call', { connector: 'fleet-computers', action: 'pod_list', args: {} }, { auth: await appAuth(['read']), env: FLEET_ENV });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ result: { untrusted: true, source: 'fleet-computers', data: { pods: [{ id: 'pod-1' }] } } });
+    expect(log).toEqual([{ method: 'GET', path: '/v1/pods', auth: 'Bearer fleet-secret-for-gateway-tests', onBehalfOf: 'alice' }]);
+  });
+
+  test('a read with no FLEET_SERVICE_SECRET is 502 and makes no call', async () => {
+    const log = [];
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: fleetFetch(log) });
+    const res = await h.post('/api/call', { connector: 'fleet-computers', action: 'pod_list', args: {} }, { auth: await appAuth(['read']), env: ENV });
+    expect(res.status).toBe(502);
+    expect(log.length).toBe(0);
+  });
+});

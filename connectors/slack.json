@@ -1,0 +1,52 @@
+{
+  "service": "slack",
+  "kind": "oauth",
+  "origin": "https://slack.com",
+  "auth": "slack-oauth",
+  "status": "soon",
+  "oauth": {
+    "authorize": "https://slack.com/oauth/v2/authorize",
+    "token": "https://slack.com/api/oauth.v2.access",
+    "scope": "search:read,channels:read,chat:write",
+    "pkce": "S256",
+    "client": "https://connectors.flisk.si/oauth/slack-client.json",
+    "redirect": "https://connectors.flisk.si/oauth/slack/callback"
+  },
+  "platformEnv": ["SLACK_ENABLED"],
+  "voice": ["post to slack"],
+  "note": "provider app not registered yet. Migrated from chat (ADR 0105). Off until SLACK_ENABLED is 'true' in the Worker env (default off). The adapter is worker/src/adapters/slack.js and makes every call; the http fields describe the Slack Web API for readers and are not used for routing. search_messages needs a user token (xoxp-); a bot token is refused. Before connect works, two gaps must close: Slack's authorize step takes user_scope for user tokens, and its token exchange expects a client secret, which the shared gateway (oauth.js, public PKCE client) does not send. The Slack client secret, if one is needed, is a Worker secret, never in this file. The redirect is not registered with Slack yet.",
+  "capabilities": [
+    {
+      "id": "search_messages",
+      "title": "Search messages",
+      "does": "Searches the Slack messages the signed-in user can see, newest first (up to 20). Returns each message's text, author, channel name, timestamp and permalink.",
+      "access": "read",
+      "http": "GET /api/search.messages",
+      "input": {
+        "query": "words to find, 1 to 200 characters",
+        "count": "optional, 1 to 20, default 10"
+      }
+    },
+    {
+      "id": "list_channels",
+      "title": "List channels",
+      "does": "Lists the public and private channels the signed-in user can see (archived channels left out), with each channel's id and name.",
+      "access": "read",
+      "http": "GET /api/conversations.list",
+      "input": {
+        "limit": "optional, 1 to 200, default 100"
+      }
+    },
+    {
+      "id": "post_message",
+      "title": "Post a message",
+      "does": "Posts a message to a channel, only when the person asked for it. The channel is a name such as #ops or a channel id. Needs the person's approval in the gateway first.",
+      "access": "write",
+      "http": "POST /api/chat.postMessage",
+      "input": {
+        "channel": "channel name with or without #, or a channel id such as C0123456789",
+        "text": "message text, 1 to 4000 characters"
+      }
+    }
+  ]
+}

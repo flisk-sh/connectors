@@ -123,7 +123,7 @@ describe('the generic GET transport', () => {
 describe('the 501 when neither an adapter nor an mcpTool exists', () => {
   test('a platform connector without an adapter still answers 501', async () => {
     const h = harness({ catalog: createCatalog(CATALOG), fetch: async () => json({}) });
-    const res = await h.post('/api/call', { connector: 'fleet', action: 'pod_list', args: {} }, { auth: await appAuth(['read']) });
+    const res = await h.post('/api/call', { connector: 'host', action: 'hosts_list', args: {} }, { auth: await appAuth(['read']) });
     expect(res.status).toBe(501);
   });
 });

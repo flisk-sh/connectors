@@ -3,9 +3,9 @@
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 
-const COPIES = [
-  ['fleet.json', 'https://raw.githubusercontent.com/flisk-sh/chat/main/capabilities/fleet.json'],
-];
+// Fleet's copy in chat (capabilities/fleet.json) is removed by the port (ADR 0110): its catalog is now connectors/fleet-computers.json,
+// built from the adapter, and it differs from the old chat file on purpose. Add an entry here only for a copy that is still read at run time.
+const COPIES = [];
 let bad = 0;
 for (const [file, url] of COPIES) {
   const res = await fetch(url);

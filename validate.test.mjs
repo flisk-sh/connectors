@@ -13,7 +13,15 @@ test('an unknown auth is refused', () => assert.equal(problems('x.json', { ...go
 test('a wrong file name is refused', () => assert.equal(problems('y.json', good).length, 1));
 test('a GraphQL read may POST when it says so', () => assert.deepEqual(problems('x.json', withAction({ http: 'POST /graphql', graphql: true, input: readOp })), []));
 test('a read that POSTs without graphql is refused', () => assert.equal(problems('x.json', withAction({ http: 'POST /a' })).length, 1));
+test('a provider search that POSTs is allowed only with postRead on an oauth connector', () => {
+  const oauth = { ...good, kind: 'oauth', oauth: { authorize: 'https://a.example/auth', token: 'https://a.example/token', pkce: 'S256', client: 'https://c.example/x', redirect: 'https://c.example/y' }, auth: 'notion-oauth' };
+  const search = (extra) => ({ ...oauth, capabilities: [{ ...good.capabilities[0], http: 'POST /v1/search', input: {}, ...extra }] });
+  assert.deepEqual(problems('x.json', search({ postRead: true })), []);
+  assert.equal(problems('x.json', search({})).length, 1);
+  assert.equal(problems('x.json', withAction({ http: 'POST /a', postRead: true })).length, 1);
+});
 test('linear-oauth is a known auth', () => assert.deepEqual(problems('x.json', { ...good, auth: 'linear-oauth' }), []));
+test('slack-oauth is a known auth', () => assert.deepEqual(problems('x.json', { ...good, auth: 'slack-oauth' }), []));
 test('google-oauth is a known auth', () => assert.deepEqual(problems('x.json', { ...good, auth: 'google-oauth' }), []));
 const gql = (change) => withAction({ http: 'POST /g', graphql: true, input: { operation: 'ProductGrid' }, ...change });
 test('a write may POST with graphql: true', () => assert.deepEqual(problems('x.json', gql({ access: 'write', input: { operation: 'CartCreate' } })), []));

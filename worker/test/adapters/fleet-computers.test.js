@@ -1,0 +1,232 @@
+// The fleet-computers adapter with a stubbed fetch: every action's happy path, an upstream error, and the refusals.
+// The gateway's approval rule (spend and write wait for a person) is in fleet-computers-gateway.test.js.
+import { describe, expect, test } from 'bun:test';
+import { call, friendlyUrl, ROUTES } from '../../src/adapters/fleet-computers.js';
+import { CATALOG } from '../../src/catalog.generated.js';
+
+const BASE = 'https://fleet.flisk.si';
+const SECRET = 'fleet-secret-for-tests';
+const LOGIN = 'alice';
+const ENV = { FLEET_SERVICE_SECRET: SECRET };
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+// A fetch stub: answers with reply(url, init) and records every call.
+function stub(reply = () => json({})) {
+  const calls = [];
+  const fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), method: init.method, headers: init.headers, body: init.body, redirect: init.redirect });
+    return reply(new URL(String(url)), init);
+  };
+  return { fetch, calls };
+}
+
+const run = (action, args, env = ENV, fetch = stub().fetch) => call({ action, args, env, fetch, login: LOGIN, token: null });
+
+describe('auth and the call shape', () => {
+  test('every call carries the service secret and the user, and never follows a redirect', async () => {
+    const s = stub(() => json({ id: 'p1' }));
+    await run('pod_stop', { id: 'p1' }, ENV, s.fetch);
+    expect(s.calls[0].headers.authorization).toBe(`Bearer ${SECRET}`);
+    expect(s.calls[0].headers['x-on-behalf-of']).toBe(LOGIN);
+    expect(s.calls[0].redirect).toBe('manual');
+  });
+
+  test('a missing FLEET_SERVICE_SECRET is 503 and sends nothing', async () => {
+    const s = stub();
+    await expect(run('pod_list', {}, {}, s.fetch)).rejects.toMatchObject({ status: 503 });
+    expect(s.calls.length).toBe(0);
+  });
+
+  test('FLEET_URL is used only when it is https', async () => {
+    const s = stub(() => json({ pods: [] }));
+    await run('pod_list', {}, { ...ENV, FLEET_URL: 'https://fleet-staging.example/' }, s.fetch);
+    expect(s.calls[0].url).toBe('https://fleet-staging.example/v1/pods');
+    await run('pod_list', {}, { ...ENV, FLEET_URL: 'http://plain.example' }, s.fetch);
+    expect(s.calls[1].url).toBe(`${BASE}/v1/pods`);
+  });
+
+  test('an unknown action is 400', async () => {
+    await expect(run('pod_fly', {})).rejects.toMatchObject({ status: 400 });
+  });
+
+  test('the catalog http of every action matches the route table', () => {
+    const catalog = CATALOG['fleet-computers'].capabilities;
+    for (const cap of catalog) {
+      const [method, path] = ROUTES[cap.id] || [];
+      expect(`${method} ${path}`).toBe(cap.http);
+    }
+    expect(catalog.map((c) => c.id).sort()).toEqual(Object.keys(ROUTES).sort());
+  });
+});
+
+describe('pod_create (spend)', () => {
+  test('happy path: defaults are 2 vCPUs, 4 GB, public, and the fleet answer is returned', async () => {
+    const s = stub(() => json({ id: 'p1', status: 'running' }));
+    const out = await run('pod_create', {}, ENV, s.fetch);
+    expect(out).toEqual({ id: 'p1', status: 'running' });
+    expect(s.calls[0].method).toBe('POST');
+    expect(s.calls[0].url).toBe(`${BASE}/v1/pods`);
+    expect(JSON.parse(s.calls[0].body)).toEqual({ cpu: 2, ram: 4, public: true });
+  });
+
+  test('order and provider are sent as the provider order', async () => {
+    const s = stub(() => json({ id: 'p2' }));
+    await run('pod_create', { cpu: 4, ram: 8, public: false, order: ['e2b', 'daytona'] }, ENV, s.fetch);
+    expect(JSON.parse(s.calls[0].body)).toEqual({ cpu: 4, ram: 8, public: false, order: ['e2b', 'daytona'] });
+    await run('pod_create', { provider: 'upstash' }, ENV, s.fetch);
+    expect(JSON.parse(s.calls[1].body).order).toEqual(['upstash']);
+  });
+
+  test('bad input is 400 and nothing is sent', async () => {
+    const s = stub();
+    await expect(run('pod_create', { cpu: 0 }, ENV, s.fetch)).rejects.toMatchObject({ status: 400 });
+    await expect(run('pod_create', { ram: 'big' }, ENV, s.fetch)).rejects.toMatchObject({ status: 400 });
+    await expect(run('pod_create', { public: 'yes' }, ENV, s.fetch)).rejects.toMatchObject({ status: 400 });
+    await expect(run('pod_create', { order: ['Bad Id!'] }, ENV, s.fetch)).rejects.toMatchObject({ status: 400 });
+    expect(s.calls.length).toBe(0);
+  });
+
+  test('an upstream error is 502 and the fleet body is not passed on', async () => {
+    const s = stub(() => json({ error: 'no capacity, key sk-leaked' }, 503));
+    const err = await run('pod_create', {}, ENV, s.fetch).catch((e) => e);
+    expect(err.status).toBe(502);
+    expect(err.message).toBe('fleet answered 503');
+  });
+});
+
+describe('pod_run (write)', () => {
+  test('happy path: the command goes to the pod with the 60 second timeout', async () => {
+    const s = stub(() => json({ stdout: 'hi\n', exitCode: 0 }));
+    expect(await run('pod_run', { id: 'a/b$&', command: 'echo hi' }, ENV, s.fetch)).toEqual({ stdout: 'hi\n', exitCode: 0 });
+    expect(s.calls[0].url).toBe(`${BASE}/v1/pods/a%2Fb%24%26/run`);
+    expect(JSON.parse(s.calls[0].body)).toEqual({ command: 'echo hi', timeout: 60 });
+  });
+
+  test('an empty command is 400', async () => {
+    await expect(run('pod_run', { id: 'p1', command: '   ' }, ENV, stub().fetch)).rejects.toMatchObject({ status: 400 });
+  });
+
+  test('an upstream error is 502', async () => {
+    await expect(run('pod_run', { id: 'p1', command: 'ls' }, ENV, stub(() => json({}, 500)).fetch)).rejects.toMatchObject({ status: 502 });
+  });
+});
+
+describe('pod_write_file and pod_read_file', () => {
+  test('write: PUT with path and content', async () => {
+    const s = stub(() => json({ ok: true }));
+    expect(await run('pod_write_file', { id: 'p1', path: 'app/index.html', content: '<h1>x</h1>' }, ENV, s.fetch)).toEqual({ ok: true });
+    expect(s.calls[0].method).toBe('PUT');
+    expect(s.calls[0].url).toBe(`${BASE}/v1/pods/p1/files`);
+    expect(JSON.parse(s.calls[0].body)).toEqual({ path: 'app/index.html', content: '<h1>x</h1>' });
+  });
+
+  test('write: content over 256 KB is 400 and nothing is sent', async () => {
+    const s = stub();
+    const big = 'x'.repeat(256 * 1024 + 1);
+    await expect(run('pod_write_file', { id: 'p1', path: 'a.txt', content: big }, ENV, s.fetch)).rejects.toMatchObject({ status: 400 });
+    expect(s.calls.length).toBe(0);
+  });
+
+  test('write: an upstream error is 502', async () => {
+    await expect(run('pod_write_file', { id: 'p1', path: 'a', content: 'b' }, ENV, stub(() => json({}, 404)).fetch)).rejects.toMatchObject({ status: 502 });
+  });
+
+  test('read: GET with the path encoded in the query', async () => {
+    const s = stub(() => json({ content: 'hello' }));
+    expect(await run('pod_read_file', { id: 'p1', path: 'a b.txt' }, ENV, s.fetch)).toEqual({ content: 'hello' });
+    expect(s.calls[0].method).toBe('GET');
+    expect(s.calls[0].url).toBe(`${BASE}/v1/pods/p1/files?path=a%20b.txt`);
+  });
+
+  test('read: a missing path is 400', async () => {
+    await expect(run('pod_read_file', { id: 'p1' }, ENV, stub().fetch)).rejects.toMatchObject({ status: 400 });
+  });
+
+  test('read: an upstream error is 502', async () => {
+    await expect(run('pod_read_file', { id: 'p1', path: 'x' }, ENV, stub(() => json({}, 500)).fetch)).rejects.toMatchObject({ status: 502 });
+  });
+});
+
+describe('pod_share (write)', () => {
+  test('happy path: the public URL is rewritten to the app host', async () => {
+    const s = stub(() => json({ url: 'https://pod3000-3000.preview.box.upstash.com/x' }));
+    const out = await run('pod_share', { id: 'p1', port: 3000, startup: 'npm start' }, { ...ENV, APP_HOST: 'app.flisk.si' }, s.fetch);
+    expect(out.url).toBe('https://pod3000-3000.app.flisk.si/x');
+    expect(JSON.parse(s.calls[0].body)).toEqual({ port: 3000, startup: 'npm start' });
+    expect(s.calls[0].url).toBe(`${BASE}/v1/pods/p1/public`);
+  });
+
+  test('without APP_HOST the provider URL is returned as fleet sent it', async () => {
+    const url = 'https://pod3000-3000.preview.box.upstash.com/x';
+    const out = await run('pod_share', { id: 'p1', port: 3000 }, ENV, stub(() => json({ url })).fetch);
+    expect(out.url).toBe(url);
+  });
+
+  test('a port that is not a whole number from 1 to 65535 is 400', async () => {
+    const s = stub();
+    await expect(run('pod_share', { id: 'p1', port: 0 }, ENV, s.fetch)).rejects.toMatchObject({ status: 400 });
+    await expect(run('pod_share', { id: 'p1', port: 80.5 }, ENV, s.fetch)).rejects.toMatchObject({ status: 400 });
+    expect(s.calls.length).toBe(0);
+  });
+
+  test('an upstream error is 502', async () => {
+    await expect(run('pod_share', { id: 'p1', port: 80 }, ENV, stub(() => json({}, 500)).fetch)).rejects.toMatchObject({ status: 502 });
+  });
+});
+
+describe('pod_stop, pod_list (write and read)', () => {
+  test('stop: DELETE the pod', async () => {
+    const s = stub(() => json({ stopped: true }));
+    expect(await run('pod_stop', { id: 'p9' }, ENV, s.fetch)).toEqual({ stopped: true });
+    expect(s.calls[0].method).toBe('DELETE');
+    expect(s.calls[0].url).toBe(`${BASE}/v1/pods/p9`);
+  });
+
+  test('stop: an upstream error is 502', async () => {
+    await expect(run('pod_stop', { id: 'p9' }, ENV, stub(() => json({}, 500)).fetch)).rejects.toMatchObject({ status: 502 });
+  });
+
+  test('list: all pods, or the status filter when given', async () => {
+    const s = stub(() => json({ pods: [{ id: 'p1' }] }));
+    expect(await run('pod_list', {}, ENV, s.fetch)).toEqual({ pods: [{ id: 'p1' }] });
+    expect(s.calls[0].url).toBe(`${BASE}/v1/pods`);
+    await run('pod_list', { status: 'running' }, ENV, s.fetch);
+    expect(s.calls[1].url).toBe(`${BASE}/v1/pods?status=running`);
+  });
+
+  test('list: an upstream error is 502', async () => {
+    await expect(run('pod_list', {}, ENV, stub(() => json({}, 500)).fetch)).rejects.toMatchObject({ status: 502 });
+  });
+});
+
+describe('connections and providers (read, no keys)', () => {
+  test('connections answers connected flags only, never a key', async () => {
+    const s = stub(() => json({ connections: { e2b: { connected: true, key: 'e2b-live-SECRET' }, daytona: { status: 'missing', key: 'dk-SECRET' }, upstash: true } }));
+    const out = await run('connections', {}, ENV, s.fetch);
+    expect(out).toEqual({ e2b: { connected: true }, daytona: { connected: false }, upstash: { connected: true } });
+    expect(JSON.stringify(out)).not.toContain('SECRET');
+  });
+
+  test('connections: an upstream error is 502', async () => {
+    await expect(run('connections', {}, ENV, stub(() => json({}, 500)).fetch)).rejects.toMatchObject({ status: 502 });
+  });
+
+  test('providers keeps names and prices and drops key-like fields and nested values', async () => {
+    const s = stub(() => json({ size: 'small', prices: [{ provider: 'e2b', label: 'E2B', price: 0.02, apiKey: 'leak', nested: { a: 1 } }, { label: 'no id' }] }));
+    const out = await run('providers', {}, ENV, s.fetch);
+    expect(out).toEqual({ size: 'small', prices: [{ provider: 'e2b', label: 'E2B', price: 0.02 }] });
+    expect(s.calls[0].url).toBe(`${BASE}/v1/prices`);
+  });
+
+  test('providers: an upstream error is 502', async () => {
+    await expect(run('providers', {}, ENV, stub(() => json({}, 500)).fetch)).rejects.toMatchObject({ status: 502 });
+  });
+});
+
+describe('friendlyUrl', () => {
+  test('rewrites only a provider preview URL and keeps the path', () => {
+    expect(friendlyUrl('https://abc-8080.preview.box.upstash.com/a?b=1', 'app.flisk.si')).toBe('https://abc-8080.app.flisk.si/a?b=1');
+    expect(friendlyUrl('https://example.com/x', 'app.flisk.si')).toBe('https://example.com/x');
+    expect(friendlyUrl('https://abc-8080.preview.box.upstash.com/', 'bad host!')).toBe('https://abc-8080.preview.box.upstash.com/');
+  });
+});

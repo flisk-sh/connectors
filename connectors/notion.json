@@ -1,0 +1,42 @@
+{
+  "service": "notion",
+  "kind": "oauth",
+  "origin": "https://api.notion.com",
+  "auth": "notion-oauth",
+  "status": "soon",
+  "oauth": {
+    "authorize": "https://api.notion.com/v1/oauth/authorize",
+    "token": "https://api.notion.com/v1/oauth/token",
+    "scope": "",
+    "pkce": "S256",
+    "client": "https://connectors.flisk.si/oauth/notion-client.json",
+    "redirect": "https://connectors.flisk.si/oauth/notion/callback"
+  },
+  "platformEnv": ["NOTION_ENABLED"],
+  "note": "provider app not registered yet. Migrated from chat (ADR 0104). Off until NOTION_ENABLED is 'true' in the Worker env (default off). The adapter is worker/src/adapters/notion.js and makes every call; the http fields describe the Notion API for readers and are not used for routing. Notion's token exchange uses a client secret, which the gateway does not send yet: this is an open question for the gateway, not solved here. The Notion-Version header is pinned in the adapter. Phrases: client/notion.js (save to notion, search notion for, create a notion page titled). The client secret is never stored here.",
+  "voice": ["save to notion", "search notion for", "create a notion page titled"],
+  "capabilities": [
+    {
+      "id": "search",
+      "title": "Search Notion",
+      "does": "Searches the pages and databases the person shared with the Flisk integration, by title (up to 10 results, most recently edited first). Returns each result's id, type, title, web link and last edited time.",
+      "access": "read",
+      "http": "POST /v1/search",
+      "postRead": true,
+      "input": {
+        "query": "words to find in titles, 1 to 200 characters"
+      }
+    },
+    {
+      "id": "create-page",
+      "title": "Create a Notion page",
+      "does": "Creates a page with the given title under a parent page the person shared with the Flisk integration (the first shared page when no parent is given). Needs an approved pending action before it runs.",
+      "access": "write",
+      "http": "POST /v1/pages",
+      "input": {
+        "title": "the page title, 1 to 200 characters",
+        "parentPageId": "optional, the id of a page shared with the integration"
+      }
+    }
+  ]
+}
