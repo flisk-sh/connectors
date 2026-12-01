@@ -1,0 +1,81 @@
+{
+  "service": "thor-storefront",
+  "kind": "none",
+  "origin": "https://api.thorcommerce.io",
+  "auth": "none",
+  "note": "Thor's own public Storefront API, read only and anonymous (ADR 0106): no token, no grant, no vault row. Each call names its store: slug (the Thor project), storeId, priceChannelId, country and currency, set by the shop's owner, and the adapter checks them (worker/src/adapters/thor-storefront.js, shared reader worker/src/thor-commerce.js, documents worker/src/thor-documents.js, pinned to flisk-sh/flisk-thor-storefront a3cb11b). Thor computes every price. A protected store answers an auth error and the shop shows a plain notice.",
+  "capabilities": [
+    {
+      "id": "products_list",
+      "title": "List products",
+      "does": "Lists a page of products with Thor's own prices (operation ProductGrid), optionally filtered by a collection, a category, search text or a cursor.",
+      "access": "read",
+      "http": "POST /{slug}/storefront/graphql",
+      "graphql": true,
+      "input": {
+        "operation": "ProductGrid",
+        "slug": "Thor project slug",
+        "storeId": "Thor store id",
+        "priceChannelId": "Thor price channel id",
+        "country": "two capital letters",
+        "currency": "three capital letters",
+        "collection": "optional collection slug from the shop's spec",
+        "spec": "optional list of { name, slug, blurb } for collection",
+        "categoryId": "optional Thor category id",
+        "search": "optional search text, at most 200 characters",
+        "after": "optional cursor from the previous page"
+      }
+    },
+    {
+      "id": "product_get",
+      "title": "Read a product",
+      "does": "Reads one product with its variants and Thor's prices (operation ProductDetail).",
+      "access": "read",
+      "http": "POST /{slug}/storefront/graphql",
+      "graphql": true,
+      "input": {
+        "operation": "ProductDetail",
+        "slug": "Thor project slug",
+        "storeId": "Thor store id",
+        "priceChannelId": "Thor price channel id",
+        "country": "two capital letters",
+        "currency": "three capital letters",
+        "id": "product id"
+      }
+    },
+    {
+      "id": "product_price",
+      "title": "Re-read a product's price",
+      "does": "Refreshes the price Thor currently gives for one product (operation ProductPrice).",
+      "access": "read",
+      "http": "POST /{slug}/storefront/graphql",
+      "graphql": true,
+      "input": {
+        "operation": "ProductPrice",
+        "slug": "Thor project slug",
+        "storeId": "Thor store id",
+        "priceChannelId": "Thor price channel id",
+        "country": "two capital letters",
+        "currency": "three capital letters",
+        "id": "product id"
+      }
+    },
+    {
+      "id": "collections",
+      "title": "List collections",
+      "does": "Lists Thor's categories (from the ProductGrid document) and matches each name in the shop's spec to one of them. Thor's storefront schema has categories only.",
+      "access": "read",
+      "http": "POST /{slug}/storefront/graphql",
+      "graphql": true,
+      "input": {
+        "operation": "ProductGrid",
+        "slug": "Thor project slug",
+        "storeId": "Thor store id",
+        "priceChannelId": "Thor price channel id",
+        "country": "two capital letters",
+        "currency": "three capital letters",
+        "spec": "optional list of { name, slug, blurb }"
+      }
+    }
+  ]
+}

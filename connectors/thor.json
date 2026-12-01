@@ -56,6 +56,19 @@
         "query": "a GraphQL query (Thor refuses mutations on this tool)",
         "variables": "optional object"
       }
+    },
+    {
+      "id": "discover_store",
+      "title": "Discover a store",
+      "does": "Checks that a project is one the approved organization can reach (list_projects), then reads its stores and price channels with one fixed read-only Admin query (stores, priceChannels: id, name, currency and country), so the shop owner can pick the store id, price channel, country and currency.",
+      "access": "read",
+      "http": "POST /read",
+      "graphql": true,
+      "mcpTool": "list_projects",
+      "input": {
+        "operation": "DiscoverStore",
+        "project": "project slug from projects_list"
+      }
     }
   ]
 }
