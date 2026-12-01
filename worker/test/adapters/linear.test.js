@@ -1,0 +1,278 @@
+// The Linear adapter with a stubbed fetch: every action (happy path, upstream error, refusals), the header rule, 401 mapping.
+import { describe, expect, test } from 'bun:test';
+import { authorization, call } from '../../src/adapters/linear.js';
+
+const API = 'https://api.linear.app/graphql';
+
+// A fetch stub that answers by the pinned operation name in the GraphQL document. Records every call.
+// routes: {OpName: (variables) => body | {status, body}}. An unknown operation fails the test.
+function stub(routes) {
+  const calls = [];
+  const fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    const op = /^(?:query|mutation) (\w+)/.exec(body.query)?.[1];
+    calls.push({ url: String(url), init, op, variables: body.variables });
+    const route = routes[op];
+    if (!route) throw new Error(`unexpected operation ${op}`);
+    const out = route(body.variables);
+    const status = out && typeof out === 'object' && 'status' in out ? out.status : 200;
+    const json = out && typeof out === 'object' && 'status' in out ? out.body : out;
+    return new Response(JSON.stringify(json), { status, headers: { 'content-type': 'application/json' } });
+  };
+  return { fetch, calls };
+}
+
+const TOKEN = 'oauth-access-token-0123';
+const run = (action, args, routes, token = TOKEN) => {
+  const s = stub(routes);
+  return { s, out: call({ action, args, fetch: s.fetch, token }) };
+};
+const ISSUE = { identifier: 'ENG-12', title: 'Fix login', url: 'https://linear.app/x/issue/ENG-12', description: 'Steps', priorityLabel: 'High', state: { name: 'In Progress' }, assignee: { name: 'Anna' }, team: { key: 'ENG' }, labels: { nodes: [{ name: 'bug' }] } };
+
+describe('authorization header', () => {
+  test('an OAuth token is sent as Bearer, with or without the chat oauth: marker', () => {
+    expect(authorization('abc')).toBe('Bearer abc');
+    expect(authorization('oauth:abc')).toBe('Bearer abc');
+  });
+  test('a personal API key is sent as it is', () => {
+    expect(authorization('lin_api_abc123')).toBe('lin_api_abc123');
+  });
+});
+
+describe('list_my_issues', () => {
+  test('happy path returns the open issues, pinned operation, Bearer header, no redirects', async () => {
+    const { s, out } = run('list_my_issues', {}, {
+      MyIssues: () => ({ data: { viewer: { name: 'Anna', assignedIssues: { nodes: [{ identifier: 'ENG-12', title: 'Fix login', url: 'https://linear.app/x/ENG-12', priorityLabel: 'High', state: { name: 'Todo' } }] } } } }),
+    });
+    expect(await out).toEqual({ issues: [{ identifier: 'ENG-12', title: 'Fix login', url: 'https://linear.app/x/ENG-12', priority: 'High', state: 'Todo' }] });
+    expect(s.calls[0].url).toBe(API);
+    expect(s.calls[0].init.headers.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(s.calls[0].init.redirect).toBe('manual');
+  });
+
+  test('no issues is an empty list', async () => {
+    const { out } = run('list_my_issues', {}, { MyIssues: () => ({ data: { viewer: { name: 'Anna', assignedIssues: { nodes: [] } } } }) });
+    expect(await out).toEqual({ issues: [] });
+  });
+
+  test('an upstream 500 is a plain error (502 at the gateway)', async () => {
+    const { out } = run('list_my_issues', {}, { MyIssues: () => ({ status: 500, body: { errors: [{ message: 'boom' }] } }) });
+    await expect(out).rejects.toThrow('boom');
+  });
+
+  test('a 401 from Linear asks for a reconnect', async () => {
+    const { out } = run('list_my_issues', {}, { MyIssues: () => ({ status: 401, body: {} }) });
+    await expect(out).rejects.toMatchObject({ status: 401 });
+  });
+});
+
+describe('get_issue', () => {
+  test('happy path returns the issue', async () => {
+    const { s, out } = run('get_issue', { key: 'eng-12' }, { GetIssue: (v) => ({ data: { issue: ISSUE } }) });
+    expect(await out).toEqual({
+      identifier: 'ENG-12', title: 'Fix login', url: 'https://linear.app/x/issue/ENG-12', description: 'Steps', priority: 'High',
+      state: 'In Progress', assignee: 'Anna', team: 'ENG', labels: ['bug'],
+    });
+    expect(s.calls[0].variables).toEqual({ id: 'ENG-12' });
+  });
+
+  test('an unknown issue is null, not an error', async () => {
+    const { out } = run('get_issue', { key: 'ENG-999' }, { GetIssue: () => ({ status: 200, body: { data: null, errors: [{ message: 'Entity not found: Issue' }] } }) });
+    expect(await out).toBeNull();
+  });
+
+  test('a bad key is refused 400 before any call', async () => {
+    const { s, out } = run('get_issue', { key: 'open the door' }, {});
+    await expect(out).rejects.toMatchObject({ status: 400 });
+    expect(s.calls.length).toBe(0);
+  });
+
+  test('an upstream error is a plain error (502 at the gateway)', async () => {
+    const { out } = run('get_issue', { key: 'ENG-12' }, { GetIssue: () => ({ status: 503, body: {} }) });
+    await expect(out).rejects.toThrow('Linear answered 503.');
+  });
+});
+
+describe('create_issue', () => {
+  const teams = (nodes) => ({ teams: { nodes } });
+  const created = { issueCreate: { success: true, issue: { identifier: 'ENG-13', title: 'Fix login', url: 'https://linear.app/x/ENG-13' } } };
+
+  test('one team is picked when the person has only one', async () => {
+    const { s, out } = run('create_issue', { title: 'Fix login' }, {
+      LinearTeams: () => ({ data: teams([{ id: 't1', key: 'ENG', name: 'Eng' }]) }),
+      CreateIssue: () => ({ data: created }),
+    });
+    expect(await out).toEqual({ identifier: 'ENG-13', title: 'Fix login', url: 'https://linear.app/x/ENG-13', team: 'ENG' });
+    expect(s.calls.find((c) => c.op === 'CreateIssue').variables).toEqual({ input: { teamId: 't1', title: 'Fix login' } });
+  });
+
+  test('the named team is used when the person is in several', async () => {
+    const { s, out } = run('create_issue', { title: 'Fix login', team: 'ops' }, {
+      LinearTeams: () => ({ data: teams([{ id: 't1', key: 'ENG' }, { id: 't2', key: 'OPS' }]) }),
+      CreateIssue: () => ({ data: created }),
+    });
+    await out;
+    expect(s.calls.find((c) => c.op === 'CreateIssue').variables.input.teamId).toBe('t2');
+  });
+
+  test('several teams and no team named is refused 400, nothing is created', async () => {
+    const { s, out } = run('create_issue', { title: 'Fix login' }, {
+      LinearTeams: () => ({ data: teams([{ id: 't1', key: 'ENG' }, { id: 't2', key: 'OPS' }]) }),
+      CreateIssue: () => { throw new Error('must not create'); },
+    });
+    await expect(out).rejects.toMatchObject({ status: 400 });
+    expect(s.calls.some((c) => c.op === 'CreateIssue')).toBe(false);
+  });
+
+  test('an unknown team is refused 400 and lists the teams', async () => {
+    const { out } = run('create_issue', { title: 'x', team: 'NOPE' }, { LinearTeams: () => ({ data: teams([{ id: 't1', key: 'ENG' }]) }) });
+    await expect(out).rejects.toThrow('Linear has no team NOPE. Your teams: ENG.');
+  });
+
+  test('a missing title is refused 400 before any call', async () => {
+    const { s, out } = run('create_issue', { title: '   ' }, {});
+    await expect(out).rejects.toMatchObject({ status: 400 });
+    expect(s.calls.length).toBe(0);
+  });
+
+  test('Linear saying no to the create is an error', async () => {
+    const { out } = run('create_issue', { title: 'x' }, {
+      LinearTeams: () => ({ data: teams([{ id: 't1', key: 'ENG' }]) }),
+      CreateIssue: () => ({ data: { issueCreate: { success: false, issue: null } } }),
+    });
+    await expect(out).rejects.toThrow('Linear did not create the issue.');
+  });
+});
+
+describe('close_issue', () => {
+  const withStates = { id: 'i1', identifier: 'ENG-12', title: 'Fix login', url: 'u', state: { type: 'started', name: 'In Progress' }, team: { states: { nodes: [{ id: 's1', name: 'Canceled', type: 'canceled' }, { id: 's2', name: 'Done', type: 'completed' }] } } };
+
+  test('moves the issue to its Done state', async () => {
+    const { s, out } = run('close_issue', { key: 'ENG-12' }, {
+      IssueForUpdate: () => ({ data: { issue: withStates } }),
+      UpdateIssue: () => ({ data: { issueUpdate: { success: true } } }),
+    });
+    expect(await out).toEqual({ identifier: 'ENG-12', state: 'Done', alreadyDone: false });
+    expect(s.calls.find((c) => c.op === 'UpdateIssue').variables).toEqual({ id: 'i1', input: { stateId: 's2' } });
+  });
+
+  test('an issue already completed is left alone', async () => {
+    const { s, out } = run('close_issue', { key: 'ENG-12' }, {
+      IssueForUpdate: () => ({ data: { issue: { ...withStates, state: { type: 'completed', name: 'Done' } } } }),
+    });
+    expect(await out).toEqual({ identifier: 'ENG-12', state: 'Done', alreadyDone: true });
+    expect(s.calls.some((c) => c.op === 'UpdateIssue')).toBe(false);
+  });
+
+  test('an issue with no done state is refused 400', async () => {
+    const { out } = run('close_issue', { key: 'ENG-12' }, {
+      IssueForUpdate: () => ({ data: { issue: { ...withStates, team: { states: { nodes: [] } } } } }),
+    });
+    await expect(out).rejects.toThrow('ENG-12 has no done state in its team.');
+  });
+
+  test('an unknown issue is refused 400', async () => {
+    const { out } = run('close_issue', { key: 'ENG-404' }, {
+      IssueForUpdate: () => ({ status: 200, body: { data: null, errors: [{ message: 'Entity not found: Issue' }] } }),
+    });
+    await expect(out).rejects.toThrow('Linear has no issue ENG-404.');
+  });
+
+  test('an upstream 500 on the update is a plain error', async () => {
+    const { out } = run('close_issue', { key: 'ENG-12' }, {
+      IssueForUpdate: () => ({ data: { issue: withStates } }),
+      UpdateIssue: () => ({ status: 500, body: { errors: [{ message: 'down' }] } }),
+    });
+    await expect(out).rejects.toThrow('down');
+  });
+});
+
+describe('assign_issue', () => {
+  const base = { id: 'i1', identifier: 'ENG-12', title: 'Fix login', url: 'u', state: { type: 'started', name: 'x' }, team: { states: { nodes: [] } } };
+  const update = () => ({ data: { issueUpdate: { success: true } } });
+
+  test('"me" assigns to the signed-in person', async () => {
+    const { s, out } = run('assign_issue', { key: 'ENG-12', to: 'me' }, {
+      IssueForUpdate: () => ({ data: { issue: base } }),
+      Viewer: () => ({ data: { viewer: { id: 'u-me', name: 'Anna' } } }),
+      UpdateIssue: update,
+    });
+    expect(await out).toEqual({ identifier: 'ENG-12', assignee: 'Anna' });
+    expect(s.calls.find((c) => c.op === 'UpdateIssue').variables).toEqual({ id: 'i1', input: { assigneeId: 'u-me' } });
+  });
+
+  test('a name with one match is assigned', async () => {
+    const { s, out } = run('assign_issue', { key: 'ENG-12', to: 'Anna Kowalski' }, {
+      IssueForUpdate: () => ({ data: { issue: base } }),
+      FindUsers: (v) => ({ data: { users: { nodes: [{ id: 'u-anna', name: 'Anna Kowalski' }] } } }),
+      UpdateIssue: update,
+    });
+    expect(await out).toEqual({ identifier: 'ENG-12', assignee: 'Anna Kowalski' });
+    expect(s.calls.find((c) => c.op === 'FindUsers').variables).toEqual({ t: 'Anna Kowalski' });
+    expect(s.calls.find((c) => c.op === 'UpdateIssue').variables.input).toEqual({ assigneeId: 'u-anna' });
+  });
+
+  test('several matches with no exact name are refused 400, nothing is changed', async () => {
+    const { s, out } = run('assign_issue', { key: 'ENG-12', to: 'Anna' }, {
+      IssueForUpdate: () => ({ data: { issue: base } }),
+      FindUsers: () => ({ data: { users: { nodes: [{ id: 'a', name: 'Anna K' }, { id: 'b', name: 'Anna Z' }] } } }),
+      UpdateIssue: () => { throw new Error('must not update'); },
+    });
+    await expect(out).rejects.toThrow('More than one person matches "Anna": Anna K, Anna Z. Use the full name.');
+    expect(s.calls.some((c) => c.op === 'UpdateIssue')).toBe(false);
+  });
+
+  test('an exact name among several matches is taken', async () => {
+    const { out, s } = run('assign_issue', { key: 'ENG-12', to: 'Anna' }, {
+      IssueForUpdate: () => ({ data: { issue: base } }),
+      FindUsers: () => ({ data: { users: { nodes: [{ id: 'a', name: 'Anna' }, { id: 'b', name: 'Anna Z' }] } } }),
+      UpdateIssue: update,
+    });
+    expect(await out).toEqual({ identifier: 'ENG-12', assignee: 'Anna' });
+    expect(s.calls.find((c) => c.op === 'UpdateIssue').variables.input).toEqual({ assigneeId: 'a' });
+  });
+
+  test('nobody matches is refused 400', async () => {
+    const { out } = run('assign_issue', { key: 'ENG-12', to: 'Zed' }, {
+      IssueForUpdate: () => ({ data: { issue: base } }),
+      FindUsers: () => ({ data: { users: { nodes: [] } } }),
+    });
+    await expect(out).rejects.toThrow('Nobody in Linear matches "Zed".');
+  });
+
+  test('an empty "to" unassigns', async () => {
+    const { s, out } = run('assign_issue', { key: 'ENG-12', to: '' }, {
+      IssueForUpdate: () => ({ data: { issue: base } }),
+      UpdateIssue: update,
+    });
+    expect(await out).toEqual({ identifier: 'ENG-12', assignee: null });
+    expect(s.calls.find((c) => c.op === 'UpdateIssue').variables.input).toEqual({ assigneeId: null });
+  });
+
+  test('a 401 from Linear on the update asks for a reconnect', async () => {
+    const { out } = run('assign_issue', { key: 'ENG-12', to: '' }, {
+      IssueForUpdate: () => ({ data: { issue: base } }),
+      UpdateIssue: () => ({ status: 403, body: {} }),
+    });
+    await expect(out).rejects.toMatchObject({ status: 401 });
+  });
+});
+
+describe('the adapter contract', () => {
+  test('an unknown action is refused 400', async () => {
+    await expect(call({ action: 'delete_everything', args: {}, fetch: stub({}).fetch, token: TOKEN })).rejects.toMatchObject({ status: 400 });
+  });
+
+  test('no token means the connection needs a reconnect, and nothing is sent', async () => {
+    const s = stub({});
+    await expect(call({ action: 'list_my_issues', args: {}, fetch: s.fetch, token: null })).rejects.toMatchObject({ status: 401 });
+    expect(s.calls.length).toBe(0);
+  });
+
+  test('a network failure is an error that does not leak the token', async () => {
+    const fetch = async () => { throw new Error('socket closed'); };
+    const out = call({ action: 'list_my_issues', args: {}, fetch, token: TOKEN });
+    await expect(out).rejects.toThrow('Linear did not answer. Try again in a minute.');
+    await expect(out).rejects.not.toThrow(TOKEN);
+  });
+});
