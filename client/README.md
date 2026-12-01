@@ -31,6 +31,9 @@ Package exports: `./*` maps to `./*.js`. So `.../weather` is `weather.js` and `.
 | `weather.js` | `parseWeatherCommand(text)` | `what's the weather in X`, `weather for X`, `forecast at X`. Returns `{cmd: 'forecast', place}` or `null`. |
 | `linear.js` | `parseLinearCommand(text)` | `my issues`, `open ENG-12`, `close ENG-12`, `assign ENG-12 to me`, `create a linear issue in ENG for ...`. Returns an intent such as `{cmd: 'create-issue', title, team}` or `null`. Writes still need approval in the gateway. |
 | `commerce.js` | `parseCommerceCommand(text)` | `show shop products`, `list shop collections`, `open product <handle>`. Read only. Returns `{cmd, handle?}` or `null`. Its phrases are the `voice` list of `connectors/commerce.json`. |
+| `ocr.js` | `parseOcrCommand(text)` | `read the text`, `ocr this pdf`, `text from this photo`. Returns `{cmd: 'ocr'}` or `null`. Runs the `ocr.read_text` action. |
+| `studio.js` | `parseStudioCommand(text)` | `remove the background` (`removeBackground`), `crop to square` (`crop`, with a ratio or `null`), and OCR. Returns `{cmd, ...}` or `null`. Runs `studio.open_editor` and `ocr.read_text`. Input over 80 characters is `null`. |
+| `voice.js` | `parseVoiceCommand(text)`, `isReadAloudCommand(text)` | `hey flisk ...` (the wake phrase, with a command or a task) and `read it to me`. Returns `{cmd, ...}` or `null`. Speaking runs `voice.speak`. |
 
 A parser is for a fixed command. It is not for free text: a model reads free text and calls the gateway directly.
 Adding a parser means one file here, one test file next to it, and nothing in the Worker.

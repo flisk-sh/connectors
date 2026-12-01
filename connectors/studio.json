@@ -1,0 +1,25 @@
+{
+  "service": "studio",
+  "kind": "none",
+  "origin": "https://studio.flisk.si",
+  "auth": "none",
+  "note": "Studio (ADR 0111): links to the photo editor and the PDF tools, which run in the visitor's browser. Both actions answer {url} from the adapter at worker/src/adapters/studio.js; the http line is only a path, because the transport never calls it (the adapter runs first).",
+  "capabilities": [
+    {
+      "id": "open_editor",
+      "title": "Photo editor",
+      "does": "Removes the background of a photo, crops, rotates, adjusts light and colour, adds text and resizes it. The photo stays in the visitor's browser. Returns the link to open.",
+      "access": "read",
+      "http": "GET /open-editor",
+      "input": {}
+    },
+    {
+      "id": "open_pdf_tools",
+      "title": "PDF tools",
+      "does": "Merges PDFs, shrinks them and puts a watermark across every page. Files stay in the visitor's browser. Returns the link to open.",
+      "access": "read",
+      "http": "GET /open-pdf-tools",
+      "input": {}
+    }
+  ]
+}

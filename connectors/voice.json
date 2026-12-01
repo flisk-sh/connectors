@@ -1,0 +1,20 @@
+{
+  "service": "voice",
+  "kind": "platform",
+  "origin": "https://speech.platform.bing.com",
+  "auth": "none",
+  "note": "Edge read-aloud voice (ADR 0111, from chat's src/tts.js). The public Edge token is a constant in the adapter, not a secret and not a platform env. The gateway answers JSON only, so the mp3 comes back whole as base64 (streaming audio is a later gateway change, ADR 0111 step 2).",
+  "capabilities": [
+    {
+      "id": "speak",
+      "title": "Read aloud",
+      "does": "Turns up to 1200 characters of text into an mp3 in Ava Multilingual's voice (a native voice for nl, es, de, pt and fr). Returns the mime type and the audio as base64. Nothing is stored.",
+      "access": "read",
+      "http": "GET /speak",
+      "input": {
+        "text": "the words to say, 1 to 1200 characters",
+        "lang": "optional two-letter language code, for example uk or de"
+      }
+    }
+  ]
+}
