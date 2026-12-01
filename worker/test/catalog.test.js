@@ -36,7 +36,7 @@ describe('catalog lookups', () => {
     const cat = createCatalog(CATALOG);
     expect(cat.names()).toContain('thor');
     expect(cat.get('thor').kind).toBe('oauth');
-    expect(cat.get('fleet').kind).toBe('platform');
+    expect(cat.get('fleet-computers').kind).toBe('platform');
     expect(cat.get('maps').kind).toBe('none');
   });
   test('an injected catalog answers capability lookups', () => {

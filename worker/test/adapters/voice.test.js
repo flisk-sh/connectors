@@ -1,0 +1,148 @@
+// The voice adapter (Edge read-aloud) with an injected socket opener: SSML, voices, the token, the hedge and refusals.
+import { describe, expect, test } from 'bun:test';
+import { call, speakBytes, ssml, voiceFor, VOICE, RATE, MAX_SPEAK } from '../../src/adapters/voice.js';
+import { secMsGec } from '../../src/sec-ms-gec.js';
+
+// A socket that behaves like Edge's: 'audio' answers the SSML with one audio frame and turn.end; 'silent' never answers.
+function frame(header, bytes) {
+  const h = new TextEncoder().encode(header);
+  const buf = new Uint8Array(2 + h.length + bytes.length);
+  new DataView(buf.buffer).setUint16(0, h.length);
+  buf.set(h, 2);
+  buf.set(bytes, 2 + h.length);
+  return buf.buffer;
+}
+
+function socket(behavior, bytes = new Uint8Array([1, 2, 3])) {
+  const listeners = {};
+  const emit = (type, ev) => (listeners[type] || []).forEach((fn) => fn(ev));
+  const sock = {
+    sent: [],
+    closed: false,
+    addEventListener(type, fn) {
+      (listeners[type] ||= []).push(fn);
+    },
+    send(msg) {
+      sock.sent.push(msg);
+      if (behavior === 'audio' && msg.includes('Path:ssml')) {
+        queueMicrotask(() => {
+          emit('message', { data: frame('Path:audio', bytes) });
+          emit('message', { data: 'X-RequestId:x\r\nPath:turn.end\r\n' });
+        });
+      }
+    },
+    close() {
+      sock.closed = true;
+      emit('close', {});
+    },
+  };
+  return sock;
+}
+
+// An opener that hands out one socket per ask, in order. 'fail' refuses the connection.
+function opener(script) {
+  const opened = [];
+  const open = async (url) => {
+    opened.push(url);
+    const step = script[opened.length - 1] || 'fail';
+    if (step === 'fail') throw new Error('refused');
+    return socket(step);
+  };
+  return { open, opened };
+}
+
+describe('the SSML request', () => {
+  test('uses Ava Multilingual, the locale heard, and escapes the text', () => {
+    const x = ssml('Tom & <Jerry>', 'uk');
+    expect(VOICE).toBe('en-US-AvaMultilingualNeural');
+    expect(x).toContain(`<voice name='${VOICE}'>`);
+    expect(x).toContain("xml:lang='uk-UA'");
+    expect(x).toContain('Tom &amp; &lt;Jerry&gt;');
+    expect(x).not.toContain('<lang');
+    expect(ssml('hi', 'zz')).toContain("xml:lang='en-US'");
+    expect(ssml('Hello', 'en')).toContain(`rate='${RATE}'`);
+  });
+
+  test('native voices for five languages, Ava for every other', () => {
+    expect(voiceFor('nl')).toBe('nl-NL-FennaNeural');
+    expect(voiceFor('es')).toBe('es-ES-ElviraNeural');
+    expect(voiceFor('de')).toBe('de-DE-KatjaNeural');
+    expect(voiceFor('pt')).toBe('pt-BR-FranciscaNeural');
+    expect(voiceFor('fr-CA')).toBe('fr-FR-DeniseNeural');
+    for (const l of ['en', 'uk', 'ru', '']) expect(voiceFor(l)).toBe(VOICE);
+    expect(ssml('Hallo', 'nl')).toContain("<voice name='nl-NL-FennaNeural'>");
+  });
+
+  test('the connection token is the v2 form and changes every 5 minutes', async () => {
+    const a = await secMsGec(Date.UTC(2026, 10, 13, 12, 0, 1));
+    expect(a).toMatch(/^[0-9A-F]+-[0-9A-F]{64}$/);
+    expect(await secMsGec(Date.UTC(2026, 10, 13, 12, 4, 59))).toBe(a);
+    expect(await secMsGec(Date.UTC(2026, 10, 13, 12, 5, 0))).not.toBe(a);
+  });
+});
+
+describe('speakBytes (the hedged ask)', () => {
+  test('the happy path returns the audio bytes of the first ask', async () => {
+    const { open, opened } = opener(['audio']);
+    const bytes = await speakBytes('hi there', 'en', { open, hedgeMs: 0 });
+    expect(Array.from(bytes)).toEqual([1, 2, 3]);
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toContain('TrustedClientToken=6A5AA1D4EAFF4E9FB37E23D68491D6F4');
+  });
+
+  test('when the first ask stalls, a second ask on a new connection wins', async () => {
+    const { open, opened } = opener(['silent', 'audio']);
+    const bytes = await speakBytes('hi', '', { open, hedgeMs: 20, totalMs: 100 });
+    expect(Array.from(bytes)).toEqual([1, 2, 3]);
+    expect(opened).toHaveLength(2);
+  });
+
+  test('when the first connection is refused, the second ask goes out at once', async () => {
+    const { open, opened } = opener(['fail', 'audio']);
+    expect(Array.from(await speakBytes('hi', '', { open, hedgeMs: 5000, totalMs: 100 }))).toEqual([1, 2, 3]);
+    expect(opened).toHaveLength(2);
+  });
+
+  test('upstream errors on every ask reject with the last error, and no audio rejects', async () => {
+    await expect(speakBytes('hi', '', { open: opener(['fail', 'fail']).open, hedgeMs: 20 })).rejects.toThrow('refused');
+    await expect(speakBytes('hi', '', { open: opener(['silent', 'silent']).open, hedgeMs: 0, totalMs: 20 })).rejects.toThrow('sent no audio');
+  });
+
+  test('nothing to say is refused before any connection', async () => {
+    const { open, opened } = opener(['audio']);
+    await expect(speakBytes('   ', '', { open })).rejects.toThrow('nothing to say');
+    expect(opened).toHaveLength(0);
+  });
+});
+
+describe('call (the gateway entry point)', () => {
+  test('speak returns the mime type and the whole mp3 as base64, when the audio is long enough', async () => {
+    const big = socketWithBytes(new Uint8Array(600).fill(7));
+    const out = await call({ action: 'speak', args: { text: 'Hello', lang: 'EN' }, fetch, open: big });
+    expect(out.mime).toBe('audio/mpeg');
+    expect(Buffer.from(out.base64, 'base64').length).toBe(600);
+  });
+
+  test('a short answer from upstream is a 502, not audio', async () => {
+    await expect(call({ action: 'speak', args: { text: 'Hi' }, fetch, open: socketWithBytes(new Uint8Array(10)) })).rejects.toMatchObject({ status: 502 });
+  });
+
+  test('an upstream refusal reaches the caller as a plain error (the gateway answers 502)', async () => {
+    await expect(call({ action: 'speak', args: { text: 'Hi' }, fetch, open: async () => { throw new Error('the voice service answered 503'); } })).rejects.toThrow('answered 503');
+  });
+
+  test('bad input is a 400 and nothing is opened', async () => {
+    const calls = [];
+    const open = async () => (calls.push(1), socket('audio'));
+    await expect(call({ action: 'speak', args: {}, fetch, open })).rejects.toMatchObject({ status: 400 });
+    await expect(call({ action: 'speak', args: { text: '   ' }, fetch, open })).rejects.toMatchObject({ status: 400 });
+    await expect(call({ action: 'speak', args: { text: 'a'.repeat(MAX_SPEAK + 1) }, fetch, open })).rejects.toMatchObject({ status: 400 });
+    await expect(call({ action: 'set', args: { text: 'x' }, fetch, open })).rejects.toMatchObject({ status: 400 });
+    expect(calls).toHaveLength(0);
+  });
+});
+
+// An opener for a single ask that answers with the given bytes.
+function socketWithBytes(bytes) {
+  return async () => socket('audio', bytes);
+}

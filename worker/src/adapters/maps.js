@@ -1,0 +1,210 @@
+// Maps (maps.flisk.si, public and keyless, ADR 0107). Ported from chat's src/connectors.js (mcpCall, runMaps) and
+// src/widgets.js (dayout). Actions: find_place and directions (MCP tools/call on /mcp), day_out (GET /api/dayout).
+// Only data comes back, never Markdown: the client package (connectors/client/maps.js) formats it for apps.
+// The fetch is the one the gateway passes in, so tests stub it. Redirects are never followed.
+
+const BASE = 'https://maps.flisk.si';
+const MCP_TIMEOUT_MS = 12000;
+const DAYOUT_TIMEOUT_MS = 20000;
+const PROFILES = ['car', 'bike', 'foot'];
+const KM = [5, 10, 25, 50, 100];
+const INTERESTS = ['rides', 'swimming', 'animals', 'museum', 'skating', 'christmas', 'fairytales', 'playground', 'bowling', 'active', 'sights'];
+const DAY_AHEAD_MAX = 60;
+
+const badInput = (message) => Object.assign(new Error(message), { status: 400 });
+const upstream = (message) => Object.assign(new Error(message), { status: 502 });
+const str = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const isMapsLink = (u) => typeof u === 'string' && /^https:\/\/maps\.flisk\.si\//.test(u);
+const isHttpsLink = (u) => typeof u === 'string' && /^https:\/\//.test(u);
+
+// MAPS_URL (platform env, https only, for staging) replaces the default origin.
+function baseOf(env) {
+  const v = env && typeof env.MAPS_URL === 'string' ? env.MAPS_URL : '';
+  return /^https:\/\/[^\s]+$/.test(v) ? v.replace(/\/+$/, '') : BASE;
+}
+
+// One MCP tools/call. Answers may be JSON or an SSE stream ("data:" lines). A tool that reports isError is a notice
+// (nothing found, a message to show), not a failure.
+export async function mcpCall(fetchImpl, base, tool, args) {
+  let res;
+  try {
+    res = await fetchImpl(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: args } }),
+      redirect: 'manual',
+      signal: AbortSignal.timeout(MCP_TIMEOUT_MS),
+    });
+  } catch {
+    throw upstream('no answer');
+  }
+  if (!res || !res.ok) throw upstream(`HTTP ${res ? res.status : 'none'}`);
+  const raw = await res.text().catch(() => '');
+  let j = null;
+  try {
+    j = JSON.parse(raw);
+  } catch {
+    const line = raw.split('\n').find((l) => l.startsWith('data:'));
+    try {
+      j = JSON.parse(line.slice(5));
+    } catch {
+      throw upstream('unreadable answer');
+    }
+  }
+  const out = j && j.result;
+  if (!out) throw upstream(str(j && j.error && j.error.message, 100) || 'no result');
+  const text = (out.content || []).filter((c) => c && c.type === 'text').map((c) => c.text).join('\n');
+  if (out.isError) return { notice: text.slice(0, 300) || 'nothing found' };
+  let data = out.structuredContent;
+  if (!data) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+  return { text, data };
+}
+
+// directions: the summary line, the steps (text and metres), and the map link when it is a maps.flisk.si link.
+async function directions(input, ctx) {
+  const from = str(input.from, 120);
+  const to = str(input.to, 120);
+  if (!from || !to) throw badInput('from and to are needed: place names or lon,lat');
+  const profile = input.profile === undefined ? 'car' : input.profile;
+  if (!PROFILES.includes(profile)) throw badInput('profile must be car, bike or foot');
+  const r = await mcpCall(ctx.fetch, ctx.base, 'get_directions', { from, to, profile });
+  if (r.notice) return { notice: r.notice };
+  const lines = String(r.text || '').split('\n');
+  const meters = (l) => Number((/\((\d+) m\)\s*$/.exec(l) || [])[1] || 0);
+  const steps = lines
+    .filter((l) => /^\d+\. /.test(l))
+    .map((l) => l.replace(/^\d+\. /, ''))
+    .map((text) => ({ text, meters: meters(text) }));
+  const link = (lines.find((l) => l.startsWith('Open on the map:')) || '').replace('Open on the map:', '').trim();
+  return {
+    summary: str(lines[0], 200),
+    from,
+    to,
+    profile,
+    steps,
+    mapUrl: isMapsLink(link) ? link : '',
+  };
+}
+
+// find_place: up to 5 places with a name, an address, a kind and a maps.flisk.si map link.
+async function findPlace(input, ctx) {
+  const q = str(input.q, 200);
+  if (!q) throw badInput('q must say what to find');
+  const r = await mcpCall(ctx.fetch, ctx.base, 'find_place', { q });
+  if (r.notice) return { notice: r.notice };
+  const list = r.data && Array.isArray(r.data.places) ? r.data.places : [];
+  const places = list
+    .slice(0, 5)
+    .map((p) => ({
+      name: str(p && p.name, 100),
+      address: str(p && p.address, 160),
+      kind: str(p && p.kind, 40),
+      mapUrl: p && isMapsLink(p.map_url) ? p.map_url : '',
+    }))
+    .filter((p) => p.name);
+  return { q, places };
+}
+
+// The day-out inputs, checked the way the gateway needs them. kids and want may be lists or comma separated text.
+export function cleanDayOut(input) {
+  const near = str(input.near, 100);
+  if (!near) throw badInput('near is needed: a place name or lat,lon');
+
+  let date = '';
+  if (input.date !== undefined && input.date !== '') {
+    if (typeof input.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw badInput('date must be YYYY-MM-DD');
+    const today = new Date().toISOString().slice(0, 10);
+    const ahead = (Date.parse(input.date) - Date.parse(today)) / 864e5;
+    if (!(ahead >= 0 && ahead <= DAY_AHEAD_MAX)) throw badInput(`date must be today to ${DAY_AHEAD_MAX} days ahead`);
+    date = input.date;
+  }
+
+  const adults = input.adults === undefined ? 2 : Number(input.adults);
+  if (!Number.isInteger(adults) || adults < 0 || adults > 20) throw badInput('adults must be a whole number, 0 to 20');
+
+  const kidList = typeof input.kids === 'string' ? input.kids.split(',').map((k) => k.trim()).filter(Boolean).map(Number) : Array.isArray(input.kids) ? input.kids : [];
+  const kids = kidList.slice(0, 12);
+  if (!kids.every((k) => Number.isInteger(k) && k >= 0 && k <= 17)) throw badInput('kids must be ages, whole numbers 0 to 17');
+
+  const km = input.km === undefined ? 25 : Number(input.km);
+  if (!KM.includes(km)) throw badInput('km must be 5, 10, 25, 50 or 100');
+
+  const wantList = typeof input.want === 'string' ? input.want.split(',').map((w) => w.trim()) : Array.isArray(input.want) ? input.want : [];
+  const want = wantList.map((w) => String(w).toLowerCase()).filter((w) => INTERESTS.includes(w));
+
+  let indoor = false;
+  if (input.indoor === true || input.indoor === 'true') indoor = true;
+  else if (input.indoor !== undefined && input.indoor !== false && input.indoor !== 'false') throw badInput('indoor must be true or false');
+
+  return { near, date, adults, kids, km, want, indoor };
+}
+
+const placeOf = (p) => ({
+  name: str(p && p.name, 120),
+  kind: str(p && p.kind, 40),
+  km: num(p && p.km),
+  facts: (p && Array.isArray(p.facts) ? p.facts : []).map((f) => str(f, 80)).slice(0, 6),
+  why: str(p && p.why, 120),
+  town: str(p && p.town, 60),
+  hours: str(p && p.hours, 200),
+  web: p && isHttpsLink(p.web) ? str(p.web, 300) : '',
+  mapUrl: p && isMapsLink(p.map_url) ? str(p.map_url, 400) : '',
+});
+
+// day_out: GET /api/dayout, normalised. Places with no name are dropped; left-out places need a reason.
+async function dayOut(input, ctx) {
+  const v = cleanDayOut(input);
+  const q = new URLSearchParams({ near: v.near, adults: String(v.adults), km: String(v.km), limit: '8' });
+  if (v.date) q.set('date', v.date);
+  if (v.kids.length) q.set('kids', v.kids.join(','));
+  if (v.want.length) q.set('want', v.want.join(','));
+  if (v.indoor) q.set('indoor', 'true');
+
+  let r;
+  try {
+    r = await ctx.fetch(`${ctx.base}/api/dayout?${q}`, {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(DAYOUT_TIMEOUT_MS),
+    });
+  } catch {
+    throw upstream('maps.flisk.si did not answer');
+  }
+  const d = await r.json().catch(() => null);
+  if (!r.ok) throw upstream(d && d.error ? `maps.flisk.si: ${str(d.error, 200)}` : 'maps.flisk.si did not answer');
+  if (!d || !Array.isArray(d.places)) throw upstream('maps.flisk.si sent no places');
+
+  return {
+    near: str(d.near && d.near.name, 100),
+    date: str(d.date, 10),
+    weather: str(d.weather && d.weather.weather, 10),
+    rain: num(d.weather && d.weather.rain),
+    tmax: num(d.weather && d.weather.tmax),
+    km: num(d.km) ?? v.km,
+    count: num(d.count) ?? 0,
+    kids: v.kids,
+    adults: v.adults,
+    places: d.places.map(placeOf).filter((p) => p.name),
+    left: (Array.isArray(d.left_out) ? d.left_out : []).map(placeOf).filter((p) => p.name && p.why).slice(0, 5),
+    mapUrl: isMapsLink(d.map_url) ? str(d.map_url, 300) : `${BASE}/`,
+    built: d.coverage === 'built',
+  };
+}
+
+// The gateway calls this. action is the catalog id; anything else is refused.
+export async function call({ action, args, env, fetch: fetchImpl }) {
+  const input = args && typeof args === 'object' ? args : {};
+  const ctx = { fetch: fetchImpl, base: baseOf(env) };
+  if (action === 'find_place') return findPlace(input, ctx);
+  if (action === 'directions') return directions(input, ctx);
+  if (action === 'day_out') return dayOut(input, ctx);
+  throw badInput(`unknown maps action: ${action}`);
+}
