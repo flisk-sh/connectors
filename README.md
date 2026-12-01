@@ -5,17 +5,32 @@ One description per service of what it can do, so Flisk products and agents can 
 **Status: first draft.** These are description files and a checker. Nothing here connects accounts, stores keys,
 calls a service or enforces approval.
 
-| Connector | Kind | Auth | Actions |
-| --- | --- | --- | --- |
-| [fleet](connectors/fleet.json) | platform | fleet API key | 6 |
-| [host](connectors/host.json) | platform | host API key | 5 |
-| [github](connectors/github.json) | oauth | login.flisk.si, `connect=github-read` | 9 (read only) |
-| [thor](connectors/thor.json) | oauth | login.flisk.si, `connect=thor` (Thor OAuth, PKCE, built) | 3 (Admin reads via Thor MCP; no write) |
-| [commerce](connectors/commerce.json) | user-key | login.flisk.si, `connect=commerce-storefront` (not built in login yet) | 7 (Thor prices and hosted checkout; no pay or order action) |
-| [linear](connectors/linear.json) | oauth | Linear OAuth (moving to connectors.flisk.si) | 5 |
-| [google-maps](connectors/google-maps.json) | platform | Google API key, billed | 2 |
-| [maps](connectors/maps.json) | none | none (maps.flisk.si, free) | 3 |
-| [ranker](connectors/ranker.json) | none | none (ranker.flisk.si, public) | 3 (read only: trending, list, search) |
+| Connector | Kind | Auth | Actions | Status |
+| --- | --- | --- | --- | --- |
+| [fleet](connectors/fleet.json) | platform | fleet API key | 6 | adapter built, not merged (port as `fleet-computers`, ADR 0110) |
+| [host](connectors/host.json) | platform | host API key | 5 | catalog only (not in the ADR 0100 order) |
+| [github](connectors/github.json) | oauth | login.flisk.si, `connect=github-read` | 9 (read only) | live through login |
+| github-app | platform | GitHub App id and key (platform env) | writes only | adapter built, PR #18 open |
+| [thor](connectors/thor.json) | oauth | login.flisk.si, `connect=thor` (Thor OAuth, PKCE) | 4 (Admin reads via Thor MCP; no write) | live through login |
+| [commerce](connectors/commerce.json) | user-key | login.flisk.si, `connect=commerce-storefront` | 5 (Thor prices and hosted checkout; no pay or order action) | adapter built; login `connect=commerce-storefront` not built yet |
+| [thor-storefront](connectors/thor-storefront.json) | none | none (Thor public Storefront, anonymous) | 4 | live |
+| [linear](connectors/linear.json) | oauth | Linear OAuth (moving to connectors.flisk.si) | 5 | adapter built, provider app not registered (connectors redirect not added to the Linear OAuth app) |
+| [google-drive](connectors/google-drive.json) | oauth | Google OAuth | 3 | adapter built, provider app not registered yet (off until `GDRIVE_ENABLED`) |
+| notion | oauth | Notion OAuth | | adapter built, PR #26 open |
+| slack | oauth | Slack OAuth | | adapter built, PR #25 open |
+| web-search | none | none | | adapter built, PR #21 open (conflicts with main) |
+| [google-maps](connectors/google-maps.json) | platform | Google API key, billed | 2 | catalog only (not in the ADR 0100 order) |
+| [maps](connectors/maps.json) | none | none (maps.flisk.si, free) | 3 | live |
+| [weather](connectors/weather.json) | none | none (Open-Meteo, free) | 2 | live |
+| [ranker](connectors/ranker.json) | none | none (ranker.flisk.si, public) | 3 (read only: trending, list, search) | live (ADR 0113 is Proposed) |
+| [citable](connectors/citable.json) | none | none | 1 | live (ADR 0111) |
+| [ocr](connectors/ocr.json) | none | none | 1 | live (ADR 0111); photo OCR still in chat |
+| [voice](connectors/voice.json) | platform | none (public Edge token in the adapter) | 1 | live (ADR 0111) |
+| [studio](connectors/studio.json) | none | none | 2 | live (ADR 0111) |
+| alexa, grow | | | | not ported (ADR 0111) |
+| web, search, flisk-services, widget and command parsers | | | | not ported (ADR 0112) |
+
+**Status key.** *live*: merged to main and needs no provider app or login grant that is missing. *adapter built, provider app not registered*: the code is in place, but the provider's OAuth app or the login connect does not exist yet, so nothing can connect. *adapter built, PR open*: on a branch or open PR, not on main. *not ported*: still in chat, or not started. Nothing in this table is deployed by this repo.
 
 ## connectors.flisk.si
 

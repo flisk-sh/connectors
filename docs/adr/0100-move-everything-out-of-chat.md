@@ -41,3 +41,23 @@ Order is set by what other apps need first, then the rest.
 ## End state test
 
 `grep` over the chat repo for provider hosts (`api.linear.app`, `api.github.com`, `api.thorcommerce.io`, `api.notion.com`, `slack.com/api`, `open-meteo.com`, `fleet.flisk.si`) finds nothing except `connectors.flisk.si`.
+
+## Status of each migration
+
+Status as of the `flisk-sh/connectors` main branch (80fcca5). *Merged* means on main; PR numbers are in `flisk-sh/connectors`. Nothing here is deployed by this repo, and the end state test above has not been run yet.
+
+| ADR | Connector(s) | Status | Still open |
+|---|---|---|---|
+| 0106 | `commerce`, `thor-storefront` | Merged (PR #22). Thor storefront is live; commerce adapter built | Login `connect=commerce-storefront` not built; shop-owner publish approval not wired |
+| 0102 | `github`, `github-app` | `github` live through login (read only). `github-app` adapter built, PR #18 open, not merged | Merge PR #18 |
+| 0101 | `linear` | Merged (PR #17). Adapter built | Provider app not registered for the connectors redirect; chat still runs its own Linear OAuth |
+| 0108 | `web-search` | Adapter built, PR #21 open, conflicts with main | Rebase and merge PR #21 |
+| 0109 | `weather` | Merged. Live | None listed |
+| 0107 | `maps` | Merged (PR #19). Live | Service binding to flisk-maps not wired |
+| 0103 | `google-drive` | Merged (PR #20). Adapter built, provider app not registered yet | Register the Google app; Drive scope may need verification; off until `GDRIVE_ENABLED` |
+| 0104 | `notion` | Adapter built, PR #26 open, not merged | Merge PR #26 |
+| 0105 | `slack` | Adapter built, PR #25 open, not merged | Merge PR #25 |
+| 0110 | `fleet-computers` | Adapter built on branch `claude/connectors-port-fleet-0110`, not merged. The `fleet` catalog file is still on main | Open PR; `pod_create` approval model is open in 0110 |
+| 0111 | `voice`, `ocr`, `citable`, `studio` | Merged (PR #24). Live, except photo OCR, which stays in chat (needs the AI binding) | `alexa` and `grow` not ported |
+| 0112 | widgets and command parsers (`web`, `search`, `flisk-services`) | Not ported | Parsers and widget adapter still in chat |
+| 0113 | `ranker` (not in the ADR 0100 order) | Merged (PR #23). Live; ADR 0113 is Proposed | Keyless JSON lookup by name is not built yet |
