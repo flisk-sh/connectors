@@ -1,0 +1,482 @@
+// Web search (ADR 0108). Ported from chat's src/search.js, src/lookup.js and src/widgets.js (the web reader).
+// Actions:
+//   search    search.flisk.si (WEB_SEARCH_BACKEND=mcp, the default), or a local fan-out to free public APIs with a
+//             bm25 ranking and a Cache API entry (WEB_SEARCH_BACKEND=local). Both give {results: [{title,url,snippet,source}]}.
+//   lookup    Wikipedia opening paragraphs for a plain question, only pages the question names and that are about it.
+//   mentions  where a name is written about: Hacker News, GitHub, npm and Wikipedia.
+//   read      a public page or feed as text, with the private-address guard and every redirect hop checked.
+// Results are data, never Markdown. The fetch is the gateway's, so tests stub it. No query text is logged.
+// Upstream failures are thrown as 502 (the gateway answers 502 upstream); bad input is thrown as 400.
+
+const SEARCH_URL = 'https://search.flisk.si';
+const MAX_RESULTS = 6;
+const MAX_QUERY = 200;
+const SOURCE_TIMEOUT_MS = 4000;
+const LOOKUP_TIMEOUT_MS = 2500;
+const PAGE_LIMIT = 400000;
+const FEED_ITEMS = 15;
+const PAGE_TEXT = 6000;
+const UA = 'flisk-connectors/1.0 (+https://connectors.flisk.si)';
+const CACHE_ORIGIN = 'https://search.connectors.flisk.si/v6'; // v6: chat's v5 entries are never read
+const FRESH_SECONDS = 600; // recency-sensitive questions: 10 minutes
+const STABLE_SECONDS = 86400; // plain facts: a day
+
+const badInput = (message) => Object.assign(new Error(message), { status: 400 });
+const upstream = (message) => Object.assign(new Error(message), { status: 502 });
+
+// Only an https base from platform env is used (never a plain http value, never a secret).
+function base(env) {
+  const v = env && typeof env.SEARCH_URL === 'string' ? env.SEARCH_URL : '';
+  return /^https:\/\/[^\s]+$/.test(v) ? v.replace(/\/+$/, '') : SEARCH_URL;
+}
+
+export const cleanQuery = (q) => String(q ?? '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_QUERY);
+
+// Plain text from a snippet that may hold HTML: tags are removed until none are left, entities are decoded in ONE pass
+// (so "&amp;lt;" stays "&lt;"), and any angle bracket that is left is dropped.
+const ENTITIES = { amp: '&', quot: '"', lt: '<', gt: '>', apos: "'" };
+const decodeEntity = (whole, e) => {
+  if (e[0] !== '#') return ENTITIES[e.toLowerCase()] ?? whole;
+  const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+  return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : whole;
+};
+export const text = (s, n) => {
+  let t = String(s ?? '');
+  for (let prev = ''; prev !== t; ) {
+    prev = t;
+    t = t.replace(/<[^>]*>/g, '');
+  }
+  return t.replace(/&(amp|quot|lt|gt|apos|#\d{1,7}|#[xX][0-9a-fA-F]{1,6});/g, decodeEntity).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, n);
+};
+
+// Only http(s) links, so a result can never become a javascript: link on the page.
+export const safeUrl = (u) => {
+  try {
+    const x = new URL(u);
+    return x.protocol === 'https:' || x.protocol === 'http:' ? x.href : '';
+  } catch {
+    return '';
+  }
+};
+
+// DuckDuckGo wraps each link as //duckduckgo.com/l/?uddg=<real url>.
+export function parseDuckDuckGo(html) {
+  const out = [];
+  // One block per result: from one result link to the next, so a missing snippet cannot leak into the neighbour.
+  const blocks = String(html).split(/(?=<a[^>]*class="result__a")/);
+  for (const b of blocks) {
+    if (out.length >= MAX_RESULTS) break;
+    const a = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/.exec(b);
+    if (!a) continue;
+    let href = a[1].replace(/&amp;/g, '&');
+    if (href.startsWith('//')) href = `https:${href}`;
+    try {
+      const u = new URL(href);
+      if (u.searchParams.get('uddg')) href = u.searchParams.get('uddg');
+    } catch {}
+    const url = safeUrl(href);
+    const snip = /class="result__snippet"[^>]*>([\s\S]*?)<\/a>/.exec(b);
+    if (url) out.push({ title: text(a[2], 120), url, snippet: text(snip?.[1], 300) });
+  }
+  return out;
+}
+
+// Words that say nothing about the topic ("latest", "how", "the"): they never count as a match.
+const GENERIC = new Set('is in of to on at be by it as or do if we me my up so no an us you your i am he she they them his her its tell give show find the and for with from about what who whom when where why how which that this are was were has have had can will would should could does did into over latest new newest best top news today now current recent'.split(' '));
+const topicWords = (q) => [...new Set(String(q).toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || [])].filter((w) => !GENERIC.has(w));
+
+// Some sources always answer with their closest page, even a wrong one. A wrong source is worse than none: keep a result
+// only when whole words of the question (not generic ones) appear in it, at least 60% of them.
+export function relevant(q, r) {
+  const words = topicWords(q);
+  if (!words.length) return true;
+  const have = new Set(String(`${r.title} ${r.snippet}`).toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []);
+  return words.filter((w) => have.has(w)).length >= Math.max(1, Math.ceil(words.length * 0.6));
+}
+// A page named by its subject (Wikipedia, a GitHub repo) has the subject in its title: "Android 17" is not an answer to
+// "bun release" because its text says "Cinnamon Bun" somewhere.
+export function titled(q, r) {
+  const words = topicWords(q);
+  if (!words.length) return true;
+  const have = new Set(String(r.title).toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []);
+  return words.some((w) => have.has(w));
+}
+
+const RELEASE_WORDS = new Set(['release', 'releases', 'version', 'versions', 'changelog', 'changes', 'update', 'updates']);
+const RELEASE_Q = /\b(release|releases|version|changelog|changes|update|updates|new in)\b/i;
+
+// Each source: (query, get) -> [{ title, url, snippet }]. `get` records a non-2xx answer as a failure.
+const getJson = async (get, url) => {
+  const r = await get(url, { headers: { accept: 'application/json' } });
+  return r.ok ? r.json().catch(() => null) : null;
+};
+const SOURCES = {
+  wikipedia: async (q, get) => {
+    const j = await getJson(get, `https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=${MAX_RESULTS}&srsearch=${encodeURIComponent(q)}`);
+    return (j?.query?.search || [])
+      .map((x) => ({ title: text(x.title, 120), url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(x.title).replace(/ /g, '_'))}`, snippet: text(x.snippet, 300) }))
+      .filter((x) => relevant(q, x) && titled(q, x));
+  },
+  hackernews: async (q, get) => {
+    const j = await getJson(get, `https://hn.algolia.com/api/v1/search?tags=story&hitsPerPage=${MAX_RESULTS}&query=${encodeURIComponent(q)}`);
+    return (j?.hits || []).map((x) => ({ title: text(x.title, 120), url: safeUrl(x.url) || `https://news.ycombinator.com/item?id=${x.objectID}`, snippet: text(`${x.points ?? 0} points, ${x.num_comments ?? 0} comments on Hacker News. ${x.story_text || ''}`, 300) }));
+  },
+  github: async (q, get) => {
+    // GitHub's repo search matches names and descriptions: "latest bun release" finds nothing, "bun" finds the repo.
+    const subject = topicWords(q).filter((w) => !RELEASE_WORDS.has(w)).join(' ') || q;
+    const j = await getJson(get, `https://api.github.com/search/repositories?per_page=${MAX_RESULTS - 2}&q=${encodeURIComponent(subject)}`);
+    const repos = (j?.items || [])
+      .map((x) => ({ full: x.full_name, title: text(x.full_name, 120), url: safeUrl(x.html_url), snippet: text(`${x.stargazers_count ?? 0} stars. ${x.description || ''}`, 300) }))
+      .filter((x) => relevant(subject, x) && titled(subject, x));
+    // "latest bun release": the answer is the top repo's latest release, so read it (one more request).
+    if (repos[0] && RELEASE_Q.test(q)) {
+      const rel = await getJson(get, `https://api.github.com/repos/${repos[0].full}/releases/latest`);
+      if (rel?.html_url) repos.unshift({ title: text(`${repos[0].full} latest release: ${rel.name || rel.tag_name}`, 120), url: safeUrl(rel.html_url), snippet: text(`Released ${String(rel.published_at || '').slice(0, 10)}. ${rel.body || ''}`, 300) });
+    }
+    return repos.map(({ full, ...r }) => r);
+  },
+  stackoverflow: async (q, get) => {
+    const j = await getJson(get, `https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&site=stackoverflow&pagesize=${MAX_RESULTS - 2}&q=${encodeURIComponent(q)}`);
+    return (j?.items || []).map((x) => ({ title: text(x.title, 120), url: safeUrl(x.link), snippet: text(`${x.is_answered ? 'Answered' : 'Unanswered'}, ${x.score ?? 0} votes. Tags: ${(x.tags || []).join(', ')}`, 300) }));
+  },
+  arxiv: async (q, get) => {
+    const r = await get(`https://export.arxiv.org/api/query?max_results=3&search_query=all:${encodeURIComponent(q)}`, {});
+    if (!r.ok) return [];
+    const xml = await r.text();
+    return [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map((m) => ({
+      title: text(/<title>([\s\S]*?)<\/title>/.exec(m[1])?.[1], 120),
+      url: safeUrl(text(/<id>([\s\S]*?)<\/id>/.exec(m[1])?.[1], 200)),
+      snippet: text(/<summary>([\s\S]*?)<\/summary>/.exec(m[1])?.[1], 300),
+    }));
+  },
+  duckduckgo: async (q, get) => {
+    const r = await get(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; FliskConnectors/1.0)' } });
+    // 202 is DuckDuckGo's bot challenge page: a failure, not "no results". Throwing marks it as a failed source.
+    if (r.status !== 200) throw new Error('bot challenge');
+    return parseDuckDuckGo(await r.text());
+  },
+};
+// A small prior for how much to trust a source when two results score the same.
+const PRIOR = { wikipedia: 0.3, github: 0.1, stackoverflow: 0.1, hackernews: 0, arxiv: 0, duckduckgo: 0.4 };
+
+const tokens = (s) => String(s ?? '').toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || [];
+
+// bm25 over the candidate set (title counts three times). Documents with no query word at all score 0 and are dropped.
+export function bm25Rank(query, docs) {
+  const q = [...new Set(tokens(query))];
+  if (!q.length || !docs.length) return [];
+  const bags = docs.map((d) => tokens(`${d.title} ${d.title} ${d.title} ${d.snippet}`));
+  const avg = bags.reduce((n, b) => n + b.length, 0) / bags.length || 1;
+  const df = (w) => bags.filter((b) => b.includes(w)).length;
+  const k1 = 1.5;
+  const b = 0.75;
+  const qTopic = topicWords(query);
+  return docs
+    .map((d, i) => {
+      let score = 0;
+      for (const w of q) {
+        const f = bags[i].filter((t) => t === w).length;
+        if (!f) continue;
+        const n = df(w);
+        const idf = Math.log(1 + (docs.length - n + 0.5) / (n + 0.5));
+        score += idf * ((f * (k1 + 1)) / (f + k1 * (1 - b + (b * bags[i].length) / avg)));
+      }
+      // The more of the question's words a title carries, the more it is about that subject: bm25 alone sees only the fragment.
+      const inTitle = new Set(tokens(d.title));
+      const cover = qTopic.filter((w) => inTitle.has(w)).length / (qTopic.length || 1);
+      return { ...d, score: score ? score + (PRIOR[d.source] || 0) + 2 * cover : 0 };
+    })
+    .filter((d) => d.score > 0)
+    .sort((x, y) => y.score - x.score);
+}
+
+// "https://www.x.com/a/?utm=1#top" and "http://x.com/a" are the same page.
+const sameUrl = (u) => String(u).toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
+const dedupe = (rows) => {
+  const seen = new Set();
+  return rows.filter((r) => {
+    const k = sameUrl(r.url);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+};
+
+// ---- cache: the Cache API of the Worker's data centre (free, no binding). Only the local backend caches. ----
+// The key is the question's words in the order typed (word order can change the question). The lifetime follows how fast
+// the answer goes stale. The freshness flag is part of the key, so a plain question and a "latest" one never share an entry.
+const FRESH_Q = /\b(latest|today|now|current|currently|news|price|prices|score|scores|weather|tonight|breaking|recent|new in)\b/i;
+export const cacheSeconds = (q) => (FRESH_Q.test(q) || RELEASE_Q.test(q) ? FRESH_SECONDS : STABLE_SECONDS);
+export const cacheTopic = (q) => {
+  const words = String(q).toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+  return `${cacheSeconds(q) === FRESH_SECONDS ? 'fresh' : 'stable'}|${words}`;
+};
+const cacheKey = (q) => new Request(`${CACHE_ORIGIN}?q=${encodeURIComponent(cacheTopic(q))}`);
+async function cacheGet(cache, q) {
+  try {
+    const hit = await cache?.match(cacheKey(q));
+    return hit ? await hit.json() : null;
+  } catch {
+    return null;
+  }
+}
+async function cachePut(cache, q, results) {
+  try {
+    await cache?.put(cacheKey(q), new Response(JSON.stringify(results), { headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${cacheSeconds(q)}` } }));
+  } catch {}
+}
+
+// The local fan-out: every source in parallel, a bm25 ranking, and the Wikipedia summaries for the best Wikipedia pages.
+// A partial answer (a source failed) is never cached: the next try gets the full set.
+async function searchLocal(q, { fetch, cache }) {
+  const names = Object.keys(SOURCES);
+  const failed = [];
+  const timed = (url, init = {}) => fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(SOURCE_TIMEOUT_MS) });
+  // A blocked or rate-limited source (429, 403...) answers without throwing: count that as a failure too.
+  const get = (n) => async (url, init) => {
+    const r = await timed(url, init);
+    if (!r.ok && !failed.includes(n)) failed.push(n);
+    return r;
+  };
+  const live = await Promise.all(names.map((n) => SOURCES[n](q, get(n))
+    .then((rs) => rs.filter((x) => x.url && x.title).map((x) => ({ ...x, source: n })))
+    .catch(() => {
+      if (!failed.includes(n)) failed.push(n);
+      return [];
+    })));
+  if (failed.length === names.length) throw upstream('no web source answered');
+  const merged = dedupe(live.flat());
+  // Every source but a real search engine (DuckDuckGo) answers with its closest items: keep one only when a topic word is in its title.
+  const ranked = bm25Rank(q, merged.filter((r) => r.source === 'duckduckgo' || titled(q, r))).slice(0, MAX_RESULTS);
+  const results = ranked.map(({ title, url, snippet, source }) => ({ title, url, snippet, source }));
+  // A search snippet is a fragment; the answer is in the page's opening paragraph (Wikipedia's summary API: free, no key).
+  await Promise.all(results.filter((r) => r.source === 'wikipedia').slice(0, 3).map(async (r) => {
+    const name = decodeURIComponent(r.url.split('/wiki/')[1] || '');
+    const j = name ? await getJson(get('wikipedia'), `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(name)}`).catch(() => null) : null;
+    const extract = text(j?.extract, 600);
+    if (extract.length > r.snippet.length) r.snippet = extract;
+  }));
+  if (!failed.length && results.length) await cachePut(cache, q, results);
+  return results;
+}
+
+// search.flisk.si over JSON-RPC tools/call (one POST, JSON or a single SSE data line).
+async function searchMcp(q, { fetch, env }) {
+  let res;
+  try {
+    res = await fetch(`${base(env)}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'user-agent': UA },
+      redirect: 'manual',
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search_web', arguments: { q } } }),
+      signal: AbortSignal.timeout(SOURCE_TIMEOUT_MS),
+    });
+  } catch {
+    throw upstream('search.flisk.si could not search just now');
+  }
+  if (!res.ok) throw upstream(`search.flisk.si answered ${res.status}`);
+  const raw = await res.text().catch(() => '');
+  let j = null;
+  try {
+    j = JSON.parse(raw);
+  } catch {
+    try {
+      j = JSON.parse(raw.split('\n').find((l) => l.startsWith('data:')).slice(5));
+    } catch {
+      throw upstream('search.flisk.si gave an unreadable answer');
+    }
+  }
+  const out = j?.result;
+  if (!out) throw upstream(text(j?.error?.message, 100) || 'search.flisk.si gave no result');
+  // A notice from the service ("nothing found") is an empty answer, not an error.
+  if (out.isError) return [];
+  let data = out.structuredContent;
+  if (!data) {
+    try {
+      data = JSON.parse((out.content || []).filter((c) => c?.type === 'text').map((c) => c.text).join('\n'));
+    } catch {
+      data = null;
+    }
+  }
+  const rows = (Array.isArray(data?.results) ? data.results : [])
+    .map((x) => ({ title: text(x?.title, 120), url: safeUrl(x?.url), snippet: text(x?.snippet, 300), source: 'search.flisk.si' }))
+    .filter((x) => x.url && x.title);
+  return dedupe(rows).slice(0, MAX_RESULTS);
+}
+
+// search: {query} -> {results: [{title, url, snippet, source}]}, best first. Empty results is a normal answer.
+export async function search(args, { fetch, env, cache }) {
+  if (typeof args.query !== 'string' || !cleanQuery(args.query)) throw badInput('query needs words to look for');
+  const q = cleanQuery(args.query);
+  if (env.WEB_SEARCH_BACKEND === 'local') {
+    const saved = await cacheGet(cache, q);
+    if (saved?.length) return { results: saved, cached: true };
+    return { results: await searchLocal(q, { fetch, cache }) };
+  }
+  return { results: await searchMcp(q, { fetch, env }) };
+}
+
+// ---- lookup: Wikipedia opening paragraphs for a plain question ----
+const FILLER = new Set(`a an the this that these those it its is are was were be been am do does did has have had can could
+should would will shall may might must and or but not no yes yeah ok okay please thanks thank you your me my we our i they them he
+she his her of in on at to for from with about by as than then so too very really just also some any all more most
+what which who whom whose when where why how much many tell say explain describe give show know think
+best better good bad great worst worse favourite favorite greatest top right wrong true false ever`.split(/\s+/));
+const words = (s) => String(s ?? '').toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}'+#.-]*/gu) || [];
+
+// The search words for a question: its subject without the filler. '' means there is nothing to look up.
+export function searchWords(task) {
+  const kept = words(String(task ?? '').slice(0, 300)).map((w) => w.replace(/[.'-]+$/, '')).filter((w) => w.length > 1 && !FILLER.has(w));
+  return [...new Set(kept)].slice(0, 8).join(' ');
+}
+
+// A found page is a source only if the question names it: every word of its title is in the question (the part in
+// brackets, as in "Inception (soundtrack)", aside).
+export function related(title, task) {
+  const asked = new Set(words(task));
+  const named = words(String(title ?? '').replace(/\s*\([^)]*\)\s*$/, '')).filter((w) => w.length > 1 && !FILLER.has(w));
+  return named.length > 0 && named.every((w) => asked.has(w));
+}
+
+// And the page has to be about the question, not only named in it: when the title leaves two or more of the question's
+// subject words uncovered, one of those must be in the text.
+export function about(page, task) {
+  const inTitle = new Set(words(page?.title));
+  const rest = searchWords(task).split(' ').filter((w) => w && !inTitle.has(w));
+  const low = String(page?.text ?? '').toLowerCase();
+  return rest.length < 2 || rest.some((w) => low.includes(w));
+}
+
+// Which Wikipedia: Ukrainian for a question in Ukrainian or other Cyrillic, English otherwise.
+export const wikiFor = (task) => (/[Ѐ-ӿ]/.test(String(task ?? '')) ? 'uk' : 'en');
+
+// lookup: {query, lang?} -> [{title, url, text}], best first, at most 2. A failed Wikipedia is an upstream error (502);
+// no related page is an empty list.
+export async function lookup(args, { fetch }) {
+  const query = typeof args.query === 'string' ? args.query.slice(0, 300) : '';
+  if (!query.trim()) throw badInput('query needs words to look for');
+  const lang = args.lang === undefined ? wikiFor(query) : String(args.lang);
+  if (lang !== 'en' && lang !== 'uk') throw badInput('lang must be en or uk');
+  const q = searchWords(query);
+  if (!q) return [];
+  const u = new URL(`https://${lang}.wikipedia.org/w/api.php`);
+  const params = { action: 'query', generator: 'search', gsrsearch: q, gsrlimit: '4', prop: 'extracts|info', exintro: '1', explaintext: '1', exlimit: '4', exchars: '700', inprop: 'url', format: 'json' };
+  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  let r;
+  try {
+    r = await fetch(u.toString(), { headers: { 'user-agent': UA }, redirect: 'manual', signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS) });
+  } catch {
+    throw upstream('Wikipedia did not answer');
+  }
+  if (!r.ok) throw upstream(`Wikipedia answered ${r.status}`);
+  const pages = Object.values((await r.json().catch(() => null))?.query?.pages || {});
+  return pages
+    .sort((a, b) => (a.index || 0) - (b.index || 0))
+    .filter((p) => p?.title && p?.extract && p?.fullurl && related(p.title, query) && about({ title: p.title, text: p.extract }, query))
+    .slice(0, 2)
+    .map((p) => ({ title: String(p.title), url: String(p.fullurl), text: String(p.extract).replace(/\s+/g, ' ').trim().slice(0, 700) }));
+}
+
+// ---- mentions: where a name is written about ----
+// {name} -> [{title, url, text}], at most 10. Only results that really contain the name are kept. A source that fails is
+// skipped; when all four fail it is an upstream error (502).
+export async function mentions(args, { fetch }) {
+  const name = typeof args.name === 'string' ? args.name.trim() : '';
+  if (name.length < 3 || name.length > 120) throw badInput('name must be 3 to 120 characters');
+  const low = name.toLowerCase();
+  const has = (...f) => f.some((x) => String(x ?? '').toLowerCase().includes(low));
+  const q = encodeURIComponent(name);
+  const get = async (url) => {
+    try {
+      const r = await fetch(url, { headers: { 'user-agent': UA, accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(SOURCE_TIMEOUT_MS) });
+      return r.ok ? await r.json().catch(() => null) : null;
+    } catch {
+      return null;
+    }
+  };
+  const clip = (x) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
+  const plain = (x) => String(x ?? '').replace(/<[^>]+>/g, '');
+  const [hn, gh, npm, wiki] = await Promise.all([
+    get(`https://hn.algolia.com/api/v1/search?query=%22${q}%22&tags=story&hitsPerPage=10`),
+    get(`https://api.github.com/search/repositories?q=%22${q}%22+in:readme,description&per_page=10`),
+    get(`https://registry.npmjs.org/-/v1/search?text=${q}&size=10`),
+    get(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=%22${q}%22&srlimit=5&format=json`),
+  ]);
+  if ([hn, gh, npm, wiki].every((x) => x === null)) throw upstream('no mention source answered');
+  const out = [];
+  for (const h of hn?.hits || []) if (has(h.title, h.url, h.story_text)) out.push({ title: `Hacker News: ${clip(h.title)}`, url: `https://news.ycombinator.com/item?id=${h.objectID}`, text: `${h.points ?? 0} points, ${h.num_comments ?? 0} comments${h.url ? `, links to ${h.url}` : ''}` });
+  for (const g of gh?.items || []) if (has(g.description, g.homepage)) out.push({ title: `GitHub: ${g.full_name}`, url: g.html_url, text: clip(g.description) || 'repository that mentions it' });
+  for (const o of npm?.objects || []) {
+    const k = o.package || {};
+    if (has(k.name, k.description, k.links?.homepage, k.links?.repository, ...(k.keywords || []))) out.push({ title: `npm: ${k.name}`, url: k.links?.npm || `https://www.npmjs.com/package/${k.name}`, text: clip(k.description) });
+  }
+  for (const w of wiki?.query?.search || []) if (has(w.title, plain(w.snippet))) out.push({ title: `Wikipedia: ${w.title}`, url: `https://en.wikipedia.org/wiki/${encodeURIComponent(w.title.replace(/ /g, '_'))}`, text: clip(plain(w.snippet)) });
+  return out.slice(0, 10);
+}
+
+// ---- read: a public page or feed, as text ----
+// Hosts that point inside a network: loopback, private and link-local IPv4 ranges, IPv6 literals, and local names.
+export const isPrivateHost = (host) => {
+  if (/^\[/.test(host) || /^(localhost$|.*\.(localhost|local|internal)$)/.test(host)) return true;
+  const m = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254)
+    || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19));
+};
+
+const isWebUrl = (u) => /^https?:$/.test(u.protocol) && !isPrivateHost(u.hostname);
+const decodeXml = (t) => t.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
+
+// {url} -> {url, host, items: [{title, link}], text}. Every redirect hop is checked: a public page cannot send the
+// connector to a private address.
+export async function read(args, { fetch }) {
+  let u;
+  try {
+    u = new URL(typeof args.url === 'string' ? args.url : '');
+  } catch {
+    throw badInput('url must be a web address');
+  }
+  if (!isWebUrl(u)) throw badInput('only public http(s) addresses');
+  let r = null;
+  for (let hop = 0; ; hop++) {
+    try {
+      r = await fetch(u.href, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; FliskConnectors/1.0)', accept: '*/*' }, redirect: 'manual', signal: AbortSignal.timeout(SOURCE_TIMEOUT_MS) });
+    } catch {
+      throw upstream(`could not reach ${u.hostname}`);
+    }
+    const next = r.status >= 300 && r.status < 400 ? r.headers?.get?.('location') : null;
+    if (!next) break;
+    if (hop === 4) throw upstream(`${u.hostname} redirected too many times`);
+    let to;
+    try {
+      to = new URL(next, u);
+    } catch {
+      throw badInput('that page sent the request to a bad address');
+    }
+    if (!isWebUrl(to)) throw badInput('that page sent the request to a private address');
+    u = to;
+  }
+  if (!r.ok) throw upstream(`${u.hostname} answered ${r.status}`);
+  const body = (await r.text().catch(() => '')).slice(0, PAGE_LIMIT);
+  const items = [...body.matchAll(/<(item|entry)\b[\s\S]*?<\/\1>/gi)].slice(0, FEED_ITEMS).map((m) => {
+    const x = m[0];
+    const title = decodeXml(x.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '');
+    const link = decodeXml(x.match(/<link[^>]*>([\s\S]*?)<\/link>/i)?.[1] || '') || x.match(/<link[^>]*href="([^"]+)"/i)?.[1] || '';
+    return title ? { title, link: safeUrl(link) } : null;
+  }).filter(Boolean);
+  const pageText = items.length ? '' : decodeXml(body.replace(/<(script|style|noscript)[\s\S]*?<\/\1>/gi, ' ')).slice(0, PAGE_TEXT);
+  if (!items.length && !pageText) throw upstream(`${u.hostname} gave an empty page`);
+  return { url: u.href, host: u.hostname, items, text: pageText };
+}
+
+// The gateway calls this. action is the catalog id; anything else is refused.
+export async function call({ action, args, env, fetch: fetchImpl, cache = globalThis.caches?.default }) {
+  const input = args && typeof args === 'object' ? args : {};
+  const ctx = { fetch: fetchImpl, env: env || {}, cache };
+  if (action === 'search') return search(input, ctx);
+  if (action === 'lookup') return lookup(input, ctx);
+  if (action === 'mentions') return mentions(input, ctx);
+  if (action === 'read') return read(input, ctx);
+  throw badInput(`unknown web-search action: ${action}`);
+}
