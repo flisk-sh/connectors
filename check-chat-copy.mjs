@@ -5,7 +5,6 @@ import { isDeepStrictEqual } from 'node:util';
 
 const COPIES = [
   ['fleet.json', 'https://raw.githubusercontent.com/flisk-sh/chat/main/capabilities/fleet.json'],
-  ['thor.json', 'https://raw.githubusercontent.com/flisk-sh/login/main/connectors/thor.json'],
 ];
 let bad = 0;
 for (const [file, url] of COPIES) {

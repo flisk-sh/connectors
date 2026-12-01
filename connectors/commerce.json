@@ -1,5 +1,6 @@
 {
   "service": "commerce",
+  "kind": "user-key",
   "origin": "https://login.flisk.si/commerce",
   "auth": "login.flisk.si",
   "connect": "commerce-storefront",

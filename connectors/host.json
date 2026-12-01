@@ -1,5 +1,6 @@
 {
   "service": "host",
+  "kind": "platform",
   "origin": "https://host.flisk.si",
   "auth": "host-key",
   "capabilities": [

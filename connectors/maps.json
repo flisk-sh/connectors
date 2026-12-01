@@ -1,5 +1,6 @@
 {
   "service": "maps",
+  "kind": "none",
   "origin": "https://maps.flisk.si",
   "auth": "none",
   "mcp": "https://maps.flisk.si/mcp",

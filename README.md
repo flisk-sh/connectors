@@ -5,16 +5,33 @@ One description per service of what it can do, so Flisk products and agents can 
 **Status: first draft.** These are description files and a checker. Nothing here connects accounts, stores keys,
 calls a service or enforces approval.
 
-| Connector | Auth | Actions |
-| --- | --- | --- |
-| [fleet](connectors/fleet.json) | fleet API key | 6 |
-| [host](connectors/host.json) | host API key | 5 |
-| [github](connectors/github.json) | login.flisk.si, `connect=github-read` | 9 (read only) |
-| [thor](connectors/thor.json) | login.flisk.si, `connect=thor` (Thor OAuth, PKCE, built) | 3 (Admin reads via Thor MCP; no write) |
-| [commerce](connectors/commerce.json) | login.flisk.si, `connect=commerce-storefront` (not built in login yet) | 7 (Thor prices and hosted checkout; no pay or order action) |
-| [linear](connectors/linear.json) | Linear OAuth (moving to login.flisk.si) | 5 |
-| [google-maps](connectors/google-maps.json) | Google API key, billed | 2 |
-| [maps](connectors/maps.json) | none (maps.flisk.si, free) | 3 |
+| Connector | Kind | Auth | Actions |
+| --- | --- | --- | --- |
+| [fleet](connectors/fleet.json) | platform | fleet API key | 6 |
+| [host](connectors/host.json) | platform | host API key | 5 |
+| [github](connectors/github.json) | oauth | login.flisk.si, `connect=github-read` | 9 (read only) |
+| [thor](connectors/thor.json) | oauth | login.flisk.si, `connect=thor` (Thor OAuth, PKCE, built) | 3 (Admin reads via Thor MCP; no write) |
+| [commerce](connectors/commerce.json) | user-key | login.flisk.si, `connect=commerce-storefront` (not built in login yet) | 7 (Thor prices and hosted checkout; no pay or order action) |
+| [linear](connectors/linear.json) | oauth | Linear OAuth (moving to connectors.flisk.si) | 5 |
+| [google-maps](connectors/google-maps.json) | platform | Google API key, billed | 2 |
+| [maps](connectors/maps.json) | none | none (maps.flisk.si, free) | 3 |
+
+## connectors.flisk.si
+
+`connectors.flisk.si` is one service that owns every connector: its catalog (these files), its connect flows, its vault and its gateway. `login.flisk.si` is identity only. Apps never see a provider token.
+
+**Adding a connector is one file:** `connectors/<name>.json`, with a `kind` (`oauth`, `user-key`, `platform` or `none`). Add an optional `worker/src/adapters/<name>.js` only for an API that cannot be described in JSON.
+
+The design is recorded in the ADRs:
+
+- [0001](docs/adr/0001-connectors-is-a-service.md) connectors.flisk.si is a service
+- [0002](docs/adr/0002-connector-kinds.md) connector kinds and where platform keys stay
+- [0003](docs/adr/0003-small-gateway-surface.md) three gateway tools instead of merged provider tools
+- [0004](docs/adr/0004-reads-really-read.md) reads really read: pinned operations, mutations refused
+- [0005](docs/adr/0005-write-and-spend-need-approval.md) write and spend wait for the user's approval
+- [0006](docs/adr/0006-app-tokens-fa1.md) app tokens (`fa1`) and where they may go
+- [0007](docs/adr/0007-vault-and-refresh.md) vault schema, key per user and connector, refresh, revoke on sign-out
+- [0008](docs/adr/0008-embed-widget.md) embed widget: no cookies in the frame, token by postMessage
 
 Not yet: ads, which has no API to describe. Also not yet: the commerce connect in `login` (see below). See [docs/plan.md](docs/plan.md).
 
@@ -33,7 +50,7 @@ GitHub (read only) is built: see [flisk-sh/login](https://github.com/flisk-sh/lo
 
 ## A connector login runs (Thor today)
 
-Anything can be a connector. For one that signs in with OAuth, the description holds everything provider-specific: the `oauth` block (authorize and token addresses, scope, RFC 8707 `resource`, PKCE, the client document and the redirect), the `mcp` server, and which MCP tools are allowed (`capabilities[].mcpTool` of the read actions). `flisk-sh/login` keeps a copy at `connectors/thor.json` and builds the flow and its allow list from it, so adding a provider is a description plus a `connect` name, not new code. There is never a client secret: public PKCE clients only. The merchant approves once on the provider's page; nobody types an id or a token.
+Anything can be a connector. For one with `kind: "oauth"`, the description holds everything provider-specific: the `oauth` block (authorize and token addresses, scope, RFC 8707 `resource`, PKCE, the client document and the redirect), the `mcp` server, and which MCP tools are allowed (`capabilities[].mcpTool` of the read actions). This file is now the source for Thor; the copy in `flisk-sh/login` is legacy and is no longer checked here. There is never a client secret: public PKCE clients only. The user approves once on the provider's page; nobody types an id or a token.
 
 ## Format
 
@@ -42,7 +59,8 @@ Anything can be a connector. For one that signs in with OAuth, the description h
 | `service`, `origin` | Name (same as the file name) and https address |
 | `auth` | `none`, `login.flisk.si`, `fleet-key`, `host-key`, `github-oauth`, `linear-oauth` or `google-api-key` |
 | `connect` | For `login.flisk.si`: the option a site passes to `login.flisk.si/start?connect=...` to get a grant (`github-read`, `commerce-storefront`) |
-| `capabilities[].graphql` | `true` on a GraphQL action: it must `POST`. A GraphQL read may `POST` and stays `read`, but its `input.operation` must be a query name (the validator refuses names such as `CartAddLine`). A write needs no flag |
+| `kind` | Required: `oauth` (the user approves once on the provider page; has an `oauth` block), `user-key` (the user pastes a key once), `platform` (Flisk's own key, stays in that service's vault, not connectable) or `none`. See [ADR 0002](docs/adr/0002-connector-kinds.md) |
+| `capabilities[].graphql` | `true` on a GraphQL action: it must `POST`. A GraphQL read may `POST` and stays `read`, and its `input.operation` must be a query name (required on every read; the validator refuses names such as `CartAddLine`). A write needs no flag |
 | `capabilities[].id`, `title`, `does` | What the action is |
 | `capabilities[].http` | Method and path |
 | `capabilities[].access` | `read`, `write` (changes something) or `spend` (may cost money) |
@@ -52,7 +70,7 @@ Anything can be a connector. For one that signs in with OAuth, the description h
 
 `access` and `returnsSecret` are labels. Whatever uses a connector has to act on them.
 
-`fleet.json` is also in `flisk-sh/chat` as `capabilities/fleet.json`, and `thor.json` is in `flisk-sh/login` as `connectors/thor.json`. `maps.json` is a copy of `docs/capabilities.json` in `flisk-sh/maps`, which chat syncs as `capabilities/maps.json`. `check-chat-copy.mjs` fails when the two differ; CI runs it on pushes, pull requests and daily. It does not copy changes.
+`fleet.json` is also in `flisk-sh/chat` as `capabilities/fleet.json`. `check-chat-copy.mjs` fails when the two differ; CI runs it on pushes, pull requests and daily. It does not copy changes.
 
 ## Check
 

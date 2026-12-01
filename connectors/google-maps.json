@@ -1,5 +1,6 @@
 {
   "service": "google-maps",
+  "kind": "platform",
   "origin": "https://places.googleapis.com",
   "auth": "google-api-key",
   "capabilities": [

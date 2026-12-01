@@ -1,8 +1,17 @@
 {
   "service": "github",
+  "kind": "oauth",
   "origin": "https://login.flisk.si/github",
   "auth": "login.flisk.si",
   "connect": "github-read",
+  "oauth": {
+    "authorize": "https://github.com/login/oauth/authorize",
+    "token": "https://github.com/login/oauth/access_token",
+    "scope": "repo read:org",
+    "pkce": "S256",
+    "client": "https://connectors.flisk.si/oauth/github-client.json",
+    "redirect": "https://connectors.flisk.si/oauth/github/callback"
+  },
   "note": "Read-only. A site asks login.flisk.si for connect=github-read, receives a grant after the visitor signs in, and calls these paths on login.flisk.si/github/<path> with Authorization: Bearer <grant>. login makes the GitHub call and enforces GET and this list. Server to server only; the grant lasts 8 hours. Writes are not part of this connector.",
   "capabilities": [
     {

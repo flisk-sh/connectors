@@ -2,22 +2,23 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { problems } from './validate.mjs';
 
-const good = { service: 'x', origin: 'https://x.flisk.si', auth: 'none', capabilities: [{ id: 'a', title: 'A', does: 'Reads.', access: 'read', http: 'GET /a' }] };
+const good = { service: 'x', kind: 'none', origin: 'https://x.flisk.si', auth: 'none', capabilities: [{ id: 'a', title: 'A', does: 'Reads.', access: 'read', http: 'GET /a' }] };
 const withAction = (change) => ({ ...good, capabilities: [{ ...good.capabilities[0], ...change }] });
+const readOp = { operation: 'Things' };
 
 test('a good file has no problems', () => assert.deepEqual(problems('x.json', good), []));
 test('an action without access is refused', () => assert.equal(problems('x.json', withAction({ access: undefined })).length, 1));
 test('a read action that changes things is refused', () => assert.equal(problems('x.json', withAction({ http: 'DELETE /a' })).length, 1));
 test('an unknown auth is refused', () => assert.equal(problems('x.json', { ...good, auth: 'magic' }).length, 1));
 test('a wrong file name is refused', () => assert.equal(problems('y.json', good).length, 1));
-test('a GraphQL read may POST when it says so', () => assert.deepEqual(problems('x.json', withAction({ http: 'POST /graphql', graphql: true })), []));
+test('a GraphQL read may POST when it says so', () => assert.deepEqual(problems('x.json', withAction({ http: 'POST /graphql', graphql: true, input: readOp })), []));
 test('a read that POSTs without graphql is refused', () => assert.equal(problems('x.json', withAction({ http: 'POST /a' })).length, 1));
 test('linear-oauth is a known auth', () => assert.deepEqual(problems('x.json', { ...good, auth: 'linear-oauth' }), []));
 const gql = (change) => withAction({ http: 'POST /g', graphql: true, input: { operation: 'ProductGrid' }, ...change });
 test('a write may POST with graphql: true', () => assert.deepEqual(problems('x.json', gql({ access: 'write', input: { operation: 'CartCreate' } })), []));
 test('a mutation labelled read is refused', () => assert.equal(problems('x.json', gql({ input: { operation: 'CartAddLine' } })).length, 1));
 test('a commerce GraphQL read without an operation is refused', () => assert.equal(problems('commerce.json', { ...good, service: 'commerce', capabilities: [{ ...good.capabilities[0], http: 'POST /g', graphql: true, input: {} }] }).length, 1));
-test('graphql: true on a GET is refused', () => assert.equal(problems('x.json', withAction({ graphql: true })).length, 1));
+test('graphql: true on a GET is refused', () => assert.equal(problems('x.json', withAction({ graphql: true, input: readOp })).length, 1));
 test('login.flisk.si auth needs connect', () => {
   assert.equal(problems('x.json', { ...good, auth: 'login.flisk.si' }).length, 1);
   assert.deepEqual(problems('x.json', { ...good, auth: 'login.flisk.si', connect: 'x' }), []);
@@ -32,7 +33,7 @@ test('commerce refuses a price in an input', () => {
   assert.equal(problems('commerce.json', shop({ input: { total: 'x' } })).length, 1);
 });
 test('a POST read needs graphql: true, a GET read does not', () => {
-  assert.deepEqual(problems('x.json', withAction({ http: 'POST /storefront/graphql', graphql: true })), []);
+  assert.deepEqual(problems('x.json', withAction({ http: 'POST /storefront/graphql', graphql: true, input: readOp })), []);
   assert.equal(problems('x.json', withAction({ http: 'POST /storefront/graphql' })).length, 1);
   assert.deepEqual(problems('x.json', withAction({ http: 'GET /categories' })), []);
 });
@@ -45,3 +46,32 @@ test('an oauth block with a secret is refused', () => assert.ok(problems('thor.j
 test('an oauth block without PKCE is refused', () => assert.ok(problems('thor.json', { ...thor, oauth: { ...thor.oauth, pkce: undefined } }).some((p) => /pkce/.test(p))));
 test('a read without its mcpTool is refused', () => assert.ok(problems('thor.json', { ...thor, capabilities: [{ ...thor.capabilities[0], mcpTool: undefined }] }).some((p) => /mcpTool/.test(p))));
 test('thor has no write tool', () => assert.ok(thor.capabilities.every((c) => c.access === 'read' && c.mcpTool !== 'mutate_graphql')));
+
+// Kinds: every connector file declares one, and the kind decides what else it may hold.
+const kinded = (kind, change = {}) => ({ ...good, kind, ...change });
+const oauthBlock = { authorize: 'https://p.example/authorize', token: 'https://p.example/token', pkce: 'S256', client: 'https://connectors.flisk.si/oauth/x-client.json', redirect: 'https://connectors.flisk.si/oauth/x/callback' };
+test('kind is required', () => assert.ok(problems('x.json', { ...good, kind: undefined }).some((p) => /kind is required/.test(p))));
+test('an unknown kind is refused', () => assert.ok(problems('x.json', kinded('magic')).some((p) => /kind is required/.test(p))));
+test('each of the four kinds is accepted', () => {
+  assert.deepEqual(problems('x.json', kinded('none')), []);
+  assert.deepEqual(problems('x.json', kinded('user-key')), []);
+  assert.deepEqual(problems('x.json', kinded('platform', { auth: 'fleet-key' })), []);
+  assert.deepEqual(problems('x.json', kinded('oauth', { oauth: oauthBlock })), []);
+});
+test('kind oauth without an oauth block is refused', () => assert.ok(problems('x.json', kinded('oauth')).some((p) => /needs an oauth block/.test(p))));
+test('platform and none must not have an oauth block', () => {
+  assert.ok(problems('x.json', kinded('platform', { auth: 'fleet-key', oauth: oauthBlock })).some((p) => /must not have an oauth block/.test(p)));
+  assert.ok(problems('x.json', kinded('none', { oauth: oauthBlock })).some((p) => /must not have an oauth block/.test(p)));
+});
+test('user-key with an oauth block is refused', () => assert.ok(problems('x.json', kinded('user-key', { oauth: oauthBlock })).some((p) => /only for kind oauth/.test(p))));
+test('every GraphQL read needs input.operation, for any service', () => {
+  assert.ok(problems('x.json', withAction({ http: 'POST /g', graphql: true, input: {} })).some((p) => /input.operation/.test(p)));
+  assert.ok(problems('linear.json', withAction({ http: 'POST /g', graphql: true, input: { key: 'k' } })).some((p) => /input.operation/.test(p)));
+});
+test('every connector file in the catalog is valid', async () => {
+  const { readdirSync } = await import('node:fs');
+  for (const file of readdirSync(new URL('connectors/', import.meta.url)).filter((f) => f.endsWith('.json'))) {
+    const m = JSON.parse(readFileSync(new URL(`connectors/${file}`, import.meta.url), 'utf8'));
+    assert.deepEqual(problems(file, m), [], file);
+  }
+});

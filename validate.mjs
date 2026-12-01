@@ -5,6 +5,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const AUTH = ['none', 'login.flisk.si', 'fleet-key', 'host-key', 'github-oauth', 'linear-oauth', 'google-api-key'];
 export const ACCESS = ['read', 'write', 'spend'];
+// oauth: the user approves once on the provider page. user-key: the user pastes a key once (sealed in the vault).
+// platform: Flisk's own key, held by that service's vault. none: no auth.
+export const KINDS = ['oauth', 'user-key', 'platform', 'none'];
 // A GraphQL read must name its operation, and the name must not look like a mutation.
 export const MUTATION_NAME = /^(Cart|Create|Add|Update|Remove|Delete|Set|Checkout|Pay|Order|Place|Submit)/i;
 
@@ -13,11 +16,14 @@ export function problems(file, m) {
   if (`${m.service}.json` !== file) out.push('service must match the file name');
   if (!/^https:\/\//.test(m.origin || '')) out.push('origin must be an https address');
   if (!AUTH.includes(m.auth)) out.push(`auth must be one of: ${AUTH.join(', ')}`);
+  if (!KINDS.includes(m.kind)) out.push(`kind is required and must be one of: ${KINDS.join(', ')}`);
+  if (m.kind === 'oauth' && m.oauth === undefined) out.push('kind oauth needs an oauth block');
+  if ((m.kind === 'platform' || m.kind === 'none') && m.oauth !== undefined) out.push(`kind ${m.kind} must not have an oauth block`);
   if (!Array.isArray(m.capabilities) || !m.capabilities.length) return [...out, 'capabilities must be a non-empty list'];
   if (m.auth === 'login.flisk.si' && !m.connect) out.push('connect is required when auth is login.flisk.si');
   if (m.oauth !== undefined) {
     const o = m.oauth;
-    if (m.auth !== 'login.flisk.si') out.push('oauth is only for auth login.flisk.si (login runs the flow)');
+    if (m.kind !== 'oauth') out.push('oauth is only for kind oauth (the user approves once on the provider page)');
     for (const k of ['authorize', 'token', 'client', 'redirect']) if (!/^https:\/\//.test(o?.[k] || '')) out.push(`oauth.${k} must be an https address`);
     if (o?.pkce !== 'S256') out.push('oauth.pkce must be S256 (public client, no secret)');
     if (o && Object.keys(o).some((k) => /secret|key|password/i.test(k))) out.push('oauth must not hold a secret');
@@ -25,7 +31,7 @@ export function problems(file, m) {
   const seen = new Set();
   for (const c of m.capabilities) {
     if (!c.id || !c.title || !c.does) out.push(`${c.id || '?'}: needs id, title and does`);
-    if (m.oauth && m.mcp && c.access === 'read' && typeof c.mcpTool !== 'string') out.push(`${c.id}: a read on an MCP connector names its mcpTool (login allows only these)`);
+    if (m.oauth && m.mcp && c.access === 'read' && typeof c.mcpTool !== 'string') out.push(`${c.id}: a read on an MCP connector names its mcpTool (the gateway allows only these)`);
     if (seen.has(c.id)) out.push(`${c.id}: id is used twice`);
     seen.add(c.id);
     if (!/^(GET|POST|PUT|PATCH|DELETE) \//.test(c.http || '')) out.push(`${c.id}: http must be a method and a path`);
@@ -34,9 +40,9 @@ export function problems(file, m) {
     if (c.graphql === true && !/^POST /.test(c.http || '')) out.push(`${c.id}: graphql: true needs a POST`);
     if (c.access === 'read' && c.graphql === true) {
       const op = c.input && c.input.operation;
-      // Older files (linear) do not name operations; commerce must.
-      if (m.service === 'commerce' && (typeof op !== 'string' || !op)) out.push(`${c.id}: a GraphQL read needs input.operation`);
-      else if (typeof op === 'string' && MUTATION_NAME.test(op)) out.push(`${c.id}: operation ${op} looks like a mutation, so it cannot be read`);
+      // Every GraphQL read pins its query name in the catalog, for every service.
+      if (typeof op !== 'string' || !op) out.push(`${c.id}: a GraphQL read needs input.operation (a query name)`);
+      else if (MUTATION_NAME.test(op)) out.push(`${c.id}: operation ${op} looks like a mutation, so it cannot be read`);
     }
     if (m.service === 'commerce') {
       if (/pay|order/i.test(c.id || '')) out.push(`${c.id}: commerce has no pay or order action (checkout is Thor hosted)`);

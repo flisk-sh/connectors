@@ -1,7 +1,16 @@
 {
   "service": "linear",
+  "kind": "oauth",
   "origin": "https://api.linear.app",
   "auth": "linear-oauth",
+  "oauth": {
+    "authorize": "https://linear.app/oauth/authorize",
+    "token": "https://api.linear.app/oauth/token",
+    "scope": "read,write",
+    "pkce": "S256",
+    "client": "https://connectors.flisk.si/oauth/linear-client.json",
+    "redirect": "https://connectors.flisk.si/oauth/linear/callback"
+  },
   "note": "chat.flisk.si runs this today with a Linear OAuth app or a personal key saved in its Settings (see flisk-sh/chat docs/connectors.md). The connect flow is meant to move to login.flisk.si, like github (see docs/plan.md); this file describes what the connector can do either way.",
   "capabilities": [
     {
@@ -11,7 +20,9 @@
       "access": "read",
       "http": "POST /graphql",
       "graphql": true,
-      "input": {}
+      "input": {
+        "operation": "MyIssues"
+      }
     },
     {
       "id": "get_issue",
@@ -21,6 +32,7 @@
       "http": "POST /graphql",
       "graphql": true,
       "input": {
+        "operation": "GetIssue",
         "key": "issue key, e.g. ENG-123"
       }
     },

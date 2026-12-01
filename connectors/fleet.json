@@ -1,5 +1,6 @@
 {
   "service": "fleet",
+  "kind": "platform",
   "origin": "https://fleet.flisk.si",
   "auth": "fleet-key",
   "capabilities": [
