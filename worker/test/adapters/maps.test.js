@@ -1,0 +1,258 @@
+// The maps adapter with a stubbed fetch: find_place, directions and day_out (MCP and GET), upstream errors, refusals.
+import { describe, expect, test } from 'bun:test';
+import { call, cleanDayOut } from '../../src/adapters/maps.js';
+import { createCatalog } from '../../src/catalog.js';
+import { CATALOG } from '../../src/catalog.generated.js';
+import { appAuth, harness } from '../support.js';
+
+const MCP = 'https://maps.flisk.si/mcp';
+const DAYOUT = 'https://maps.flisk.si/api/dayout';
+
+// A JSON-RPC answer carrying one text block (and optionally structured content or an error flag).
+const rpc = (text, extra = {}) => ({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text }], ...extra } });
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+// A fetch stub that answers by URL prefix and records each request.
+function stub(routes) {
+  const seen = [];
+  const fetch = async (url, init) => {
+    seen.push({ url: String(url), init, body: init && init.body ? JSON.parse(init.body) : null });
+    const key = Object.keys(routes).find((k) => String(url).startsWith(k));
+    if (!key) throw new Error(`unexpected url ${url}`);
+    return routes[key](init);
+  };
+  return { fetch, seen };
+}
+
+const dayoutBody = {
+  near: { name: 'Breda' },
+  date: '2026-12-05',
+  weather: { weather: 'rain', rain: 80, tmax: 6 },
+  km: 25,
+  count: 1,
+  coverage: 'built',
+  map_url: 'https://maps.flisk.si/?near=Breda',
+  places: [
+    { name: 'Indoor Play', kind: 'indoor play', km: 3.2, facts: ['ages 0-10'], town: 'Breda', hours: '10-18', web: 'https://play.example/', map_url: 'https://maps.flisk.si/p/1' },
+    { name: '', kind: 'x', km: 1, facts: [] },
+    { name: 'Bad Link', kind: 'pool', km: 4, facts: [], web: 'http://insecure.example/', map_url: 'https://evil.example/p/2' },
+  ],
+  left_out: [{ name: 'Zoo', why: 'closed on Saturdays', km: 8 }, { name: 'No reason', why: '' }],
+};
+
+const env = {};
+// A date three days ahead, so the test does not age out of the 60-day window.
+const SOON = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
+
+describe('find_place', () => {
+  test('happy path: up to 5 places with map links, and the MCP call carries q', async () => {
+    const s = stub({
+      [MCP]: () => json(rpc('ignored', { structuredContent: { places: [
+        { name: 'Lekarna Mesto', address: 'Pod Trančo 1', kind: 'pharmacy', map_url: 'https://maps.flisk.si/p/9' },
+        { name: 'Evil', map_url: 'https://evil.example/x' },
+      ] } })),
+    });
+    const out = await call({ action: 'find_place', args: { q: 'pharmacy Ljubljana' }, env, fetch: s.fetch });
+    expect(out).toEqual({
+      q: 'pharmacy Ljubljana',
+      places: [
+        { name: 'Lekarna Mesto', address: 'Pod Trančo 1', kind: 'pharmacy', mapUrl: 'https://maps.flisk.si/p/9' },
+        { name: 'Evil', address: '', kind: '', mapUrl: '' },
+      ],
+    });
+    expect(s.seen[0].url).toBe(MCP);
+    expect(s.seen[0].body).toEqual({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'find_place', arguments: { q: 'pharmacy Ljubljana' } } });
+    expect(s.seen[0].init.redirect).toBe('manual');
+  });
+
+  test('the places in the text answer are read when there is no structured content', async () => {
+    const s = stub({ [MCP]: () => json(rpc(JSON.stringify({ places: [{ name: 'Bled', kind: 'town' }] }))) });
+    expect((await call({ action: 'find_place', args: { q: 'Bled' }, env, fetch: s.fetch })).places).toEqual([
+      { name: 'Bled', address: '', kind: 'town', mapUrl: '' },
+    ]);
+  });
+
+  test('a tool notice (nothing found) comes back as a notice, not a failure', async () => {
+    const s = stub({ [MCP]: () => json(rpc('No such place', { isError: true })) });
+    expect(await call({ action: 'find_place', args: { q: 'zzz' }, env, fetch: s.fetch })).toEqual({ notice: 'No such place' });
+  });
+
+  test('an SSE answer is read from its data line', async () => {
+    const body = `event: message\ndata: ${JSON.stringify(rpc('x', { structuredContent: { places: [{ name: 'Kranj' }] } }))}\n\n`;
+    const s = stub({ [MCP]: () => new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }) });
+    expect((await call({ action: 'find_place', args: { q: 'Kranj' }, env, fetch: s.fetch })).places[0].name).toBe('Kranj');
+  });
+
+  test('upstream HTTP error, no answer and a broken answer are 502', async () => {
+    const http500 = stub({ [MCP]: () => new Response('boom', { status: 500 }) });
+    await expect(call({ action: 'find_place', args: { q: 'x' }, env, fetch: http500.fetch })).rejects.toMatchObject({ status: 502, message: 'HTTP 500' });
+    const down = stub({ [MCP]: () => { throw new Error('reset'); } });
+    await expect(call({ action: 'find_place', args: { q: 'x' }, env, fetch: down.fetch })).rejects.toMatchObject({ status: 502, message: 'no answer' });
+    const broken = stub({ [MCP]: () => new Response('not json', { status: 200 }) });
+    await expect(call({ action: 'find_place', args: { q: 'x' }, env, fetch: broken.fetch })).rejects.toMatchObject({ status: 502, message: 'unreadable answer' });
+    const rpcErr = stub({ [MCP]: () => json({ jsonrpc: '2.0', id: 1, error: { message: 'no such tool' } }) });
+    await expect(call({ action: 'find_place', args: { q: 'x' }, env, fetch: rpcErr.fetch })).rejects.toMatchObject({ status: 502, message: 'no such tool' });
+  });
+
+  test('a missing q is a 400 and never reaches the upstream', async () => {
+    const s = stub({});
+    await expect(call({ action: 'find_place', args: {}, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    expect(s.seen.length).toBe(0);
+  });
+});
+
+describe('directions', () => {
+  const route = [
+    'Route from Ljubljana castle to Bled · 56 km, 1 h 10 min',
+    '1. Head northwest (300 m)',
+    '2. Turn onto the motorway (42000 m)',
+    '3. Arrive at Bled (500 m)',
+    'Open on the map: https://maps.flisk.si/r/abc',
+  ].join('\n');
+
+  test('happy path: the summary, the steps with their metres and the map link', async () => {
+    const s = stub({ [MCP]: () => json(rpc(route)) });
+    const out = await call({ action: 'directions', args: { from: 'Ljubljana castle', to: 'Bled', profile: 'bike' }, env, fetch: s.fetch });
+    expect(out).toEqual({
+      summary: 'Route from Ljubljana castle to Bled · 56 km, 1 h 10 min',
+      from: 'Ljubljana castle',
+      to: 'Bled',
+      profile: 'bike',
+      steps: [
+        { text: 'Head northwest (300 m)', meters: 300 },
+        { text: 'Turn onto the motorway (42000 m)', meters: 42000 },
+        { text: 'Arrive at Bled (500 m)', meters: 500 },
+      ],
+      mapUrl: 'https://maps.flisk.si/r/abc',
+    });
+    expect(s.seen[0].body.params).toEqual({ name: 'get_directions', arguments: { from: 'Ljubljana castle', to: 'Bled', profile: 'bike' } });
+  });
+
+  test('the profile defaults to car, and a map link off maps.flisk.si is dropped', async () => {
+    const s = stub({ [MCP]: () => json(rpc('Route\nOpen on the map: https://evil.example/r')) });
+    const out = await call({ action: 'directions', args: { from: '46.05,14.50', to: 'Bled' }, env, fetch: s.fetch });
+    expect(out.profile).toBe('car');
+    expect(out.mapUrl).toBe('');
+    expect(s.seen[0].body.params.arguments.profile).toBe('car');
+  });
+
+  test('a tool notice comes back as a notice', async () => {
+    const s = stub({ [MCP]: () => json(rpc('No route between these places', { isError: true })) });
+    expect(await call({ action: 'directions', args: { from: 'A', to: 'B' }, env, fetch: s.fetch })).toEqual({ notice: 'No route between these places' });
+  });
+
+  test('upstream error is 502; missing ends and a bad profile are 400 with no upstream call', async () => {
+    const down = stub({ [MCP]: () => new Response('', { status: 503 }) });
+    await expect(call({ action: 'directions', args: { from: 'A', to: 'B' }, env, fetch: down.fetch })).rejects.toMatchObject({ status: 502 });
+    const none = stub({});
+    await expect(call({ action: 'directions', args: { from: 'A' }, env, fetch: none.fetch })).rejects.toMatchObject({ status: 400 });
+    await expect(call({ action: 'directions', args: { from: 'A', to: 'B', profile: 'jet' }, env, fetch: none.fetch })).rejects.toMatchObject({ status: 400 });
+    expect(none.seen.length).toBe(0);
+  });
+});
+
+describe('day_out', () => {
+  test('happy path: the GET carries the cleaned inputs; places need a name, map links must be maps.flisk.si', async () => {
+    const s = stub({ [DAYOUT]: () => json(dayoutBody) });
+    const out = await call({
+      action: 'day_out',
+      args: { near: 'Breda', date: SOON, kids: [3, 7], km: 25, want: ['Swimming', 'golf'], indoor: true },
+      env,
+      fetch: s.fetch,
+    });
+    expect(s.seen[0].url).toBe(`https://maps.flisk.si/api/dayout?near=Breda&adults=2&km=25&limit=8&date=${SOON}&kids=3%2C7&want=swimming&indoor=true`);
+    expect(s.seen[0].init.method).toBe('GET');
+    expect(out.near).toBe('Breda');
+    expect(out.weather).toBe('rain');
+    expect(out.rain).toBe(80);
+    expect(out.tmax).toBe(6);
+    expect(out.places.map((p) => p.name)).toEqual(['Indoor Play', 'Bad Link']);
+    expect(out.places[0]).toEqual({
+      name: 'Indoor Play', kind: 'indoor play', km: 3.2, facts: ['ages 0-10'], why: '', town: 'Breda', hours: '10-18',
+      web: 'https://play.example/', mapUrl: 'https://maps.flisk.si/p/1',
+    });
+    expect(out.places[1].web).toBe('');
+    expect(out.places[1].mapUrl).toBe('');
+    expect(out.left).toEqual([{ name: 'Zoo', kind: '', km: 8, facts: [], why: 'closed on Saturdays', town: '', hours: '', web: '', mapUrl: '' }]);
+    expect(out.mapUrl).toBe('https://maps.flisk.si/?near=Breda');
+    expect(out.built).toBe(true);
+  });
+
+  test('kids and want may come as comma separated text', () => {
+    expect(cleanDayOut({ near: 'Breda', kids: '3, 7', want: 'swimming,sights' })).toMatchObject({ kids: [3, 7], want: ['swimming', 'sights'] });
+  });
+
+  test('the base URL may be an https staging override; a plain http one is ignored', async () => {
+    const staging = stub({ 'https://staging.example/api/dayout': () => json(dayoutBody) });
+    await call({ action: 'day_out', args: { near: 'Breda' }, env: { MAPS_URL: 'https://staging.example' }, fetch: staging.fetch });
+    expect(staging.seen[0].url.startsWith('https://staging.example/api/dayout?')).toBe(true);
+    const plain = stub({ [DAYOUT]: () => json(dayoutBody) });
+    await call({ action: 'day_out', args: { near: 'Breda' }, env: { MAPS_URL: 'http://evil.example' }, fetch: plain.fetch });
+    expect(plain.seen[0].url.startsWith(DAYOUT)).toBe(true);
+  });
+
+  test('an upstream error message is passed on, and a missing places list is 502', async () => {
+    const bad = stub({ [DAYOUT]: () => json({ error: 'no such place' }, 404) });
+    await expect(call({ action: 'day_out', args: { near: 'Nowhere' }, env, fetch: bad.fetch })).rejects.toMatchObject({
+      status: 502,
+      message: 'maps.flisk.si: no such place',
+    });
+    const none = stub({ [DAYOUT]: () => json({ near: { name: 'Breda' } }) });
+    await expect(call({ action: 'day_out', args: { near: 'Breda' }, env, fetch: none.fetch })).rejects.toMatchObject({ status: 502, message: 'maps.flisk.si sent no places' });
+    const down = stub({ [DAYOUT]: () => { throw new Error('reset'); } });
+    await expect(call({ action: 'day_out', args: { near: 'Breda' }, env, fetch: down.fetch })).rejects.toMatchObject({ status: 502, message: 'maps.flisk.si did not answer' });
+  });
+
+  test('bad inputs are refused 400 before any upstream call', async () => {
+    const s = stub({ [DAYOUT]: () => json(dayoutBody) });
+    const bad = [
+      {}, // no near
+      { near: 'Breda', date: '05/12/2026' },
+      { near: 'Breda', date: '2020-01-01' },
+      { near: 'Breda', date: '2099-01-01' },
+      { near: 'Breda', date: SOON.replace(/^\d{4}/, '2099') },
+      { near: 'Breda', adults: 99 },
+      { near: 'Breda', kids: [3, 18] },
+      { near: 'Breda', km: 7 },
+      { near: 'Breda', indoor: 'yes' },
+    ];
+    for (const args of bad) {
+      await expect(call({ action: 'day_out', args, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    }
+    expect(s.seen.length).toBe(0);
+  });
+});
+
+describe('action switch', () => {
+  test('an unknown action is refused 400', async () => {
+    await expect(call({ action: 'book_table', args: {}, env, fetch: stub({}).fetch })).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe('maps through the gateway', () => {
+  test('a read runs the adapter and comes back wrapped as untrusted data', async () => {
+    const h = harness({
+      catalog: createCatalog(CATALOG),
+      fetch: async () => json(rpc('x', { structuredContent: { places: [{ name: 'Bled', kind: 'town' }] } })),
+    });
+    const res = await h.post('/api/call', { connector: 'maps', action: 'find_place', args: { q: 'Bled' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.result.untrusted).toBe(true);
+    expect(body.result.source).toBe('maps');
+    expect(body.result.data.places[0].name).toBe('Bled');
+  });
+
+  test('an upstream error is a 502 through the gateway', async () => {
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: async () => new Response('', { status: 500 }) });
+    const res = await h.post('/api/call', { connector: 'maps', action: 'directions', args: { from: 'A', to: 'B' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(502);
+    expect((await res.json()).message).toBe('HTTP 500');
+  });
+
+  test('every maps action is a read: there is no write or spend path to approve', () => {
+    const caps = createCatalog(CATALOG).get('maps').capabilities;
+    expect(caps.map((c) => c.id).sort()).toEqual(['day_out', 'directions', 'find_place']);
+    expect(caps.every((c) => c.access === 'read')).toBe(true);
+  });
+});

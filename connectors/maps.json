@@ -4,47 +4,54 @@
   "origin": "https://maps.flisk.si",
   "auth": "none",
   "mcp": "https://maps.flisk.si/mcp",
+  "note": "maps.flisk.si: public and keyless (ADR 0107). No user grant, nothing in the vault. The adapter is worker/src/adapters/maps.js: find_place and directions are MCP tools/call on maps.flisk.si/mcp, day_out is GET /api/dayout. MAPS_URL is an https-only platform override for staging. A service binding to flisk-maps is not wired yet (the gateway passes only string platform env to adapters).",
+  "platformEnv": ["MAPS_URL"],
   "capabilities": [
     {
-      "id": "day_out",
-      "title": "Day out ideas",
-      "does": "Suggests places for a day out near a place, for a group on a date: playgrounds, indoor play, pools, zoos, museums, theme parks, ice rinks, national parks, sights. Uses the forecast, puts indoor places first in rain, leaves out what is too old for the youngest child or closed that day, and says why.",
+      "id": "find_place",
+      "title": "Find a place",
+      "does": "Finds places by name or kind (a pharmacy, a pool, a cafe) near a place or in a town: the name, the address, the kind and a map link. Up to 5 are returned.",
       "access": "read",
-      "http": "GET /api/dayout?near={near}&date={date}&adults={adults}&kids={kids}&km={km}&want={want}",
-      "endpoint": "https://maps.flisk.si/api/dayout?near={near}&date={date}&adults={adults}&kids={kids}&km={km}&want={want}",
-      "mcpTool": "plan_day_out",
+      "http": "GET /mcp",
+      "mcpTool": "find_place",
       "input": {
-        "near": "a place name or \"lat,lon\"",
-        "date": "YYYY-MM-DD, default today",
-        "adults": "how many adults, default 2",
-        "kids": "the children's ages, comma separated, e.g. 3,7",
-        "km": "5, 10, 25, 50 or 100, default 25",
-        "want": "any of rides, swimming, animals, museum, skating, christmas, fairytales, playground, bowling, active, sights; empty for all"
+        "q": "what to find, for example \"pharmacy Ljubljana\", 1 to 200 characters"
       },
-      "output": {
-        "weather": "{ weather: sun|cloud|rain|unknown, rain, tmax }",
-        "places": "list of { name, kind, km, setting, min_age, facts, town, hours, web, map_url }",
-        "left_out": "list of { name, why }"
-      },
-      "asks": ["day out", "where to go with the kids", "trip ideas this weekend", "what to do with children when it rains", "family outing near me", "indoor play near me", "swimming pool for kids"],
+      "asks": ["find place pharmacy Ljubljana", "show Tivoli Park on the map"],
       "needsComputer": false
     },
     {
       "id": "directions",
       "title": "Directions",
-      "does": "A route by car, bike or on foot between two points: distance, duration and turn-by-turn steps. Points are lon,lat here; the MCP tool get_directions also takes place names.",
+      "does": "A route by car, bike or on foot between two places: the distance, the duration and the turn-by-turn steps, with a map link. Each end is a place name or lon,lat.",
       "access": "read",
-      "http": "GET /api/route?profile={profile}&from={lon,lat}&to={lon,lat}",
+      "http": "GET /mcp",
       "mcpTool": "get_directions",
-      "input": { "profile": "car, bike or foot", "from": "lon,lat", "to": "lon,lat" }
+      "input": {
+        "from": "a place name or lon,lat, 1 to 120 characters",
+        "to": "a place name or lon,lat, 1 to 120 characters",
+        "profile": "car (default), bike or foot"
+      },
+      "asks": ["directions from Ljubljana castle to Bled", "route from Porto to Faro on foot"],
+      "needsComputer": false
     },
     {
-      "id": "weather_day",
-      "title": "Weather for a day",
-      "does": "The forecast for one day at a point in three words: sun, cloud or rain, with the chance of rain and the high.",
+      "id": "day_out",
+      "title": "Day out ideas",
+      "does": "Suggests places for a day out near a place, for a group on a date: playgrounds, indoor play, pools, zoos, museums, theme parks, ice rinks, national parks, sights. Uses the forecast, puts indoor places first in rain, leaves out what is too old for the youngest child or closed that day, and says why.",
       "access": "read",
-      "http": "GET /api/weather?lat={lat}&lon={lon}&date={date}",
-      "input": { "lat": "latitude", "lon": "longitude", "date": "YYYY-MM-DD" }
+      "http": "GET /api/dayout?near={near}&date={date}&adults={adults}&kids={kids}&km={km}&want={want}&indoor={indoor}",
+      "input": {
+        "near": "a place name or \"lat,lon\", 1 to 100 characters",
+        "date": "YYYY-MM-DD, today to 60 days ahead; default today",
+        "adults": "how many adults, 0 to 20, default 2",
+        "kids": "the children's ages, 0 to 17, a list or comma separated, e.g. 3,7; up to 12",
+        "km": "5, 10, 25, 50 or 100, default 25",
+        "want": "any of rides, swimming, animals, museum, skating, christmas, fairytales, playground, bowling, active, sights; empty for all",
+        "indoor": "true to ask for indoor places only, default false"
+      },
+      "asks": ["day out", "where to go with the kids", "trip ideas this weekend", "what to do with children when it rains", "family outing near me", "indoor play near me", "swimming pool for kids"],
+      "needsComputer": false
     }
   ]
 }
