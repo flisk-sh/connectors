@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const AUTH = ['none', 'login.flisk.si', 'fleet-key', 'host-key', 'github-oauth', 'linear-oauth', 'google-oauth', 'google-api-key'];
+export const AUTH = ['none', 'login.flisk.si', 'fleet-key', 'host-key', 'github-oauth', 'linear-oauth', 'google-oauth', 'google-api-key', 'notion-oauth'];
 export const ACCESS = ['read', 'write', 'spend'];
 // oauth: the user approves once on the provider page. user-key: the user pastes a key once (sealed in the vault).
 // platform: Flisk's own key, held by that service's vault. none: no auth.
@@ -39,7 +39,8 @@ export function problems(file, m) {
     // An absolute URL is the generic GET transport (kind none, a read, no mcpTool): only GET, only read, only kind none.
     if (/^[A-Z]+ https:\/\//.test(c.http || '') && (!/^GET https:\/\//.test(c.http) || c.access !== 'read' || m.kind !== 'none' || c.mcpTool !== undefined)) out.push(`${c.id}: an absolute https http must be a GET read on a kind none connector with no mcpTool`);
     if (!ACCESS.includes(c.access)) out.push(`${c.id}: access must be read, write or spend`);
-    if (c.access === 'read' && !/^GET /.test(c.http || '') && !(c.graphql === true && /^POST /.test(c.http || ''))) out.push(`${c.id}: a read action must use GET (a GraphQL read may POST when it says graphql: true)`);
+    if (c.access === 'read' && !/^GET /.test(c.http || '') && !(c.graphql === true && /^POST /.test(c.http || '')) && !(c.postRead === true && /^POST \//.test(c.http || ''))) out.push(`${c.id}: a read action must use GET (a GraphQL read may POST when it says graphql: true; a provider search that is a POST says postRead: true and has an adapter)`);
+    if (c.postRead !== undefined && (c.postRead !== true || c.access !== 'read' || m.kind !== 'oauth' || !/^POST \//.test(c.http || ''))) out.push(`${c.id}: postRead is only true on a read POST path of a kind oauth connector`);
     if (c.graphql === true && !/^POST /.test(c.http || '')) out.push(`${c.id}: graphql: true needs a POST`);
     if (c.access === 'read' && c.graphql === true) {
       const op = c.input && c.input.operation;

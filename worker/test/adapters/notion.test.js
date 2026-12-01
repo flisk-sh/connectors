@@ -1,0 +1,172 @@
+// The Notion adapter with a stubbed fetch: search and create-page (happy path, upstream errors, refusals), the enable gate and the header rules.
+import { describe, expect, test } from 'bun:test';
+import { call, plainTitle, toResult } from '../../src/adapters/notion.js';
+
+const API = 'https://api.notion.com/v1';
+const env = { NOTION_ENABLED: 'true' };
+const token = 'user-access-token';
+const PAGE_ID = '1d2c3b4a-0000-4000-8000-0123456789ab';
+
+// A fetch stub that answers by path, and records every call. routes: {'/search': (body) => out, ...}
+// out is a body, or {status, body}. An unknown path fails the test.
+function stub(routes) {
+  const calls = [];
+  const fetch = async (url, init) => {
+    const path = String(url).replace(API, '');
+    const body = JSON.parse(init.body);
+    calls.push({ url: String(url), init, path, body });
+    const route = routes[path];
+    if (!route) throw new Error(`unexpected path ${path}`);
+    const out = route(body);
+    const status = out && typeof out === 'object' && 'status' in out ? out.status : 200;
+    const json = out && typeof out === 'object' && 'status' in out ? out.body : out;
+    return new Response(typeof json === 'string' ? json : JSON.stringify(json), { status, headers: { 'content-type': 'application/json' } });
+  };
+  return { fetch, calls };
+}
+
+const pageHit = {
+  object: 'page',
+  id: 'p1',
+  url: 'https://www.notion.so/Roadmap-p1',
+  last_edited_time: '2026-11-30T10:00:00.000Z',
+  properties: { Name: { type: 'title', title: [{ plain_text: 'Road' }, { plain_text: 'map' }] } },
+};
+const dbHit = { object: 'database', id: 'd1', url: 'https://www.notion.so/Tasks-d1', title: [{ plain_text: 'Tasks' }], last_edited_time: null };
+
+describe('search', () => {
+  test('happy path: the query and page size go up, results come back mapped', async () => {
+    const s = stub({ '/search': () => ({ results: [pageHit, dbHit] }) });
+    const out = await call({ action: 'search', args: { query: 'roadmap' }, env, fetch: s.fetch, token });
+    expect(out).toEqual({
+      results: [
+        { id: 'p1', type: 'page', title: 'Roadmap', url: 'https://www.notion.so/Roadmap-p1', lastEditedTime: '2026-11-30T10:00:00.000Z' },
+        { id: 'd1', type: 'database', title: 'Tasks', url: 'https://www.notion.so/Tasks-d1', lastEditedTime: null },
+      ],
+    });
+    const { init, body } = s.calls[0];
+    expect(body).toEqual({ query: 'roadmap', page_size: 10, sort: { direction: 'descending', timestamp: 'last_edited_time' } });
+    expect(init.headers.authorization).toBe(`Bearer ${token}`);
+    expect(init.headers['notion-version']).toBe('2022-06-28');
+    expect(init.redirect).toBe('manual');
+  });
+
+  test('a query of 1 to 200 characters is required', async () => {
+    const s = stub({});
+    await expect(call({ action: 'search', args: { query: '  ' }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 400 });
+    await expect(call({ action: 'search', args: { query: 'x'.repeat(201) }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 400 });
+    expect(s.calls.length).toBe(0);
+  });
+
+  test('an upstream 429 is a 502 the gateway shows', async () => {
+    const s = stub({ '/search': () => ({ status: 429, body: { code: 'rate_limited' } }) });
+    await expect(call({ action: 'search', args: { query: 'x' }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 502 });
+  });
+
+  test('an upstream 401 is passed up so the gateway asks for a reconnect', async () => {
+    const s = stub({ '/search': () => ({ status: 401, body: { code: 'unauthorized' } }) });
+    await expect(call({ action: 'search', args: { query: 'x' }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 401 });
+  });
+
+  test('a non-JSON upstream answer is a 502', async () => {
+    const s = stub({ '/search': () => 'not json' });
+    await expect(call({ action: 'search', args: { query: 'x' }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 502 });
+  });
+});
+
+describe('create-page', () => {
+  test('happy path under the named parent: the title property and the parent id are sent', async () => {
+    const s = stub({ '/pages': () => ({ id: 'new1', url: 'https://www.notion.so/New-new1' }) });
+    const out = await call({ action: 'create-page', args: { title: 'Build checklist', parentPageId: PAGE_ID }, env, fetch: s.fetch, token });
+    expect(out).toEqual({ id: 'new1', url: 'https://www.notion.so/New-new1', title: 'Build checklist' });
+    expect(s.calls.length).toBe(1);
+    expect(s.calls[0].body).toEqual({
+      parent: { page_id: PAGE_ID },
+      properties: { title: { title: [{ text: { content: 'Build checklist' } }] } },
+    });
+  });
+
+  test('without a parent, the first page shared with the integration is the parent', async () => {
+    const s = stub({
+      '/search': () => ({ results: [{ id: PAGE_ID, object: 'page' }] }),
+      '/pages': () => ({ id: 'new2', url: null }),
+    });
+    const out = await call({ action: 'create-page', args: { title: 'Notes' }, env, fetch: s.fetch, token });
+    expect(out.id).toBe('new2');
+    expect(s.calls[0].body).toEqual({ query: '', page_size: 1, filter: { property: 'object', value: 'page' } });
+    expect(s.calls[1].body.parent).toEqual({ page_id: PAGE_ID });
+  });
+
+  test('no shared page at all is a 400 the person can act on', async () => {
+    const s = stub({ '/search': () => ({ results: [] }) });
+    await expect(call({ action: 'create-page', args: { title: 'Notes' }, env, fetch: s.fetch, token })).rejects.toMatchObject({
+      status: 400,
+      message: 'No page is shared with the Flisk integration yet',
+    });
+    expect(s.calls.length).toBe(1);
+  });
+
+  test('a page that is not shared with the integration maps to a plain 400 message', async () => {
+    const s = stub({ '/pages': () => ({ status: 404, body: { code: 'object_not_found', message: 'Could not find page' } }) });
+    await expect(call({ action: 'create-page', args: { title: 'Notes', parentPageId: PAGE_ID }, env, fetch: s.fetch, token })).rejects.toMatchObject({
+      status: 400,
+      message: 'That page is not shared with the Flisk integration yet',
+    });
+  });
+
+  test('an upstream 429 on create is a 502', async () => {
+    const s = stub({ '/pages': () => ({ status: 429, body: { code: 'rate_limited' } }) });
+    await expect(call({ action: 'create-page', args: { title: 'Notes', parentPageId: PAGE_ID }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 502 });
+  });
+
+  test('a parent that is not a Notion id is refused before any call', async () => {
+    const s = stub({});
+    await expect(call({ action: 'create-page', args: { title: 'Notes', parentPageId: 'not an id' }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 400 });
+    expect(s.calls.length).toBe(0);
+  });
+
+  test('a title of 1 to 200 characters is required', async () => {
+    const s = stub({});
+    await expect(call({ action: 'create-page', args: { title: '' }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 400 });
+    await expect(call({ action: 'create-page', args: { title: 'x'.repeat(201) }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 400 });
+    expect(s.calls.length).toBe(0);
+  });
+});
+
+describe('gate and routing', () => {
+  test('nothing runs while NOTION_ENABLED is not true', async () => {
+    const s = stub({});
+    await expect(call({ action: 'search', args: { query: 'x' }, env: {}, fetch: s.fetch, token })).rejects.toMatchObject({ status: 503 });
+    await expect(call({ action: 'search', args: { query: 'x' }, env: { NOTION_ENABLED: 'yes' }, fetch: s.fetch, token })).rejects.toMatchObject({ status: 503 });
+    expect(s.calls.length).toBe(0);
+  });
+
+  test('no token is a 401, never an anonymous call', async () => {
+    const s = stub({});
+    await expect(call({ action: 'search', args: { query: 'x' }, env, fetch: s.fetch, token: null })).rejects.toMatchObject({ status: 401 });
+    expect(s.calls.length).toBe(0);
+  });
+
+  test('an unknown action is a 400', async () => {
+    const s = stub({});
+    await expect(call({ action: 'delete-everything', args: {}, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe('helpers', () => {
+  test('a title is read from a page property or a database title, and empty when neither exists', () => {
+    expect(plainTitle(pageHit)).toBe('Roadmap');
+    expect(plainTitle(dbHit)).toBe('Tasks');
+    expect(plainTitle({ object: 'page', properties: {} })).toBe('');
+  });
+
+  test('a result keeps only the fields the gateway answers with', () => {
+    expect(toResult({ object: 'page', id: 'x', url: 'u', extra: 'drop me', properties: {} })).toEqual({
+      id: 'x',
+      type: 'page',
+      title: '',
+      url: 'u',
+      lastEditedTime: null,
+    });
+  });
+});
