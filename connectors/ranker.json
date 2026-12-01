@@ -1,0 +1,44 @@
+{
+  "service": "ranker",
+  "kind": "none",
+  "origin": "https://ranker.flisk.si",
+  "auth": "none",
+  "note": "ranker.flisk.si: public and keyless, read only, a Cloudflare Worker. It ranks GitHub products by stars gained. A JSON lookup by name is not built yet (search_products returns HTML), so search.flisk.si needs one; that gap is named in the ADR, not invented here.",
+  "capabilities": [
+    {
+      "id": "trending",
+      "title": "Trending products",
+      "does": "The top GitHub products by stars gained over a period: rank, slug, name, repo, stars, gain, verified and period, as a JSON list.",
+      "access": "read",
+      "http": "GET /api/trending?period={period}",
+      "input": {
+        "period": "daily, weekly, monthly or yearly"
+      },
+      "asks": ["what is trending on GitHub this week", "top products gaining stars today"],
+      "needsComputer": false
+    },
+    {
+      "id": "list_products",
+      "title": "List products",
+      "does": "Every product the ranker lists, as a JSON list of slug and repo.",
+      "access": "read",
+      "http": "GET /api/repos",
+      "input": {},
+      "asks": ["which products does the ranker track", "list ranked repos"],
+      "needsComputer": false
+    },
+    {
+      "id": "search_products",
+      "title": "Search products",
+      "does": "Finds products by name, tagline or topics among about 880 listed. The answer is html, a rendered fragment and not data, plus the counts n and total.",
+      "access": "read",
+      "http": "GET /api/search?q={q}&period={period}",
+      "input": {
+        "q": "text to match against name, tagline and topics",
+        "period": "daily, weekly, monthly or yearly; default daily"
+      },
+      "asks": ["find a ranked product about invoicing", "search the ranker for CRM tools"],
+      "needsComputer": false
+    }
+  ]
+}

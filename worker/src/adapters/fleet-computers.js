@@ -1,0 +1,170 @@
+// Fleet (fleet.flisk.si): the user's sandbox computers (pods), run with the user's own provider keys, which stay in fleet (ADR 0110).
+// Ported from chat's src/fleet.js. Connectors holds only FLEET_SERVICE_SECRET and passes the user as x-on-behalf-of.
+// Actions: pod_create (spend); pod_run, pod_write_file, pod_share, pod_stop (write); pod_read_file, pod_list, connections, providers (read).
+// The gateway answers spend and write actions with a pending id, so this adapter runs them only after a person approved them.
+// The fetch is the gateway's, so tests stub it. Redirects are refused. The secret is never returned or logged.
+
+const DEFAULT_URL = 'https://fleet.flisk.si';
+const MAX_CONTENT_BYTES = 256 * 1024; // fleet moves at most 256 KB per call (chat's FILE_PART_CHARS keeps parts under it)
+const RUN_TIMEOUT_SECONDS = 60; // sent as "timeout" on pod_run; fleet stops the command then
+const MAX_ORDER = 10;
+// Keys and secrets never go back to the caller, even when fleet sends them.
+const SECRET_NAME = /key|token|secret|password/i;
+const PROVIDER_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const ENCODER = new TextEncoder();
+
+// The route table, one row per action (the catalog's http must match it; the test checks that).
+export const ROUTES = {
+  pod_create: ['POST', '/v1/pods'],
+  pod_run: ['POST', '/v1/pods/{id}/run'],
+  pod_write_file: ['PUT', '/v1/pods/{id}/files'],
+  pod_read_file: ['GET', '/v1/pods/{id}/files'],
+  pod_share: ['POST', '/v1/pods/{id}/public'],
+  pod_stop: ['DELETE', '/v1/pods/{id}'],
+  pod_list: ['GET', '/v1/pods'],
+  connections: ['GET', '/v1/connections'],
+  providers: ['GET', '/v1/prices'],
+};
+
+const bad = (message) => Object.assign(new Error(message), { status: 400 });
+const unavailable = (message) => Object.assign(new Error(message), { status: 503 });
+
+// FLEET_URL is an https override for staging only; anything else falls back to fleet.flisk.si.
+function base(env) {
+  const v = env && typeof env.FLEET_URL === 'string' ? env.FLEET_URL : '';
+  return /^https:\/\/[^\s]+$/.test(v) ? v.replace(/\/+$/, '') : DEFAULT_URL;
+}
+
+// Any id without spaces or ?# (it is URL-encoded when it goes in a path, so a slash cannot change the route).
+function podId(v) {
+  if (typeof v !== 'string' || !/^[^\s?#]{1,200}$/.test(v)) throw bad('id must be the pod id from pod_list or pod_create');
+  return v;
+}
+
+function text(v, name, max) {
+  if (typeof v !== 'string' || !v.trim() || v.length > max) throw bad(`${name} must be 1 to ${max} characters`);
+  return v;
+}
+
+// A number from lo to hi, or the default when the caller left it out.
+function num(v, name, lo, hi, fallback) {
+  if (v === undefined) return fallback;
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) throw bad(`${name} must be a number from ${lo} to ${hi}`);
+  return v;
+}
+
+// One call to fleet, as the user. Any answer of 400 or more is a 502 for the caller: the body is not passed on.
+async function fleet(ctx, method, path, body, login) {
+  const secret = ctx.env.FLEET_SERVICE_SECRET;
+  if (!secret) throw unavailable('fleet is not configured');
+  const res = await ctx.fetch(`${base(ctx.env)}${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${secret}`,
+      'x-on-behalf-of': login,
+      'content-type': 'application/json',
+      accept: 'application/json',
+      'user-agent': 'flisk-connectors',
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    redirect: 'manual',
+  });
+  if (res.status >= 400) throw Object.assign(new Error(`fleet answered ${res.status}`), { status: 502 });
+  return res.json().catch(() => null);
+}
+
+// The share URL fleet answers with, rewritten to the app host (https://name-3000.app.flisk.si instead of the provider's address).
+export function friendlyUrl(url, appHost) {
+  const m = /^https:\/\/([a-z0-9-]+-\d{2,5})\.preview\.box\.upstash\.com(\/.*)?$/.exec(String(url || ''));
+  return m && /^[a-z0-9.-]+$/.test(appHost || '') ? `https://${m[1]}.${appHost}${m[2] || ''}` : url;
+}
+
+// The provider list keeps names and prices, and drops any field whose name looks like a key or a token.
+function safePrice(row) {
+  const out = {};
+  for (const [k, v] of Object.entries(row || {})) {
+    if (SECRET_NAME.test(k)) continue;
+    if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') out[k] = v;
+  }
+  return out;
+}
+
+// Connected means fleet says so; a key in the answer is never copied.
+const isConnected = (v) => v === true || (v !== null && typeof v === 'object' && (v.connected === true || v.status === 'connected'));
+
+async function podCreate(ctx, input, login) {
+  const body = {
+    cpu: num(input.cpu, 'cpu', 1, 16, 2),
+    ram: num(input.ram, 'ram', 1, 64, 4),
+    public: input.public === undefined ? true : input.public,
+  };
+  if (typeof body.public !== 'boolean') throw bad('public must be true or false');
+  if (input.order !== undefined) {
+    if (!Array.isArray(input.order) || input.order.length > MAX_ORDER || input.order.some((p) => typeof p !== 'string' || !PROVIDER_ID.test(p))) {
+      throw bad(`order must be up to ${MAX_ORDER} provider ids`);
+    }
+    if (input.order.length) body.order = input.order;
+  } else if (input.provider !== undefined) {
+    if (typeof input.provider !== 'string' || !PROVIDER_ID.test(input.provider)) throw bad('provider must be one provider id');
+    body.order = [input.provider];
+  }
+  return fleet(ctx, 'POST', ROUTES.pod_create[1], body, login);
+}
+
+async function podShare(ctx, input, login) {
+  const id = podId(input.id);
+  const port = input.port;
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw bad('port must be a whole number from 1 to 65535');
+  const startup = input.startup === undefined ? undefined : text(input.startup, 'startup', 2000);
+  const data = await fleet(ctx, 'POST', `/v1/pods/${encodeURIComponent(id)}/public`, { port, startup }, login);
+  const appHost = typeof ctx.env.APP_HOST === 'string' ? ctx.env.APP_HOST : '';
+  if (data && typeof data.url === 'string') return { ...data, url: friendlyUrl(data.url, appHost) };
+  return data;
+}
+
+export async function call({ action, args, env, fetch, login }) {
+  const input = args && typeof args === 'object' ? args : {};
+  const ctx = { env: env || {}, fetch };
+  const pod = (route) => route.replace('{id}', () => encodeURIComponent(podId(input.id)));
+
+  switch (action) {
+    case 'pod_create':
+      return podCreate(ctx, input, login);
+    case 'pod_run': {
+      const command = text(input.command, 'command', 8000);
+      return fleet(ctx, ROUTES.pod_run[0], pod(ROUTES.pod_run[1]), { command, timeout: RUN_TIMEOUT_SECONDS }, login);
+    }
+    case 'pod_write_file': {
+      const path = text(input.path, 'path', 512);
+      const content = typeof input.content === 'string' ? input.content : null;
+      if (content === null) throw bad('content must be text');
+      if (ENCODER.encode(content).length > MAX_CONTENT_BYTES) throw bad('content is over 256 KB: write it in parts');
+      return fleet(ctx, ROUTES.pod_write_file[0], pod(ROUTES.pod_write_file[1]), { path, content }, login);
+    }
+    case 'pod_read_file': {
+      const path = text(input.path, 'path', 512);
+      return fleet(ctx, ROUTES.pod_read_file[0], `${pod(ROUTES.pod_read_file[1])}?path=${encodeURIComponent(path)}`, undefined, login);
+    }
+    case 'pod_share':
+      return podShare(ctx, input, login);
+    case 'pod_stop':
+      return fleet(ctx, ROUTES.pod_stop[0], pod(ROUTES.pod_stop[1]), undefined, login);
+    case 'pod_list': {
+      const status = input.status === undefined ? '' : text(input.status, 'status', 40);
+      const path = status ? `/v1/pods?status=${encodeURIComponent(status)}` : ROUTES.pod_list[1];
+      return fleet(ctx, 'GET', path, undefined, login);
+    }
+    case 'connections': {
+      const data = await fleet(ctx, 'GET', ROUTES.connections[1], undefined, login);
+      const rows = data && typeof data.connections === 'object' && data.connections ? data.connections : {};
+      return Object.fromEntries(Object.entries(rows).map(([name, v]) => [name, { connected: isConnected(v) }]));
+    }
+    case 'providers': {
+      const data = await fleet(ctx, 'GET', ROUTES.providers[1], undefined, login);
+      const rows = Array.isArray(data && data.prices) ? data.prices : [];
+      return { size: data && typeof data.size === 'string' ? data.size : null, prices: rows.filter((r) => r && typeof r.provider === 'string').map(safePrice) };
+    }
+    default:
+      throw bad(`unknown fleet-computers action: ${action}`);
+  }
+}

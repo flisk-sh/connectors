@@ -11,12 +11,12 @@
     "client": "https://connectors.flisk.si/oauth/linear-client.json",
     "redirect": "https://connectors.flisk.si/oauth/linear/callback"
   },
-  "note": "chat.flisk.si runs this today with a Linear OAuth app or a personal key saved in its Settings (see flisk-sh/chat docs/connectors.md). The connect flow is meant to move to login.flisk.si, like github (see docs/plan.md); this file describes what the connector can do either way.",
+  "note": "Adapter: worker/src/adapters/linear.js (GraphQL, ADR 0101). chat.flisk.si runs Linear today with its own OAuth app or a personal key in its Settings; that path is removed in ADR 0101 steps 5-7. The connectors redirect is not added to the Linear OAuth app yet: provider app not registered yet for connectors. The OAuth client secret is a Worker secret, never in this file.",
   "capabilities": [
     {
-      "id": "my_issues",
+      "id": "list_my_issues",
       "title": "My issues",
-      "does": "Lists the open issues assigned to the signed-in user.",
+      "does": "Lists the open issues assigned to the signed-in user (first 10, most recently updated).",
       "access": "read",
       "http": "POST /graphql",
       "graphql": true,
@@ -27,7 +27,7 @@
     {
       "id": "get_issue",
       "title": "Open an issue",
-      "does": "Reads one issue by its key, such as ENG-123.",
+      "does": "Reads one issue by its key, such as ENG-123. Returns null when Linear has no such issue.",
       "access": "read",
       "http": "POST /graphql",
       "graphql": true,
@@ -43,8 +43,8 @@
       "access": "write",
       "http": "POST /graphql",
       "input": {
-        "title": "issue title",
-        "team": "team key, e.g. ENG"
+        "title": "issue title, up to 250 characters",
+        "team": "optional team key, e.g. ENG; required when the person is in more than one team"
       }
     },
     {
@@ -54,18 +54,18 @@
       "access": "write",
       "http": "POST /graphql",
       "input": {
-        "key": "issue key, written in capitals"
+        "key": "issue key, e.g. ENG-123"
       }
     },
     {
       "id": "assign_issue",
       "title": "Assign or unassign an issue",
-      "does": "Assigns an issue to a person matched by name (stops to ask when two match), or clears the assignee.",
+      "does": "Assigns an issue to a person matched by name (refuses when more than one matches), or clears the assignee.",
       "access": "write",
       "http": "POST /graphql",
       "input": {
-        "key": "issue key, written in capitals",
-        "to": "a name, or empty to unassign"
+        "key": "issue key, e.g. ENG-123",
+        "to": "a name, or me; empty to unassign"
       }
     }
   ]

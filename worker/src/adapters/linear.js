@@ -1,0 +1,195 @@
+// Linear (GraphQL at api.linear.app). Ported from chat's src/connectors.js runLinear (ADR 0101).
+// Reads: list_my_issues (MyIssues), get_issue (GetIssue). Writes: create_issue, close_issue, assign_issue.
+// Every query and mutation is pinned here by name: the catalog names the read operations, nothing else goes upstream.
+// The gateway runs writes only after the person approves them (pending), then calls this adapter once.
+// The fetch is the one the gateway passes in, so tests stub it. Redirects are never followed.
+
+const GRAPHQL = 'https://api.linear.app/graphql';
+const TIMEOUT_MS = 12000;
+const ISSUE_KEY = /^[A-Za-z][A-Za-z0-9]{0,9}-\d{1,7}$/;
+const TEAM_KEY = /^[A-Za-z][A-Za-z0-9]{1,9}$/;
+const MAX_TITLE = 250;
+const MAX_NAME = 60;
+
+// The pinned GraphQL documents. Names are fixed; variables carry the input.
+const OPS = {
+  MyIssues:
+    'query MyIssues { viewer { name assignedIssues(first: 10, filter: { state: { type: { nin: ["completed", "canceled"] } } }, orderBy: updatedAt) { nodes { identifier title url priorityLabel state { name } } } } }',
+  GetIssue:
+    'query GetIssue($id: String!) { issue(id: $id) { identifier title url description priorityLabel state { name } assignee { name } team { key } labels { nodes { name } } } }',
+  LinearTeams: 'query LinearTeams { teams(first: 50) { nodes { id key name } } }',
+  IssueForUpdate:
+    'query IssueForUpdate($id: String!) { issue(id: $id) { id identifier title url state { type name } team { states { nodes { id name type } } } } }',
+  Viewer: 'query Viewer { viewer { id name } }',
+  FindUsers:
+    'query FindUsers($t: String!) { users(first: 6, filter: { active: { eq: true }, or: [{ name: { containsIgnoreCase: $t } }, { displayName: { containsIgnoreCase: $t } }, { email: { eq: $t } }] }) { nodes { id name } } }',
+  CreateIssue:
+    'mutation CreateIssue($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { identifier title url } } }',
+  UpdateIssue:
+    'mutation UpdateIssue($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }',
+};
+
+const badInput = (message) => Object.assign(new Error(message), { status: 400 });
+const reconnect = () => Object.assign(new Error('Linear does not accept the connection. Reconnect Linear.'), { status: 401 });
+const clip = (s, n) => String(s ?? '').slice(0, n);
+
+// The header rule: a personal API key (lin_api_...) is sent as it is; anything else is an OAuth access token, sent as Bearer.
+// chat stored OAuth tokens with an "oauth:" marker, so that marker is stripped here too.
+export function authorization(token) {
+  const t = String(token || '');
+  if (t.startsWith('lin_api_')) return t;
+  return `Bearer ${t.startsWith('oauth:') ? t.slice(6) : t}`;
+}
+
+// One GraphQL call. Throws: status 401 when Linear refuses the token (the gateway then asks to reconnect),
+// a plain Error (502 upstream) for a network failure, a non-JSON answer, or a GraphQL error.
+// Returns the data object. Callers that expect "not found" read the error text themselves: see notFound().
+async function gql(fetchImpl, token, op, variables = {}) {
+  let res;
+  try {
+    res = await fetchImpl(GRAPHQL, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'content-type': 'application/json', authorization: authorization(token), 'user-agent': 'flisk-connectors' },
+      body: JSON.stringify({ query: OPS[op], variables }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch {
+    throw new Error('Linear did not answer. Try again in a minute.');
+  }
+  const j = await res.json().catch(() => null);
+  const msg = clip(j?.errors?.[0]?.message, 150);
+  if (res.status === 401 || res.status === 403 || /authenticat|api key/i.test(msg)) throw reconnect();
+  if (!res.ok || !j || (Array.isArray(j.errors) && j.errors.length)) throw new Error(msg || `Linear answered ${res.status}.`);
+  return j.data || {};
+}
+
+const notFound = (err) => /not found|entity/i.test(String(err?.message || ''));
+
+const issueKey = (key) => {
+  const id = typeof key === 'string' ? key.trim() : '';
+  if (!ISSUE_KEY.test(id)) throw badInput('key must be an issue key such as ENG-123');
+  return id.toUpperCase();
+};
+
+async function listMyIssues(ctx) {
+  const d = await gql(ctx.fetch, ctx.token, 'MyIssues');
+  const nodes = d.viewer?.assignedIssues?.nodes || [];
+  return {
+    issues: nodes.map((n) => ({
+      identifier: String(n.identifier || ''),
+      title: clip(n.title, 200),
+      url: String(n.url || ''),
+      priority: n.priorityLabel || '',
+      state: n.state?.name || '',
+    })),
+  };
+}
+
+// A read: an unknown key is null, not an error.
+async function getIssue(args, ctx) {
+  const id = issueKey(args.key);
+  let d;
+  try {
+    d = await gql(ctx.fetch, ctx.token, 'GetIssue', { id });
+  } catch (err) {
+    if (notFound(err)) return null;
+    throw err;
+  }
+  const n = d.issue;
+  if (!n) return null;
+  return {
+    identifier: String(n.identifier || ''),
+    title: clip(n.title, 300),
+    url: String(n.url || ''),
+    description: clip(n.description, 4000),
+    priority: n.priorityLabel || '',
+    state: n.state?.name || '',
+    assignee: n.assignee?.name || null,
+    team: n.team?.key || '',
+    labels: (n.labels?.nodes || []).map((l) => String(l.name || '')).slice(0, 20),
+  };
+}
+
+// The team: the one named, or the only team the person is in. Several teams and no name is a refusal (ask which).
+async function createIssue(args, ctx) {
+  const title = clip(typeof args.title === 'string' ? args.title.trim() : '', MAX_TITLE);
+  if (!title) throw badInput('title is required');
+  const want = args.team === undefined || args.team === '' ? '' : String(args.team).trim().toUpperCase();
+  if (want && !TEAM_KEY.test(want)) throw badInput('team must be a team key such as ENG');
+  const teams = ((await gql(ctx.fetch, ctx.token, 'LinearTeams')).teams?.nodes) || [];
+  const team = want ? teams.find((x) => String(x.key).toUpperCase() === want) : teams.length === 1 ? teams[0] : null;
+  if (!team) {
+    const keys = teams.map((x) => x.key).join(', ');
+    throw badInput(want ? `Linear has no team ${want}. Your teams: ${keys}.` : `You are in more than one Linear team (${keys}). Name the team key.`);
+  }
+  const d = await gql(ctx.fetch, ctx.token, 'CreateIssue', { input: { teamId: team.id, title } });
+  const n = d.issueCreate?.issue;
+  if (!d.issueCreate?.success || !n) throw new Error('Linear did not create the issue.');
+  return { identifier: String(n.identifier || ''), title: clip(n.title, 300), url: String(n.url || ''), team: team.key };
+}
+
+// Loads the issue for a write. An unknown key is a refusal (400), since a write names something that must exist.
+async function issueForWrite(ctx, id) {
+  let d;
+  try {
+    d = await gql(ctx.fetch, ctx.token, 'IssueForUpdate', { id });
+  } catch (err) {
+    if (notFound(err)) throw badInput(`Linear has no issue ${id}.`);
+    throw err;
+  }
+  if (!d.issue) throw badInput(`Linear has no issue ${id}.`);
+  return d.issue;
+}
+
+async function closeIssue(args, ctx) {
+  const id = issueKey(args.key);
+  const n = await issueForWrite(ctx, id);
+  if (n.state?.type === 'completed') return { identifier: n.identifier, state: n.state.name || 'Done', alreadyDone: true };
+  const states = n.team?.states?.nodes || [];
+  const done = states.find((x) => x.type === 'completed' && /^done$/i.test(x.name)) || states.find((x) => x.type === 'completed');
+  if (!done) throw badInput(`${n.identifier} has no done state in its team.`);
+  const u = await gql(ctx.fetch, ctx.token, 'UpdateIssue', { id: n.id, input: { stateId: done.id } });
+  if (!u.issueUpdate?.success) throw new Error('Linear did not change the issue.');
+  return { identifier: n.identifier, state: done.name, alreadyDone: false };
+}
+
+// "me" is the signed-in person. A name is matched against active users: one match, or one exact name, is taken.
+// An empty "to" clears the assignee.
+async function assignIssue(args, ctx) {
+  const id = issueKey(args.key);
+  const to = clip(typeof args.to === 'string' ? args.to.trim() : '', MAX_NAME);
+  const n = await issueForWrite(ctx, id);
+  if (!to) {
+    const u = await gql(ctx.fetch, ctx.token, 'UpdateIssue', { id: n.id, input: { assigneeId: null } });
+    if (!u.issueUpdate?.success) throw new Error('Linear did not change the issue.');
+    return { identifier: n.identifier, assignee: null };
+  }
+  let people;
+  if (/^me$/i.test(to)) {
+    people = [(await gql(ctx.fetch, ctx.token, 'Viewer')).viewer].filter(Boolean);
+  } else {
+    people = (await gql(ctx.fetch, ctx.token, 'FindUsers', { t: to })).users?.nodes || [];
+  }
+  const exact = people.filter((x) => String(x.name).toLowerCase() === to.toLowerCase());
+  const one = people.length === 1 ? people[0] : exact.length === 1 ? exact[0] : null;
+  if (!one) {
+    throw badInput(people.length ? `More than one person matches "${to}": ${people.map((x) => x.name).join(', ')}. Use the full name.` : `Nobody in Linear matches "${to}".`);
+  }
+  const u = await gql(ctx.fetch, ctx.token, 'UpdateIssue', { id: n.id, input: { assigneeId: one.id } });
+  if (!u.issueUpdate?.success) throw new Error('Linear did not change the issue.');
+  return { identifier: n.identifier, assignee: one.name };
+}
+
+// The gateway calls this. action is the catalog id; anything else is refused. token is the user's Linear token.
+export async function call({ action, args, fetch: fetchImpl, token }) {
+  const input = args && typeof args === 'object' ? args : {};
+  if (!token) throw reconnect();
+  const ctx = { fetch: fetchImpl, token };
+  if (action === 'list_my_issues') return listMyIssues(ctx);
+  if (action === 'get_issue') return getIssue(input, ctx);
+  if (action === 'create_issue') return createIssue(input, ctx);
+  if (action === 'close_issue') return closeIssue(input, ctx);
+  if (action === 'assign_issue') return assignIssue(input, ctx);
+  throw badInput(`unknown linear action: ${action}`);
+}

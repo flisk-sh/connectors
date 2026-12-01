@@ -1,0 +1,75 @@
+// The OCR adapter: embedded PDF text (ported from chat test/ocr.test.js), file refusals and the 3 MB cap.
+import { describe, expect, test } from 'bun:test';
+import { deflateSync } from 'node:zlib';
+import { call, MAX_BYTES, MAX_FILES } from '../../src/adapters/ocr.js';
+
+function makePdf(streamBody, { flate = false } = {}) {
+  const payload = flate ? deflateSync(Buffer.from(streamBody, 'latin1')) : Buffer.from(streamBody, 'latin1');
+  const dict = flate ? `<< /Length ${payload.length} /Filter /FlateDecode >>` : `<< /Length ${payload.length} >>`;
+  return Buffer.concat([
+    Buffer.from('%PDF-1.4\n1 0 obj\n', 'latin1'),
+    Buffer.from(`${dict}\nstream\n`, 'latin1'),
+    payload,
+    Buffer.from('\nendstream\nendobj\n%%EOF\n', 'latin1'),
+  ]);
+}
+
+const b64 = (buf) => Buffer.from(buf).toString('base64');
+const read = (files) => call({ action: 'read_text', args: { files } });
+
+describe('PDF text', () => {
+  test('reads uncompressed literal strings, TJ arrays, and escaped parens', async () => {
+    const pdf = makePdf('BT /F1 12 Tf 72 720 Td (Invoice #104 \\(Paid\\)) Tj 0 -14 Td [(Total: ) -10 ($42.00)] TJ ET');
+    expect(await read([{ name: 'bill.pdf', data: b64(pdf) }])).toEqual({
+      results: [{ name: 'bill.pdf', isPdf: true, text: 'Invoice #104 (Paid)\nTotal: $42.00' }],
+    });
+  });
+
+  test('inflates FlateDecode streams and decodes UTF-16BE hex strings', async () => {
+    const pdf = makePdf('BT (Flate line one) Tj T* <FEFF00480069> Tj ET', { flate: true });
+    const out = await read([{ name: 'a.pdf', data: b64(pdf) }]);
+    expect(out.results[0].text).toBe('Flate line one\nHi');
+  });
+
+  test('a scan with no text layer is a PDF with empty text; a non-PDF is reported, not read', async () => {
+    const out = await read([
+      { name: 'scan.pdf', data: b64(makePdf('q 100 0 0 100 0 0 cm /Im0 Do Q')) },
+      { name: 'notes.txt', data: b64(Buffer.from('not a pdf, just words')) },
+    ]);
+    expect(out.results).toEqual([
+      { name: 'scan.pdf', isPdf: true, text: '' },
+      { name: 'notes.txt', isPdf: false, text: '' },
+    ]);
+  });
+
+  test('the answer keeps the order of the files', async () => {
+    const out = await read([
+      { name: 'one.pdf', data: b64(makePdf('BT (First) Tj ET')) },
+      { name: 'two.pdf', data: b64(makePdf('BT (Second) Tj ET')) },
+    ]);
+    expect(out.results.map((r) => r.text)).toEqual(['First', 'Second']);
+  });
+});
+
+describe('refusals (400, nothing read)', () => {
+  test('the files list has 1 to 5 entries', async () => {
+    await expect(read([])).rejects.toMatchObject({ status: 400 });
+    await expect(read(undefined)).rejects.toMatchObject({ status: 400 });
+    const six = Array.from({ length: MAX_FILES + 1 }, () => ({ name: 'a.pdf', data: b64(makePdf('BT (x) Tj ET')) }));
+    await expect(read(six)).rejects.toMatchObject({ status: 400 });
+  });
+
+  test('each file needs base64 data', async () => {
+    await expect(read([{ name: 'a.pdf' }])).rejects.toMatchObject({ status: 400 });
+    await expect(read([{ name: 'a.pdf', data: 'not base64 !!!' }])).rejects.toMatchObject({ status: 400 });
+  });
+
+  test('a file over 3 MB is refused', async () => {
+    const big = Buffer.alloc(MAX_BYTES + 1, 0x41);
+    await expect(read([{ name: 'big.pdf', data: b64(big) }])).rejects.toMatchObject({ status: 400 });
+  });
+
+  test('an unknown action is refused', async () => {
+    await expect(call({ action: 'read_photo', args: {} })).rejects.toMatchObject({ status: 400 });
+  });
+});

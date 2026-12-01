@@ -1,0 +1,50 @@
+{
+  "service": "google-drive",
+  "kind": "oauth",
+  "origin": "https://www.googleapis.com",
+  "auth": "google-oauth",
+  "status": "soon",
+  "oauth": {
+    "authorize": "https://accounts.google.com/o/oauth2/v2/auth",
+    "token": "https://oauth2.googleapis.com/token",
+    "scope": "https://www.googleapis.com/auth/drive.metadata.readonly",
+    "pkce": "S256",
+    "client": "https://connectors.flisk.si/oauth/google-drive-client.json",
+    "redirect": "https://connectors.flisk.si/oauth/google-drive/callback"
+  },
+  "platformEnv": ["GDRIVE_ENABLED"],
+  "note": "provider app not registered yet. Migrated from chat (ADR 0103). Off until GDRIVE_ENABLED is 'true' in the Worker env (default off). The adapter is worker/src/adapters/google-drive.js and makes every call; the http fields describe the Drive v3 endpoint for readers and are not used for routing. open_drive makes no call. Google may treat drive.metadata.readonly as a restricted scope that needs verification before launch. The Google client secret is never stored here.",
+  "capabilities": [
+    {
+      "id": "search_files",
+      "title": "Search files",
+      "does": "Searches the signed-in user's Google Drive files by their full text (up to 10 files, newest first, trashed files left out). Returns each file's id, name, type, web link and modified time.",
+      "access": "read",
+      "http": "GET /drive/v3/files",
+      "mcpTool": "google_drive_search_files",
+      "input": {
+        "query": "words to find in the files, 1 to 200 characters"
+      }
+    },
+    {
+      "id": "open_file",
+      "title": "Open a file",
+      "does": "Finds the first Drive file whose name matches exactly and returns its web link only. Returns a null link when no file matches.",
+      "access": "read",
+      "http": "GET /drive/v3/files",
+      "mcpTool": "google_drive_open_file",
+      "input": {
+        "name": "the exact file name, 1 to 200 characters"
+      }
+    },
+    {
+      "id": "open_drive",
+      "title": "Open Google Drive",
+      "does": "Returns the web link of the user's My Drive. Makes no call to Google.",
+      "access": "read",
+      "http": "GET /drive/my-drive",
+      "mcpTool": "google_drive_open_drive",
+      "input": {}
+    }
+  ]
+}

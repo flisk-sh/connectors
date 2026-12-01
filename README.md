@@ -15,6 +15,7 @@ calls a service or enforces approval.
 | [linear](connectors/linear.json) | oauth | Linear OAuth (moving to connectors.flisk.si) | 5 |
 | [google-maps](connectors/google-maps.json) | platform | Google API key, billed | 2 |
 | [maps](connectors/maps.json) | none | none (maps.flisk.si, free) | 3 |
+| [ranker](connectors/ranker.json) | none | none (ranker.flisk.si, public) | 3 (read only: trending, list, search) |
 
 ## connectors.flisk.si
 
