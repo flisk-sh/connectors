@@ -109,7 +109,8 @@ describe('the generic GET transport', () => {
     expect(transportOf(desc, desc.capabilities[0])).toBe('http');
     expect(transportOf(desc, { ...desc.capabilities[0], access: 'write' })).toBeNull();
     expect(transportOf({ ...desc, kind: 'user-key' }, desc.capabilities[0])).toBeNull();
-    expect(transportOf(createCatalog(CATALOG).get('maps'), { id: 'x', access: 'read', http: 'GET /api/x' })).toBeNull();
+    // maps has an adapter, so its actions never fall through to the generic GET, whatever their http says.
+    expect(transportOf(createCatalog(CATALOG).get('maps'), { id: 'x', access: 'read', http: 'GET /api/x' })).toBe('adapter');
   });
 
   test('fillUrl reports the first missing parameter and encodes the rest', () => {

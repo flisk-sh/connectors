@@ -27,7 +27,7 @@ Rules that hold on every route:
   `subscription` are refused 400.
 - An action runs through its adapter (`src/adapters/<name>.js`), an OAuth MCP tool (`mcpTool`), or the generic
   GET transport (kind `none`, see Adapters). An action with none of these answers 501 `not wired yet`, so
-  platform connectors (`fleet`, `host`, `google-maps`) and `maps` answer 501 until their adapters land.
+  platform connectors (`fleet`, `host`, `google-maps`) answer 501 until their adapters land.
 
 ## Secrets
 
