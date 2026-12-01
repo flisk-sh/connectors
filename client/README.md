@@ -29,6 +29,7 @@ Package exports: `./*` maps to `./*.js`. So `.../weather` is `weather.js` and `.
 | --- | --- | --- |
 | `words.js` | `POLITE`, `words(raw)` | Splits a command on whitespace and drops a leading polite phrase ("please", "can you", "could you", "tell me"). |
 | `weather.js` | `parseWeatherCommand(text)` | `what's the weather in X`, `weather for X`, `forecast at X`. Returns `{cmd: 'forecast', place}` or `null`. |
+| `web-search.js` | `parseSearchCommand(text)`, `searchWords(task)`, `mentionName(task)`, `wantsLookup(task, opts)` | `search the web for X` returns `{cmd: 'web-search', query}`. The other three decide whether a plain question should be grounded by the `lookup` action, and what name `mentions` should search for. |
 
 A parser is for a fixed command. It is not for free text: a model reads free text and calls the gateway directly.
 Adding a parser means one file here, one test file next to it, and nothing in the Worker.

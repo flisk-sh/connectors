@@ -1,0 +1,65 @@
+{
+  "service": "web-search",
+  "kind": "none",
+  "origin": "https://search.flisk.si",
+  "auth": "none",
+  "note": "Web search: no key, no account, no user grant (ADR 0108). The adapter is worker/src/adapters/web-search.js. search uses search.flisk.si (WEB_SEARCH_BACKEND=mcp, the default) or a local fan-out to free public APIs (WEB_SEARCH_BACKEND=local). read refuses private and local addresses and checks every redirect hop. Query text is never logged. SEARCH_URL is an https-only platform env override for staging.",
+  "platformEnv": ["SEARCH_URL", "WEB_SEARCH_BACKEND"],
+  "capabilities": [
+    {
+      "id": "search",
+      "title": "Web search",
+      "does": "Searches the web and returns the best results, each with a title, a link, a snippet and its source. Uses search.flisk.si, or public sources when the backend is local.",
+      "access": "read",
+      "http": "GET /search?query={query}",
+      "input": {
+        "query": "the words to look for, 1 to 200 characters"
+      },
+      "output": {
+        "results": "list of { title, url, snippet, source }, at most 6, best first; empty when nothing relevant was found"
+      },
+      "asks": ["search the web for cheap flights to Bled", "web search node.js release"]
+    },
+    {
+      "id": "lookup",
+      "title": "Wikipedia lookup",
+      "does": "Opening paragraphs of the Wikipedia pages that match a plain question, so an answer can take its facts from them. Only pages the question names, and whose text is about it, are returned.",
+      "access": "read",
+      "http": "GET /lookup?query={query}&lang={lang}",
+      "input": {
+        "query": "the question, up to 300 characters",
+        "lang": "en or uk; optional, chosen from the script of the question when left out"
+      },
+      "output": {
+        "pages": "list of { title, url, text }, at most 2, best first"
+      }
+    },
+    {
+      "id": "mentions",
+      "title": "Where a name is mentioned",
+      "does": "Hacker News stories, GitHub repositories, npm packages and Wikipedia pages that contain a name. Only results that really contain it are returned.",
+      "access": "read",
+      "http": "GET /mentions?name={name}",
+      "input": {
+        "name": "the name or domain, 3 to 120 characters"
+      },
+      "output": {
+        "sources": "list of { title, url, text }, at most 10"
+      }
+    },
+    {
+      "id": "read",
+      "title": "Read a public page",
+      "does": "Reads a public web page or feed without a key: RSS or Atom gives titles with links, HTML gives its text. Private and local addresses are refused, and every redirect is checked against the same rule.",
+      "access": "read",
+      "http": "GET /read?url={url}",
+      "input": {
+        "url": "a public http or https address"
+      },
+      "output": {
+        "items": "list of { title, link } for a feed, or empty",
+        "text": "the page text, when it is not a feed"
+      }
+    }
+  ]
+}
