@@ -146,3 +146,43 @@ export async function revokeAll(db, login, now) {
 }
 
 export { vaultKey };
+
+// Generic sealed blobs for short-lived server state (the OAuth pending cookie). Same format and key
+// derivation as grants, with the HKDF info string chosen by the caller ("pending:<connector>").
+async function keyAt(env, info) {
+  const ikm = await crypto.subtle.importKey('raw', encodeUtf8(vaultKey(env)), 'HKDF', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'HKDF', hash: 'SHA-256', salt: encodeUtf8(SALT), info: encodeUtf8(info) },
+    ikm,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  );
+}
+
+export async function sealAt(env, info, data) {
+  const key = await keyAt(env, info);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(
+    await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: encodeUtf8(info) }, key, encodeUtf8(JSON.stringify(data))),
+  );
+  return `${VERSION}.${bytesToB64url(iv)}.${bytesToB64url(ct)}`;
+}
+
+// Returns the sealed object, or null when it is forged, malformed or sealed for another info string.
+export async function openAt(env, info, sealed) {
+  const parts = typeof sealed === 'string' ? sealed.split('.') : [];
+  if (parts.length !== 3 || parts[0] !== VERSION) return null;
+  try {
+    const key = await keyAt(env, info);
+    const plain = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: b64urlToBytes(parts[1]), additionalData: encodeUtf8(info) },
+      key,
+      b64urlToBytes(parts[2]),
+    );
+    return JSON.parse(new TextDecoder().decode(plain));
+  } catch (err) {
+    if (err instanceof VaultUnavailable) throw err;
+    return null;
+  }
+}

@@ -1,0 +1,227 @@
+// Gateway: mutation refusal, write -> pending -> approve (once, then 410), MCP tools, refresh on 401 and on expiry.
+import { describe, expect, test } from 'bun:test';
+import { DESC, NAME, NOW, appAuth, createUpstream, harness } from './support.js';
+import { claimRefresh, saveGrant } from '../src/vault.js';
+
+const GRANT = { access: 'access-old', refresh: 'refresh-old', expires: NOW + 3600 };
+
+async function seeded(h, grant = GRANT) {
+  await saveGrant(h.db, { VAULT_KEY: 'vault-key-for-tests-0123456789' }, 'alice', NAME, grant, NOW);
+}
+
+const toolCallCount = (up, name) => up.state.toolCalls.filter((t) => t.name === name).length;
+
+describe('read actions', () => {
+  test('a read whose args mention mutation or subscription is refused 400 and never sent upstream', async () => {
+    const up = createUpstream();
+    const h = harness({ fetch: up.fetch });
+    await seeded(h, { ...GRANT, access: 'access-1' });
+    for (const args of [{ query: 'mutation { x }' }, { query: 'query { a }  SUBSCRIPTION s' }, { nested: { q: ['ok', 'Mutation'] } }]) {
+      const res = await h.post('/api/call', { connector: NAME, action: 'items_list', args }, { auth: await appAuth(['read']) });
+      expect(res.status).toBe(400);
+    }
+    expect(up.state.toolCalls.length).toBe(0);
+  });
+
+  test('a read with the write scope only is 403; an unknown action is 404; a secret action is 403', async () => {
+    const h = harness({ fetch: createUpstream().fetch });
+    await seeded(h);
+    const scoped = await h.post('/api/call', { connector: NAME, action: 'items_list', args: {} }, { auth: await appAuth(['write']) });
+    expect(scoped.status).toBe(403);
+    const unknown = await h.post('/api/call', { connector: NAME, action: 'nope', args: {} }, { auth: await appAuth(['read']) });
+    expect(unknown.status).toBe(404);
+    const secret = await h.post('/api/call', { connector: NAME, action: 'key_reveal', args: {} }, { auth: await appAuth(['read']) });
+    expect(secret.status).toBe(403);
+  });
+
+  test('a read without a connection is 409 not_connected', async () => {
+    const h = harness({ fetch: createUpstream().fetch });
+    const res = await h.post('/api/call', { connector: NAME, action: 'items_list', args: {} }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe('not_connected');
+  });
+
+  test('platform and no-auth connectors answer 501 for now', async () => {
+    const h = harness({ fetch: createUpstream().fetch });
+    const pod = await h.post('/api/call', { connector: 'fleet', action: 'pod', args: {} }, { auth: await appAuth(['spend']) });
+    expect(pod.status).toBe(501);
+    expect(await pod.json()).toEqual({ error: 'not wired yet' });
+    const maps = await h.post('/api/call', { connector: 'maps', action: 'places', args: {} }, { auth: await appAuth(['read']) });
+    expect(maps.status).toBe(501);
+  });
+});
+
+describe('write -> pending -> approve', () => {
+  test('a write creates a pending row (202); approve runs it once; a second approve is 410', async () => {
+    const up = createUpstream();
+    const h = harness({ fetch: up.fetch });
+    await seeded(h);
+    const created = await h.post(
+      '/api/call',
+      { connector: NAME, action: 'items_remove', args: { id: 7, reason: 'dup' } },
+      { auth: await appAuth(['write']) },
+    );
+    expect(created.status).toBe(202);
+    const { pending } = await created.json();
+    expect(pending).toMatchObject({ connector: NAME, action: 'items_remove', args: { id: 7, reason: 'dup' } });
+    expect(up.state.toolCalls.length).toBe(0);
+
+    const approver = await appAuth(['approve']);
+    const first = await h.post(`/api/pending/${pending.id}/approve`, {}, { auth: approver });
+    expect(first.status).toBe(200);
+    const body = await first.json();
+    expect(body.result.untrusted).toBe(true);
+    expect(body.result.source).toBe(NAME);
+    expect(toolCallCount(up, 'remove_item')).toBe(1);
+    expect(up.state.toolCalls.find((t) => t.name === 'remove_item').arguments).toEqual({ id: 7, reason: 'dup' });
+
+    const second = await h.post(`/api/pending/${pending.id}/approve`, {}, { auth: approver });
+    expect(second.status).toBe(410);
+    expect(toolCallCount(up, 'remove_item')).toBe(1);
+  });
+
+  test('a write needs the write scope; approve needs the approve scope and the same login', async () => {
+    const up = createUpstream();
+    const h = harness({ fetch: up.fetch });
+    await seeded(h);
+    expect((await h.post('/api/call', { connector: NAME, action: 'items_remove', args: {} }, { auth: await appAuth(['read']) })).status).toBe(403);
+    const created = await h.post('/api/call', { connector: NAME, action: 'items_remove', args: {} }, { auth: await appAuth(['write']) });
+    const { pending } = await created.json();
+    expect((await h.post(`/api/pending/${pending.id}/approve`, {}, { auth: await appAuth(['read']) })).status).toBe(403);
+    expect((await h.post(`/api/pending/${pending.id}/approve`, {}, { auth: await appAuth(['approve'], { login: 'bob' }) })).status).toBe(404);
+  });
+
+  test('a pending call older than 10 minutes is 410 and never runs', async () => {
+    const up = createUpstream();
+    let now = NOW;
+    const h = harness({ fetch: up.fetch, now: () => now });
+    await seeded(h);
+    const created = await h.post('/api/call', { connector: NAME, action: 'items_remove', args: {} }, { auth: await appAuth(['write']) });
+    const { pending } = await created.json();
+    now = NOW + 601;
+    const res = await h.post(`/api/pending/${pending.id}/approve`, {}, { auth: await appAuth(['approve'], { exp: now + 60 }) });
+    expect(res.status).toBe(410);
+    expect(toolCallCount(up, 'remove_item')).toBe(0);
+  });
+
+  test('tampered args are refused 409 and the call does not run', async () => {
+    const up = createUpstream();
+    const h = harness({ fetch: up.fetch });
+    await seeded(h);
+    const created = await h.post('/api/call', { connector: NAME, action: 'items_remove', args: { id: 1 } }, { auth: await appAuth(['write']) });
+    const { pending } = await created.json();
+    h.db.raw.run('UPDATE pending SET args_json = ? WHERE id = ?', ['{"id":2}', pending.id]);
+    const res = await h.post(`/api/pending/${pending.id}/approve`, {}, { auth: await appAuth(['approve']) });
+    expect(res.status).toBe(409);
+    expect(toolCallCount(up, 'remove_item')).toBe(0);
+  });
+});
+
+describe('MCP endpoint', () => {
+  test('tools/list returns exactly the three tools', async () => {
+    const h = harness({ fetch: createUpstream().fetch });
+    const res = await h.post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.result.tools.map((t) => t.name)).toEqual(['list_connections', 'describe', 'call']);
+  });
+
+  test('initialize, notifications and unknown methods follow JSON-RPC', async () => {
+    const h = harness({ fetch: createUpstream().fetch });
+    const auth = await appAuth(['read']);
+    const init = await (await h.post('/mcp', { jsonrpc: '2.0', id: 0, method: 'initialize', params: {} }, { auth })).json();
+    expect(init.result.serverInfo.name).toBe('flisk-connectors');
+    const note = await h.post('/mcp', { jsonrpc: '2.0', method: 'notifications/initialized' }, { auth });
+    expect(note.status).toBe(202);
+    const unknown = await (await h.post('/mcp', { jsonrpc: '2.0', id: 3, method: 'resources/list' }, { auth })).json();
+    expect(unknown.error.code).toBe(-32601);
+  });
+
+  test('tools/call list_connections and describe answer inside MCP text content', async () => {
+    const h = harness({ fetch: createUpstream().fetch });
+    const auth = await appAuth(['read']);
+    const list = await (await h.post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_connections', arguments: {} } }, { auth })).json();
+    expect(list.result.isError).toBe(false);
+    expect(JSON.parse(list.result.content[0].text).connections.map((c) => c.name)).toContain(NAME);
+    const desc = await (await h.post('/mcp', { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'describe', arguments: { connector: NAME } } }, { auth })).json();
+    const described = JSON.parse(desc.result.content[0].text);
+    expect(described.actions.map((a) => a.id)).not.toContain('key_reveal');
+    expect(described.actions.every((a) => a.access)).toBe(true);
+  });
+
+  test('tools/call call runs a write as a pending row and reports it as not an error', async () => {
+    const up = createUpstream();
+    const h = harness({ fetch: up.fetch });
+    await seeded(h);
+    const res = await (await h.post('/mcp', { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'call', arguments: { connector: NAME, action: 'items_remove', args: { id: 3 } } } }, { auth: await appAuth(['read', 'write']) })).json();
+    expect(res.result.isError).toBe(false);
+    expect(JSON.parse(res.result.content[0].text).pending.action).toBe('items_remove');
+    expect(up.state.toolCalls.length).toBe(0);
+  });
+
+  test('an unknown tool is a JSON-RPC error; the endpoint needs the read scope', async () => {
+    const h = harness({ fetch: createUpstream().fetch });
+    const bad = await (await h.post('/mcp', { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'exec', arguments: {} } }, { auth: await appAuth(['read']) })).json();
+    expect(bad.error.code).toBe(-32602);
+    const noScope = await h.post('/mcp', { jsonrpc: '2.0', id: 5, method: 'tools/list' }, { auth: await appAuth(['approve']) });
+    expect(noScope.status).toBe(403);
+  });
+});
+
+describe('refresh', () => {
+  test('a 401 from upstream refreshes once (CAS bumps refresh_version) and retries with the new token', async () => {
+    const up = createUpstream({
+      accepted: ['access-new'],
+      tokenReplies: [{ status: 200, body: { access_token: 'access-new', refresh_token: 'refresh-new', expires_in: 3600 } }],
+    });
+    const h = harness({ fetch: up.fetch });
+    await seeded(h);
+    const res = await h.post('/api/call', { connector: NAME, action: 'items_list', args: {} }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(200);
+    const row = h.db.raw.query('SELECT refresh_version, status FROM grants WHERE login = ? AND connector = ?').get('alice', NAME);
+    expect(row.refresh_version).toBe(1);
+    expect(row.status).toBe('ok');
+    const refreshCalls = up.state.calls.filter((c) => c.url === DESC.oauth.token);
+    expect(refreshCalls.length).toBe(1);
+    expect(new URLSearchParams(refreshCalls[0].init.body).get('grant_type')).toBe('refresh_token');
+    expect(new URLSearchParams(refreshCalls[0].init.body).has('client_secret')).toBe(false);
+  });
+
+  test('an expiring grant refreshes before the call; the stored grant is replaced', async () => {
+    const up = createUpstream({
+      accepted: ['access-new'],
+      tokenReplies: [{ status: 200, body: { access_token: 'access-new', refresh_token: 'refresh-new', expires_in: 3600 } }],
+    });
+    const h = harness({ fetch: up.fetch });
+    await seeded(h, { access: 'access-old', refresh: 'refresh-old', expires: NOW + 30 });
+    const res = await h.post('/api/call', { connector: NAME, action: 'items_list', args: {} }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(200);
+    expect(up.state.calls.filter((c) => c.url === DESC.oauth.token).length).toBe(1);
+    const mcpAuth = up.state.calls.filter((c) => c.url === DESC.mcp).map((c) => c.init.headers.authorization);
+    expect(mcpAuth.at(-1)).toBe('Bearer access-new');
+    const row = h.db.raw.query('SELECT refresh_version FROM grants WHERE login = ? AND connector = ?').get('alice', NAME);
+    expect(row.refresh_version).toBe(1);
+  });
+
+  test('a refused refresh marks the connector needs_reconnect (409) and the list says so', async () => {
+    const up = createUpstream({
+      accepted: ['never'],
+      tokenReplies: [{ status: 400, body: { error: 'invalid_grant' } }],
+    });
+    const h = harness({ fetch: up.fetch });
+    await seeded(h);
+    const res = await h.post('/api/call', { connector: NAME, action: 'items_list', args: {} }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe('needs_reconnect');
+    const conns = await h.get('/api/connections', { auth: await appAuth(['read']) });
+    expect((await conns.json()).connections.find((c) => c.name === NAME).status).toBe('needs_reconnect');
+  });
+
+  test('a stale refresh loses the compare-and-swap and uses the stored token', async () => {
+    const h = harness({ fetch: createUpstream().fetch });
+    await seeded(h);
+    h.db.raw.run('UPDATE grants SET refresh_version = 5 WHERE login = ? AND connector = ?', ['alice', NAME]);
+    expect(await claimRefresh(h.db, 'alice', NAME, 4)).toBe(false);
+    expect(await claimRefresh(h.db, 'alice', NAME, 5)).toBe(true);
+  });
+});

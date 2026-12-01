@@ -1,0 +1,65 @@
+// Upstream calls for OAuth connectors: MCP streamable HTTP JSON-RPC (initialize, notifications/initialized,
+// tools/call). Answers may be JSON or an SSE stream ("data:" lines). The session id is kept. The token is
+// only ever sent to the connector's own "mcp" URL, with redirects refused.
+
+export const MCP_PROTOCOL = '2025-06-18';
+
+async function rpc(desc, fetchImpl, token, session, id, method, params) {
+  const headers = {
+    authorization: `Bearer ${token}`,
+    'content-type': 'application/json',
+    accept: 'application/json, text/event-stream',
+    'mcp-protocol-version': MCP_PROTOCOL,
+  };
+  if (session) headers['mcp-session-id'] = session;
+  const payload = id == null ? { jsonrpc: '2.0', method, params } : { jsonrpc: '2.0', id, method, params };
+  const r = await fetchImpl(desc.mcp, { method: 'POST', headers, body: JSON.stringify(payload), redirect: 'manual' });
+  const next = r.headers.get('mcp-session-id') || session;
+  if (id == null || !r.ok) return { status: r.status, session: next, msg: null };
+
+  const text = await r.text();
+  let msg = null;
+  if ((r.headers.get('content-type') || '').includes('text/event-stream')) {
+    for (const line of text.split('\n')) {
+      if (!line.startsWith('data:')) continue;
+      try {
+        const m = JSON.parse(line.slice(5).trim());
+        if (m && m.id === id) msg = m;
+      } catch {
+        // ignore a non-JSON event
+      }
+    }
+  } else if (text) {
+    try {
+      msg = JSON.parse(text);
+    } catch {
+      msg = null;
+    }
+  }
+  return { status: r.status, session: next, msg };
+}
+
+// Runs one tool on the connector's MCP server. The caller passes only the tool name of an allowed action.
+// Returns {status: 200, result} | {status: 401} | {status: 502, error}. Never returns the token.
+export async function runTool(desc, fetchImpl, token, toolName, args) {
+  let id = 0;
+  const init = await rpc(desc, fetchImpl, token, null, ++id, 'initialize', {
+    protocolVersion: MCP_PROTOCOL,
+    capabilities: {},
+    clientInfo: { name: 'flisk-connectors', version: '1' },
+  });
+  if (!init.msg || !init.msg.result) {
+    return init.status === 401 ? { status: 401 } : { status: 502, error: 'upstream initialize failed' };
+  }
+  await rpc(desc, fetchImpl, token, init.session, null, 'notifications/initialized', {});
+  const call = await rpc(desc, fetchImpl, token, init.session, ++id, 'tools/call', {
+    name: toolName,
+    arguments: args || {},
+  });
+  if (call.status === 401) return { status: 401 };
+  if (!call.msg) return { status: 502, error: 'upstream gave no answer' };
+  if (call.msg.error) {
+    return { status: 502, error: String(call.msg.error.message || 'upstream error').slice(0, 200) };
+  }
+  return { status: 200, result: call.msg.result ?? null };
+}

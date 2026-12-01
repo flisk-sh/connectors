@@ -1,0 +1,248 @@
+// OAuth connectors (kind "oauth"): the user approves once on the provider's page.
+// Public PKCE client (S256), no client secret anywhere. Everything provider-specific is in the
+// connector's own JSON file (its "oauth" and "mcp" blocks); this module has no per-connector code.
+//
+//   POST /connect/<name>/start      form t=<fa1 token, scope manage>, return=<https URL on *.flisk.si>
+//   GET  /oauth/<name>/callback     provider returns ?code&state; tokens are stored sealed; 303 to return
+//   GET  /oauth/<name>-client.json  the public client metadata document (client_id is its own URL)
+
+import { bytesToB64url, encodeUtf8 } from './base64url.js';
+import { AppTokenError, timingSafeEqual, verifyAppToken } from './app-token.js';
+import { NO_STORE, appSecrets, json } from './http.js';
+import { loadGrant, markNeedsReconnect, openAt, saveGrant, sealAt, claimRefresh } from './vault.js';
+
+export const PENDING_SECONDS = 600;
+export const REFRESH_MARGIN_SECONDS = 60;
+export const cookieName = (name) => `__Host-cx_${name}`;
+const pendingInfo = (name) => `pending:${name}`;
+
+// Raised when a connector has no usable grant. reason: "not_connected" | "needs_reconnect".
+export class ConnectionError extends Error {
+  constructor(reason) {
+    super(`connection refused: ${reason}`);
+    this.name = 'ConnectionError';
+    this.reason = reason;
+  }
+}
+
+async function sha256(bytes) {
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+}
+
+// RFC 7636: a 43-character verifier from 32 random bytes; the challenge is its SHA-256, base64url.
+export async function pkce() {
+  const verifier = bytesToB64url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = bytesToB64url(await sha256(encodeUtf8(verifier)));
+  return { verifier, challenge };
+}
+
+// The OAuth client metadata document (its client_id IS its own URL). Public data only.
+export function clientDocument(desc) {
+  return {
+    client_id: desc.oauth.client,
+    client_name: 'Flisk Connectors',
+    client_uri: 'https://connectors.flisk.si',
+    redirect_uris: [desc.oauth.redirect],
+    grant_types: ['authorization_code', 'refresh_token'],
+    response_types: ['code'],
+    token_endpoint_auth_method: 'none',
+    scope: desc.oauth.scope,
+  };
+}
+
+export function authorizeUrl(desc, { state, challenge }) {
+  const u = new URL(desc.oauth.authorize);
+  u.searchParams.set('client_id', desc.oauth.client);
+  u.searchParams.set('redirect_uri', desc.oauth.redirect);
+  u.searchParams.set('response_type', 'code');
+  u.searchParams.set('scope', desc.oauth.scope);
+  u.searchParams.set('state', state);
+  u.searchParams.set('code_challenge', challenge);
+  u.searchParams.set('code_challenge_method', 'S256');
+  if (desc.oauth.resource) u.searchParams.set('resource', desc.oauth.resource);
+  return u.href;
+}
+
+// The return URL must be https on flisk.si or one of its subdomains, with no credentials.
+export function safeReturnUrl(raw) {
+  if (typeof raw !== 'string' || raw.length > 2048) return null;
+  let u;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  const hostOk = u.hostname === 'flisk.si' || u.hostname.endsWith('.flisk.si');
+  if (u.protocol !== 'https:' || !hostOk || u.username || u.password) return null;
+  return u.href;
+}
+
+// Token endpoint call. Public client: only the PKCE verifier (or the refresh token) is sent, never a secret.
+async function tokenCall(desc, fetchImpl, body) {
+  // Workers fetch has no redirect:'error'; 'manual' leaves a redirect as a non-ok answer.
+  let r;
+  try {
+    r = await fetchImpl(desc.oauth.token, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+      body,
+      redirect: 'manual',
+    });
+  } catch {
+    return null;
+  }
+  if (!r.ok) return null;
+  const t = await r.json().catch(() => null);
+  if (typeof t?.access_token !== 'string' || !t.access_token) return null;
+  return {
+    access_token: t.access_token,
+    refresh_token: typeof t.refresh_token === 'string' ? t.refresh_token : '',
+    expires_in: Number.isSafeInteger(t.expires_in) && t.expires_in > 0 ? t.expires_in : 3600,
+  };
+}
+
+export function exchangeCode(desc, { fetchImpl, code, verifier }) {
+  const body = new URLSearchParams({
+    grant_type: 'authorization_code',
+    code,
+    redirect_uri: desc.oauth.redirect,
+    client_id: desc.oauth.client,
+    code_verifier: verifier,
+  });
+  if (desc.oauth.resource) body.set('resource', desc.oauth.resource);
+  return tokenCall(desc, fetchImpl, body);
+}
+
+function refreshCall(desc, fetchImpl, refresh) {
+  const body = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh, client_id: desc.oauth.client });
+  if (desc.oauth.resource) body.set('resource', desc.oauth.resource);
+  return tokenCall(desc, fetchImpl, body);
+}
+
+// POST /connect/<name>/start (form fields t and return). Top-level navigation: answers 302 to the provider.
+export async function startConnect(req, ctx, desc) {
+  const { env, deps } = ctx;
+  const form = await req.formData().catch(() => null);
+  if (!form) return json(400, { error: 'form' });
+  let claims;
+  try {
+    claims = await verifyAppToken(String(form.get('t') || ''), { secrets: appSecrets(env), now: deps.now() });
+  } catch (err) {
+    if (err instanceof AppTokenError) return json(401, { error: 'unauthorized', reason: err.reason });
+    throw err;
+  }
+  if (!claims.scopes.includes('manage')) return json(403, { error: 'scope' });
+  const ret = safeReturnUrl(form.get('return'));
+  if (!ret) return json(400, { error: 'return' });
+
+  const now = deps.now();
+  const { verifier, challenge } = await pkce();
+  const state = bytesToB64url(crypto.getRandomValues(new Uint8Array(24)));
+  const sealed = await sealAt(env, pendingInfo(desc.name), {
+    state,
+    verifier,
+    login: claims.login,
+    ret,
+    e: now + PENDING_SECONDS,
+  });
+  const headers = new Headers({ location: authorizeUrl(desc, { state, challenge }), 'cache-control': NO_STORE });
+  headers.append(
+    'set-cookie',
+    `${cookieName(desc.name)}=${sealed}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${PENDING_SECONDS}`,
+  );
+  return new Response(null, { status: 302, headers });
+}
+
+function cookieValue(req, name) {
+  const header = req.headers.get('cookie') || '';
+  for (const part of header.split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
+  }
+  return null;
+}
+
+// GET /oauth/<name>/callback: check the state against the sealed cookie, swap the code (PKCE, no secret),
+// store the grant under the login that started the connect, then 303 to the return URL.
+export async function callback(req, ctx, desc) {
+  const { env, deps, db } = ctx;
+  const url = new URL(req.url);
+  const cookie = cookieValue(req, cookieName(desc.name));
+  const pending = cookie ? await openAt(env, pendingInfo(desc.name), cookie) : null;
+  const clearCookie = `${cookieName(desc.name)}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`;
+  if (!pending || !(pending.e > deps.now()) || typeof pending.state !== 'string') {
+    return json(400, { error: 'state' });
+  }
+  const givenState = url.searchParams.get('state') || '';
+  if (!timingSafeEqual(encodeUtf8(givenState), encodeUtf8(pending.state))) return json(400, { error: 'state' });
+
+  const back = new URL(pending.ret);
+  const headers = new Headers({ 'cache-control': NO_STORE });
+  headers.append('set-cookie', clearCookie);
+
+  if (url.searchParams.get('error')) {
+    back.searchParams.set('connect_error', desc.name);
+    headers.set('location', back.href);
+    return new Response(null, { status: 303, headers });
+  }
+  const code = url.searchParams.get('code');
+  if (!code) return json(400, { error: 'code' });
+
+  const tokens = await exchangeCode(desc, { fetchImpl: deps.fetch, code, verifier: pending.verifier });
+  if (!tokens) return json(502, { error: 'token_exchange' });
+  const now = deps.now();
+  await saveGrant(
+    db,
+    env,
+    pending.login,
+    desc.name,
+    { access: tokens.access_token, refresh: tokens.refresh_token, expires: now + tokens.expires_in },
+    now,
+  );
+  back.searchParams.set('connected', desc.name);
+  headers.set('location', back.href);
+  return new Response(null, { status: 303, headers });
+}
+
+// Returns the access token to use now. Refreshes when it expires within the margin (or when force is set).
+// Refresh is compare-and-swap on refresh_version: the winner refreshes, a loser re-reads the stored token.
+export async function accessToken(ctx, desc, login, { force = false } = {}) {
+  const { db, env, deps } = ctx;
+  const loaded = await loadGrant(db, env, login, desc.name);
+  if (!loaded || !loaded.grant) throw new ConnectionError('not_connected');
+  if (loaded.row.status === 'needs_reconnect') throw new ConnectionError('needs_reconnect');
+  const now = deps.now();
+  if (!force && loaded.grant.expires - now > REFRESH_MARGIN_SECONDS) return loaded.grant.access;
+
+  const expected = loaded.row.refresh_version;
+  const won = await claimRefresh(db, login, desc.name, expected);
+  if (!won) {
+    const again = await loadGrant(db, env, login, desc.name);
+    if (!again || !again.grant) throw new ConnectionError('not_connected');
+    if (again.row.status === 'needs_reconnect') throw new ConnectionError('needs_reconnect');
+    return again.grant.access;
+  }
+  if (!loaded.grant.refresh) {
+    await markNeedsReconnect(db, login, desc.name, 'no refresh token', now);
+    throw new ConnectionError('needs_reconnect');
+  }
+  const tokens = await refreshCall(desc, deps.fetch, loaded.grant.refresh);
+  if (!tokens) {
+    await markNeedsReconnect(db, login, desc.name, 'refresh failed', now);
+    throw new ConnectionError('needs_reconnect');
+  }
+  await saveGrant(
+    db,
+    env,
+    login,
+    desc.name,
+    {
+      access: tokens.access_token,
+      refresh: tokens.refresh_token || loaded.grant.refresh,
+      expires: now + tokens.expires_in,
+    },
+    now,
+  );
+  return tokens.access_token;
+}
+
