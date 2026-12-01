@@ -1,0 +1,34 @@
+{
+  "service": "weather",
+  "kind": "none",
+  "origin": "https://open-meteo.com",
+  "auth": "none",
+  "note": "Open-Meteo: free, no key, no account, no user grant (ADR 0109). The adapter is worker/src/adapters/weather.js. Coordinates are call args for a read and are never logged for kind none. The WEATHER_URL and GEOCODING_URL overrides are https-only platform env for staging.",
+  "platformEnv": ["WEATHER_URL", "GEOCODING_URL"],
+  "capabilities": [
+    {
+      "id": "find_place",
+      "title": "Find a place",
+      "does": "Finds the most populous place whose name matches (Open-Meteo geocoding). Russian spellings of Ukrainian cities are mapped. Returns the name, country, latitude, longitude and population, or null when no place matches the minimum population.",
+      "access": "read",
+      "http": "GET https://geocoding-api.open-meteo.com/v1/search?name={name}&count=10",
+      "input": {
+        "name": "the place name, 1 to 120 characters",
+        "minPopulation": "optional, default 0; a guessed word can use 100000 so only cities match"
+      }
+    },
+    {
+      "id": "forecast",
+      "title": "Forecast",
+      "does": "The current weather and a daily forecast at a point: now (temperature, feels like, sky, wind in km/h) and each day (min, max, chance of rain, sky). Numbers are live; the sky is a WMO label.",
+      "access": "read",
+      "http": "GET https://api.open-meteo.com/v1/forecast?latitude={latitude}&longitude={longitude}",
+      "input": {
+        "latitude": "-90 to 90",
+        "longitude": "-180 to 180",
+        "units": "c (default) or f",
+        "days": "1 to 7, default 7"
+      }
+    }
+  ]
+}

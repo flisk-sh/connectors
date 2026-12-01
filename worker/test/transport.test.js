@@ -1,0 +1,128 @@
+// The gateway's transports: the weather adapter, the generic GET transport (kind none), and the 501 when neither exists.
+import { describe, expect, test } from 'bun:test';
+import { createCatalog } from '../src/catalog.js';
+import { CATALOG } from '../src/catalog.generated.js';
+import { appAuth, harness } from './support.js';
+import { fillUrl, transportOf } from '../src/gateway.js';
+
+const FC = 'https://api.open-meteo.com/v1/forecast';
+const forecastBody = {
+  current: { temperature_2m: 3, apparent_temperature: 1, weather_code: 0, wind_speed_10m: 5 },
+  daily: { time: ['2026-12-01'], temperature_2m_max: [4], temperature_2m_min: [-1], precipitation_probability_max: [0], weather_code: [0] },
+};
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+describe('weather through the gateway', () => {
+  test('a read runs the adapter and comes back wrapped as untrusted data', async () => {
+    const calls = [];
+    const h = harness({
+      catalog: createCatalog(CATALOG),
+      fetch: async (url, init) => {
+        calls.push({ url: String(url), init });
+        return json(forecastBody);
+      },
+    });
+    const res = await h.post(
+      '/api/call',
+      { connector: 'weather', action: 'forecast', args: { latitude: 50.45, longitude: 30.52, days: 1 } },
+      { auth: await appAuth(['read']) },
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.result.untrusted).toBe(true);
+    expect(body.result.source).toBe('weather');
+    expect(body.result.data.now.sky).toBe('clear sky');
+    expect(calls[0].url.startsWith(FC)).toBe(true);
+  });
+
+  test('a bad argument from the adapter is a 400, not a 502', async () => {
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: async () => json(forecastBody) });
+    const res = await h.post(
+      '/api/call',
+      { connector: 'weather', action: 'forecast', args: { latitude: 200, longitude: 0 } },
+      { auth: await appAuth(['read']) },
+    );
+    expect(res.status).toBe(400);
+  });
+
+  test('a write on weather is not a thing: the catalog has none, so the call is 404', async () => {
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: async () => json({}) });
+    const res = await h.post('/api/call', { connector: 'weather', action: 'set', args: {} }, { auth: await appAuth(['write']) });
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('the generic GET transport', () => {
+  const generic = {
+    service: 'probe',
+    kind: 'none',
+    origin: 'https://probe.example',
+    auth: 'none',
+    capabilities: [
+      { id: 'lookup', title: 'Lookup', does: 'Looks one item up.', access: 'read', http: 'GET https://probe.example/api/items/{item}?q={q}', input: { item: 'id', q: 'text' } },
+    ],
+  };
+  const catalog = () => createCatalog({ probe: generic });
+
+  test('runs without an adapter, with each parameter URL-encoded and no other args sent', async () => {
+    const calls = [];
+    const h = harness({
+      catalog: catalog(),
+      fetch: async (url, init) => {
+        calls.push({ url: String(url), init });
+        return json({ ok: true });
+      },
+    });
+    const res = await h.post(
+      '/api/call',
+      { connector: 'probe', action: 'lookup', args: { item: 'a/b c', q: 'x&y', extra: 'ignored' } },
+      { auth: await appAuth(['read']) },
+    );
+    expect(res.status).toBe(200);
+    expect((await res.json()).result).toEqual({ untrusted: true, source: 'probe', data: { ok: true } });
+    expect(calls[0].url).toBe('https://probe.example/api/items/a%2Fb%20c?q=x%26y');
+    expect(calls[0].init.method).toBe('GET');
+    expect(calls[0].init.redirect).toBe('manual');
+  });
+
+  test('a missing parameter is a 400 and nothing is fetched', async () => {
+    const calls = [];
+    const h = harness({ catalog: catalog(), fetch: async (url) => (calls.push(url), json({})) });
+    const res = await h.post('/api/call', { connector: 'probe', action: 'lookup', args: { item: '1' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(400);
+    expect(calls.length).toBe(0);
+  });
+
+  test('an upstream error is a 502 with its status, and a non-JSON body is returned as text', async () => {
+    const bad = harness({ catalog: catalog(), fetch: async () => new Response('x', { status: 500 }) });
+    const res = await bad.post('/api/call', { connector: 'probe', action: 'lookup', args: { item: '1', q: 'a' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(502);
+    expect((await res.json()).message).toBe('upstream HTTP 500');
+    const text = harness({ catalog: catalog(), fetch: async () => new Response('plain words', { status: 200 }) });
+    const ok = await text.post('/api/call', { connector: 'probe', action: 'lookup', args: { item: '1', q: 'a' } }, { auth: await appAuth(['read']) });
+    expect((await ok.json()).result.data).toEqual({ text: 'plain words' });
+  });
+
+  test('the transport is chosen only for kind none, a read, an absolute GET', () => {
+    const cat = catalog();
+    const desc = cat.get('probe');
+    expect(transportOf(desc, desc.capabilities[0])).toBe('http');
+    expect(transportOf(desc, { ...desc.capabilities[0], access: 'write' })).toBeNull();
+    expect(transportOf({ ...desc, kind: 'user-key' }, desc.capabilities[0])).toBeNull();
+    expect(transportOf(createCatalog(CATALOG).get('maps'), { id: 'x', access: 'read', http: 'GET /api/x' })).toBeNull();
+  });
+
+  test('fillUrl reports the first missing parameter and encodes the rest', () => {
+    expect(fillUrl('https://h.example/{a}/{b}', { a: 'x y' })).toEqual({ missing: 'b' });
+    expect(fillUrl('https://h.example/{a}/{b}', { a: 'x y', b: 3 })).toEqual({ url: 'https://h.example/x%20y/3' });
+    expect(fillUrl('https://h.example/{a}', { a: { nested: 1 } })).toEqual({ missing: 'a' });
+  });
+});
+
+describe('the 501 when neither an adapter nor an mcpTool exists', () => {
+  test('a platform connector without an adapter still answers 501', async () => {
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: async () => json({}) });
+    const res = await h.post('/api/call', { connector: 'fleet', action: 'pod_list', args: {} }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(501);
+  });
+});

@@ -20,3 +20,7 @@ jobs:
       - run: node validate.mjs
       - run: node --test validate.test.mjs
       - run: node check-chat-copy.mjs
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - run: bun test ./client

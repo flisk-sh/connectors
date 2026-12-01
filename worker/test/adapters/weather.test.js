@@ -1,0 +1,148 @@
+// The weather adapter with a stubbed fetch: places, forecasts, WMO labels, units, day clamp, cache and refusals.
+import { beforeEach, describe, expect, test } from 'bun:test';
+import { call, clearWeatherCache, sky } from '../../src/adapters/weather.js';
+
+const GEO = 'https://geocoding-api.open-meteo.com/v1/search';
+const FC = 'https://api.open-meteo.com/v1/forecast';
+
+// A fetch stub: routes by URL prefix, records every URL it was asked for.
+function stub(routes) {
+  const urls = [];
+  const fetch = async (url, init) => {
+    urls.push({ url: String(url), init });
+    const key = Object.keys(routes).find((k) => String(url).startsWith(k));
+    if (!key) throw new Error(`unexpected url ${url}`);
+    const body = routes[key](new URL(String(url)));
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  return { fetch, urls };
+}
+
+const kyiv = { name: 'Київ', country: 'Ukraine', latitude: 50.45, longitude: 30.52, population: 2950000 };
+const kyivVillage = { name: 'Kyivka', country: 'Ukraine', latitude: 49.1, longitude: 30.1, population: 300 };
+const lviv = { name: 'Львів', country: 'Ukraine', latitude: 49.84, longitude: 24.03, population: 720000 };
+
+const forecastBody = {
+  current: { temperature_2m: 12.4, apparent_temperature: 10.1, weather_code: 61, wind_speed_10m: 18.6 },
+  daily: {
+    time: ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08'],
+    temperature_2m_max: [14, 9, 3, -1, 0, 2, 5, 6],
+    temperature_2m_min: [6, 1, -2, -4, -3, -1, 0, 1],
+    precipitation_probability_max: [80, 20, 0, 10, 5, 0, 30, 40],
+    weather_code: [63, 2, 0, 71, 3, 45, 95, 1],
+  },
+};
+
+const env = {};
+beforeEach(() => clearWeatherCache());
+
+describe('find_place', () => {
+  test('a Russian spelling is aliased and the biggest match wins', async () => {
+    const s = stub({ [GEO]: () => ({ results: [kyivVillage, kyiv] }) });
+    const place = await call({ action: 'find_place', args: { name: 'Киев' }, env, fetch: s.fetch });
+    expect(place).toEqual({ name: 'Київ', country: 'Ukraine', latitude: 50.45, longitude: 30.52, population: 2950000 });
+    expect(s.urls.some((u) => u.url.includes(`name=${encodeURIComponent('Київ')}`))).toBe(true);
+    expect(s.urls.every((u) => u.url.includes('language=uk'))).toBe(true);
+  });
+
+  test('a Latin name asks in English', async () => {
+    const s = stub({ [GEO]: () => ({ results: [{ name: 'Bled', country: 'Slovenia', latitude: 46.37, longitude: 14.11, population: 5000 }] }) });
+    const place = await call({ action: 'find_place', args: { name: 'Bled' }, env, fetch: s.fetch });
+    expect(place.name).toBe('Bled');
+    expect(s.urls[0].url).toContain('language=en');
+    expect(s.urls[0].init.redirect).toBe('manual');
+  });
+
+  test('the population floor drops a small place', async () => {
+    const s = stub({ [GEO]: () => ({ results: [kyivVillage] }) });
+    expect(await call({ action: 'find_place', args: { name: 'Kyivka', minPopulation: 100000 }, env, fetch: s.fetch })).toBeNull();
+    expect((await call({ action: 'find_place', args: { name: 'Kyivka' }, env, fetch: stub({ [GEO]: () => ({ results: [kyivVillage] }) }).fetch })).name).toBe('Kyivka');
+  });
+
+  test('no match answers null, not an error', async () => {
+    const s = stub({ [GEO]: () => ({}) });
+    expect(await call({ action: 'find_place', args: { name: 'Nowhereville' }, env, fetch: s.fetch })).toBeNull();
+  });
+
+  test('a name that is empty or longer than 120 characters is refused 400', async () => {
+    const s = stub({});
+    await expect(call({ action: 'find_place', args: { name: '' }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    await expect(call({ action: 'find_place', args: { name: 'x'.repeat(121) }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    expect(s.urls.length).toBe(0);
+  });
+});
+
+describe('forecast', () => {
+  test('now and seven days, with WMO labels and the chosen unit', async () => {
+    const s = stub({ [FC]: () => forecastBody });
+    const out = await call({ action: 'forecast', args: { latitude: 50.4501, longitude: 30.5234 }, env, fetch: s.fetch });
+    expect(out.units).toBe('c');
+    expect(out.now).toEqual({ temp: 12.4, feelsLike: 10.1, sky: 'light rain', windKmh: 18.6 });
+    expect(out.days.length).toBe(7);
+    expect(out.days[0]).toEqual({ date: '2026-12-01', min: 6, max: 14, rainPct: 80, sky: 'rain' });
+    expect(out.days[3].sky).toBe('light snow');
+    expect(out.days[6].sky).toBe('thunderstorm');
+    expect(s.urls[0].url).toContain('latitude=50.45');
+    expect(s.urls[0].url).toContain('temperature_unit=celsius');
+  });
+
+  test('units f asks Open-Meteo for Fahrenheit and keeps wind in km/h', async () => {
+    const s = stub({ [FC]: () => forecastBody });
+    const out = await call({ action: 'forecast', args: { latitude: 1, longitude: 2, units: 'f' }, env, fetch: s.fetch });
+    expect(out.units).toBe('f');
+    expect(s.urls[0].url).toContain('temperature_unit=fahrenheit');
+    expect(out.now.windKmh).toBe(18.6);
+  });
+
+  test('days is clamped to 1 to 7', async () => {
+    const s = stub({ [FC]: () => forecastBody });
+    const low = await call({ action: 'forecast', args: { latitude: 1, longitude: 2, days: 0 }, env, fetch: s.fetch });
+    expect(low.days.length).toBe(1);
+    expect(s.urls[0].url).toContain('forecast_days=1');
+    const high = await call({ action: 'forecast', args: { latitude: 3, longitude: 2, days: 99 }, env, fetch: s.fetch });
+    expect(high.days.length).toBe(7);
+    expect(s.urls[1].url).toContain('forecast_days=7');
+  });
+
+  test('a second call within ten minutes makes no upstream fetch', async () => {
+    const s = stub({ [FC]: () => forecastBody });
+    const args = { latitude: 50.4501, longitude: 30.5234 };
+    await call({ action: 'forecast', args, env, fetch: s.fetch });
+    await call({ action: 'forecast', args, env, fetch: s.fetch });
+    expect(s.urls.length).toBe(1);
+  });
+
+  test('bad coordinates, units or days are refused 400 before any fetch', async () => {
+    const s = stub({});
+    for (const args of [{ latitude: 91, longitude: 0 }, { latitude: 0, longitude: 181 }, { latitude: 0, longitude: 0, units: 'k' }, { latitude: 0, longitude: 0, days: 'x' }]) {
+      await expect(call({ action: 'forecast', args, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    }
+    expect(s.urls.length).toBe(0);
+  });
+
+  test('an upstream that gives no forecast is a 502', async () => {
+    const fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    await expect(call({ action: 'forecast', args: { latitude: 5, longitude: 5 }, env, fetch })).rejects.toMatchObject({ status: 502 });
+  });
+
+  test('WEATHER_URL from platform env is used when https; a plain http value is ignored', async () => {
+    const s = stub({ 'https://staging.example/fc': () => forecastBody });
+    await call({ action: 'forecast', args: { latitude: 7, longitude: 7 }, env: { WEATHER_URL: 'https://staging.example/fc' }, fetch: s.fetch });
+    expect(s.urls[0].url.startsWith('https://staging.example/fc?')).toBe(true);
+    const t = stub({ [FC]: () => forecastBody });
+    await call({ action: 'forecast', args: { latitude: 8, longitude: 8 }, env: { WEATHER_URL: 'http://evil.example/fc' }, fetch: t.fetch });
+    expect(t.urls[0].url.startsWith(FC)).toBe(true);
+  });
+});
+
+describe('sky and the action switch', () => {
+  test('every WMO code the old tables covered has a label, and an unknown code is unknown', () => {
+    for (const code of [0, 1, 2, 3, 45, 48, 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82, 85, 86, 95, 96, 97, 99]) {
+      expect(sky(code)).not.toBe('unknown');
+    }
+    expect(sky(1234)).toBe('unknown');
+  });
+  test('an unknown action is refused 400', async () => {
+    await expect(call({ action: 'talk', args: {}, env, fetch: stub({}).fetch })).rejects.toMatchObject({ status: 400 });
+  });
+});

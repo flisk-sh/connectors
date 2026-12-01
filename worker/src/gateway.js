@@ -1,17 +1,26 @@
 // The gateway: POST /api/call, POST /api/pending/<id>/approve, and POST /mcp (three tools).
 // Every answer is wrapped as {"untrusted": true, "source": "<connector>", "data": ...} when it carries upstream data.
 // Read actions run now. Write and spend actions only create a pending row; a human-approved call runs them once.
+//
+// How an action runs (transportOf), first match wins:
+//   adapter  an adapter exists for the connector: worker/src/adapters/<name>.js (see README "Adapters")
+//   mcp      kind oauth and the action names an mcpTool on the connector's MCP server
+//   http     kind none, a read, and "http" is "GET https://..." (an absolute catalog URL, {param} filled from args)
+//   none     anything else: 501 not wired yet
 
 import { encodeUtf8, bytesToB64url } from './base64url.js';
 import { ConnectionError, accessToken } from './oauth.js';
 import { runTool } from './upstream.js';
 import { listConnections } from './connections.js';
 import { json, NO_STORE } from './http.js';
-import { markNeedsReconnect, vaultKey } from './vault.js';
+import { loadGrant, markNeedsReconnect, vaultKey } from './vault.js';
+import { ADAPTERS } from './adapters.generated.js';
 
 export const PENDING_TTL_SECONDS = 600;
 const MUTATION = /\b(mutation|subscription)\b/i;
 const ACCESS_SCOPES = { read: 'read', write: 'write', spend: 'spend' };
+const HTTP_GET = /^GET (https:\/\/\S+)$/;
+const HTTP_RESULT_LIMIT = 200_000;
 
 export const wrap = (source, data) => ({ untrusted: true, source, data });
 
@@ -42,7 +51,49 @@ function mentionsMutation(value) {
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-// Runs an upstream read with the connector's token, refreshing once when upstream answers 401.
+// The adapter registered for a connector name, or null. Only own keys count.
+export function adapterOf(name) {
+  if (!Object.hasOwn(ADAPTERS, name)) return null;
+  const mod = ADAPTERS[name];
+  return mod && typeof mod.call === 'function' ? mod : null;
+}
+
+// The absolute catalog URL of a generic GET capability, or null.
+export function httpUrlOf(cap) {
+  const m = HTTP_GET.exec(typeof cap.http === 'string' ? cap.http : '');
+  return m ? m[1] : null;
+}
+
+// Which path runs an action: adapter, mcp, http, or null (501).
+export function transportOf(desc, cap) {
+  if (adapterOf(desc.name)) return 'adapter';
+  if (desc.kind === 'oauth' && cap.mcpTool) return 'mcp';
+  if (desc.kind === 'none' && cap.access === 'read' && httpUrlOf(cap)) return 'http';
+  return null;
+}
+
+// Kinds whose adapter or MCP call carries the user's own token from the vault.
+const usesUserToken = (desc) => desc.kind === 'oauth' || desc.kind === 'user-key';
+
+// The platform keys an adapter may see: only the names the connector lists in platformEnv.
+export function platformEnvOf(desc, env) {
+  const out = {};
+  for (const name of Array.isArray(desc.platformEnv) ? desc.platformEnv : []) {
+    if (typeof name === 'string' && env && typeof env[name] === 'string') out[name] = env[name];
+  }
+  return out;
+}
+
+// The user's token for kind oauth (refreshed when due) or user-key (the stored key). Throws ConnectionError.
+async function userToken(ctx, desc, login, opts = {}) {
+  if (desc.kind === 'oauth') return accessToken(ctx, desc, login, opts);
+  const loaded = await loadGrant(ctx.db, ctx.env, login, desc.name);
+  if (!loaded || !loaded.grant) throw new ConnectionError('not_connected');
+  if (loaded.row.status === 'needs_reconnect') throw new ConnectionError('needs_reconnect');
+  return loaded.grant.access;
+}
+
+// Runs an upstream MCP read with the connector's token, refreshing once when upstream answers 401.
 async function readUpstream(ctx, desc, cap, login, args) {
   let token = await accessToken(ctx, desc, login);
   let out = await runTool(desc, ctx.deps.fetch, token, cap.mcpTool, args);
@@ -55,6 +106,84 @@ async function readUpstream(ctx, desc, cap, login, args) {
     throw new ConnectionError('needs_reconnect');
   }
   return out;
+}
+
+// An adapter call. The adapter may throw an Error with status 400 (bad input) or 401 (token refused).
+// A refused token is refreshed once (oauth), then the connection needs a reconnect.
+async function runAdapter(ctx, desc, cap, login, input, { force = false } = {}) {
+  const adapter = adapterOf(desc.name);
+  const token = usesUserToken(desc) ? await userToken(ctx, desc, login, { force }) : null;
+  try {
+    const data = await adapter.call({
+      action: cap.id,
+      capability: cap,
+      args: input,
+      env: platformEnvOf(desc, ctx.env),
+      fetch: ctx.deps.fetch,
+      token,
+      login,
+      connector: desc.name,
+    });
+    return { status: 200, body: { result: wrap(desc.name, data === undefined ? null : data) } };
+  } catch (err) {
+    const status = err && typeof err.status === 'number' ? err.status : 0;
+    if (status === 401 && token !== null) {
+      if (!force && desc.kind === 'oauth') return runAdapter(ctx, desc, cap, login, input, { force: true });
+      await markNeedsReconnect(ctx.db, login, desc.name, 'upstream rejected the token', ctx.deps.now());
+      throw new ConnectionError('needs_reconnect');
+    }
+    if (status === 400) return { status: 400, body: { error: 'args', message: String(err.message || '').slice(0, 200) } };
+    return { status: 502, body: { error: 'upstream', message: String((err && err.message) || 'adapter failed').slice(0, 200) } };
+  }
+}
+
+// Fills {param} placeholders of a catalog URL from args, URL-encoded. Missing: {missing: name}.
+export function fillUrl(template, args) {
+  let missing = null;
+  const url = template.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, key) => {
+    const v = args[key];
+    if (v === undefined || v === null || typeof v === 'object' || String(v) === '') {
+      missing = missing || key;
+      return '';
+    }
+    return encodeURIComponent(String(v));
+  });
+  return missing ? { missing } : { url };
+}
+
+// The generic GET transport: kind none, a read, the catalog's own URL. Redirects are refused.
+async function runHttp(ctx, desc, cap, input) {
+  const template = httpUrlOf(cap);
+  const filled = fillUrl(template, input);
+  if (filled.missing) return { status: 400, body: { error: 'args', message: `missing ${filled.missing}` } };
+  let r;
+  try {
+    r = await ctx.deps.fetch(filled.url, { method: 'GET', headers: { accept: 'application/json' }, redirect: 'manual' });
+  } catch {
+    return { status: 502, body: { error: 'upstream', message: 'upstream unreachable' } };
+  }
+  if (!r.ok) return { status: 502, body: { error: 'upstream', message: `upstream HTTP ${r.status}` } };
+  const text = (await r.text()).slice(0, HTTP_RESULT_LIMIT);
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = { text };
+  }
+  return { status: 200, body: { result: wrap(desc.name, data) } };
+}
+
+// Runs one action now through its transport. Returns {status, body}; may throw ConnectionError.
+async function execute(ctx, desc, cap, login, input) {
+  const transport = transportOf(desc, cap);
+  if (transport === 'adapter') return runAdapter(ctx, desc, cap, login, input);
+  if (transport === 'http') return runHttp(ctx, desc, cap, input);
+  if (transport === 'mcp') {
+    const out = await readUpstream(ctx, desc, cap, login, input);
+    if (out.error) return { status: 502, body: { error: 'upstream', message: out.error } };
+    return { status: 200, body: { result: wrap(desc.name, out.result) } };
+  }
+  return { status: 501, body: { error: 'not wired yet' } };
 }
 
 const refusedBody = (reason) => ({ status: 409, body: { error: reason } });
@@ -77,15 +206,13 @@ export async function runCall(ctx, claims, connector, action, args) {
   if (!isPlainObject(input)) return { status: 400, body: { error: 'args' } };
 
   vaultKey(env); // a missing VAULT_KEY is 503 for every call, never an empty key
-  // Platform and no-auth connectors need their adapters, which are not wired yet.
-  if (desc.kind !== 'oauth' || !cap.mcpTool) return { status: 501, body: { error: 'not wired yet' } };
+  // Neither an adapter nor an mcpTool (nor a generic GET): the action is not wired yet.
+  if (!transportOf(desc, cap)) return { status: 501, body: { error: 'not wired yet' } };
 
   if (cap.access === 'read') {
     if (mentionsMutation(input)) return { status: 400, body: { error: 'mutation_refused' } };
     try {
-      const out = await readUpstream(ctx, desc, cap, claims.login, input);
-      if (out.error) return { status: 502, body: { error: 'upstream', message: out.error } };
-      return { status: 200, body: { result: wrap(connector, out.result) } };
+      return await execute(ctx, desc, cap, claims.login, input);
     } catch (err) {
       if (err instanceof ConnectionError) return refusedBody(err.reason);
       throw err;
@@ -131,18 +258,17 @@ export async function approvePending(ctx, claims, id) {
   }
   const desc = catalog.get(row.connector);
   const cap = catalog.capability(row.connector, row.action);
-  if (!desc || !cap || desc.kind !== 'oauth' || !cap.mcpTool) {
+  if (!desc || !cap || !transportOf(desc, cap)) {
     await db.prepare("UPDATE pending SET status = 'failed' WHERE id = ?").bind(id).run();
     return { status: 501, body: { error: 'not wired yet' } };
   }
   try {
-    const out = await readUpstream(ctx, desc, cap, row.login, JSON.parse(row.args_json));
-    if (out.error) {
-      await db.prepare("UPDATE pending SET status = 'failed' WHERE id = ?").bind(id).run();
-      return { status: 502, body: { error: 'upstream', message: out.error } };
-    }
-    await db.prepare("UPDATE pending SET status = 'done' WHERE id = ?").bind(id).run();
-    return { status: 200, body: { result: wrap(row.connector, out.result) } };
+    const out = await execute(ctx, desc, cap, row.login, JSON.parse(row.args_json));
+    await db
+      .prepare(`UPDATE pending SET status = '${out.status === 200 ? 'done' : 'failed'}' WHERE id = ?`)
+      .bind(id)
+      .run();
+    return out;
   } catch (err) {
     await db.prepare("UPDATE pending SET status = 'failed' WHERE id = ?").bind(id).run();
     if (err instanceof ConnectionError) return refusedBody(err.reason);

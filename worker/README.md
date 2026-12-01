@@ -25,8 +25,9 @@ Rules that hold on every route:
 - Results from a provider go back wrapped as `{"untrusted": true, "source": "<connector>", "data": ...}`.
 - Actions with `returnsSecret: true` are never exposed. Read actions whose args mention `mutation` or
   `subscription` are refused 400.
-- Platform (`fleet`, `host`, `google-maps`) and no-auth (`maps`) connectors answer 501 `not wired yet`
-  until their adapters land.
+- An action runs through its adapter (`src/adapters/<name>.js`), an OAuth MCP tool (`mcpTool`), or the generic
+  GET transport (kind `none`, see Adapters). An action with none of these answers 501 `not wired yet`, so
+  platform connectors (`fleet`, `host`, `google-maps`) and `maps` answer 501 until their adapters land.
 
 ## Secrets
 
@@ -68,7 +69,51 @@ and the loser re-reads the stored grant. A refused refresh sets `needs_reconnect
    that goes through GraphQL names `input.operation`. Each one runs through its `mcpTool`.
 4. Run `bun run build` (it is also run by `bun run test`). It regenerates `src/catalog.generated.js`.
 
-No code change is needed for an OAuth MCP connector.
+No code change is needed for an OAuth MCP connector, nor for a kind `none` connector whose read is a plain
+GET to an absolute URL (see Adapters).
+
+## Adapters
+
+An adapter is the one file a connector needs when its API does not fit the MCP or GET shape. Add
+`src/adapters/<name>.js` for a catalog connector `<name>`. The build (`scripts/build-catalog.mjs`) finds it and
+registers it in `src/adapters.generated.js`. Nothing else in `src/` changes.
+
+The contract, one export:
+
+```js
+export async function call({ action, capability, args, env, fetch, token, login, connector }) {
+  // return any JSON value; the gateway wraps it as {"untrusted": true, "source", "data"}
+}
+```
+
+- `action` is the catalog capability `id`. `capability` is its catalog entry. `args` is the caller's object,
+  already checked against the mutation refusal for reads.
+- `token` is the user's access token from the vault for kind `oauth` (refreshed by the gateway before the call)
+  or kind `user-key` (the stored key). It is `null` for kinds `platform` and `none`. Never log it or return it.
+- `env` holds only the platform env names the connector lists in `"platformEnv": ["NAME"]`, read from the Worker's
+  environment. Nothing else from the environment is passed. Values are never returned.
+- `fetch` is the gateway's fetch. Always use it, never the global one, so tests can stub it. Send
+  `redirect: 'manual'`, as the rest of the Worker does.
+- `login` is the user the call is for. Adapters must not use it to pick a different user's data.
+- To refuse bad input, throw an Error with `status: 400`. The gateway answers 400 with the message.
+  A `status: 401` from upstream with a `token` means the token was refused: the gateway refreshes an oauth token once,
+  then answers `needs_reconnect`. Any other throw is a 502 `upstream` with the message (truncated).
+
+Write and spend actions go through pending and approval first, then the same adapter call, exactly like MCP tools.
+
+### The generic GET transport
+
+A capability whose `http` is `GET https://...` (an absolute URL, with `{param}` placeholders) on a `kind: "none"`
+connector runs without an adapter. The gateway fills each placeholder from `args` (URL-encoded, a missing one is
+400), sends one GET with `redirect: 'manual'`, and returns the JSON (or `{"text": ...}` for a non-JSON body). An
+upstream status other than 2xx is a 502. No other args are sent. Writes never take this path.
+
+### The weather template
+
+`connectors/weather.json` with `src/adapters/weather.js` is the worked example: `find_place` (geocode) and
+`forecast` (Open-Meteo), with its tests in `test/adapters/weather.test.js` and `test/transport.test.js`.
+
+Tests for an adapter stub `fetch` and call `call()` directly, as `test/adapters/weather.test.js` does.
 
 ## Widget: My connections (`GET /embed`)
 
@@ -126,8 +171,12 @@ accepts the token only from the host's origin, so the host must run on one of th
 ```sh
 cd worker
 bun install        # only the first time
-bun run test       # builds the catalog, then bun test
+bun run test       # builds the catalog and the adapter registry, then bun test
+bun run deploy     # builds, then wrangler deploy (never run from CI)
 ```
+
+`src/catalog.generated.js` and `src/adapters.generated.js` are build outputs. They are git-ignored; run `bun run build`
+before `bun test` on a fresh checkout. `bun test` alone fails until they exist.
 
 - `test/connect.test.js` is the acceptance test: the fixture `test/fixtures/fake.json` goes through connect start,
   the provider callback and `/api/call`, with a stubbed provider. Nothing in `src/` names it.
@@ -135,3 +184,4 @@ bun run test       # builds the catalog, then bun test
   expiry, tampered args, the three MCP tools, and refresh on 401 and on expiry.
 - `test/embed.test.js` covers the `/embed` headers, the origin allow-list in the page script, and the body-token route.
 - `test/index.test.js`, `test/vault.test.js`, `test/app-token.test.js` and `test/catalog.test.js` cover the core.
+- `test/transport.test.js` covers the generic GET transport and the weather adapter through the gateway. `test/adapters/weather.test.js` covers the weather adapter alone.

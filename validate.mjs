@@ -21,6 +21,7 @@ export function problems(file, m) {
   if ((m.kind === 'platform' || m.kind === 'none') && m.oauth !== undefined) out.push(`kind ${m.kind} must not have an oauth block`);
   if (!Array.isArray(m.capabilities) || !m.capabilities.length) return [...out, 'capabilities must be a non-empty list'];
   if (m.auth === 'login.flisk.si' && !m.connect) out.push('connect is required when auth is login.flisk.si');
+  if (m.platformEnv !== undefined && (!Array.isArray(m.platformEnv) || m.platformEnv.some((n) => !/^[A-Z][A-Z0-9_]*$/.test(n)))) out.push('platformEnv must be a list of env var names (UPPER_CASE)');
   if (m.oauth !== undefined) {
     const o = m.oauth;
     if (m.kind !== 'oauth') out.push('oauth is only for kind oauth (the user approves once on the provider page)');
@@ -34,7 +35,9 @@ export function problems(file, m) {
     if (m.oauth && m.mcp && c.access === 'read' && typeof c.mcpTool !== 'string') out.push(`${c.id}: a read on an MCP connector names its mcpTool (the gateway allows only these)`);
     if (seen.has(c.id)) out.push(`${c.id}: id is used twice`);
     seen.add(c.id);
-    if (!/^(GET|POST|PUT|PATCH|DELETE) \//.test(c.http || '')) out.push(`${c.id}: http must be a method and a path`);
+    if (!/^(GET|POST|PUT|PATCH|DELETE) (\/|https:\/\/)/.test(c.http || '')) out.push(`${c.id}: http must be a method and a path, or GET and an absolute https URL`);
+    // An absolute URL is the generic GET transport (kind none, a read, no mcpTool): only GET, only read, only kind none.
+    if (/^[A-Z]+ https:\/\//.test(c.http || '') && (!/^GET https:\/\//.test(c.http) || c.access !== 'read' || m.kind !== 'none' || c.mcpTool !== undefined)) out.push(`${c.id}: an absolute https http must be a GET read on a kind none connector with no mcpTool`);
     if (!ACCESS.includes(c.access)) out.push(`${c.id}: access must be read, write or spend`);
     if (c.access === 'read' && !/^GET /.test(c.http || '') && !(c.graphql === true && /^POST /.test(c.http || ''))) out.push(`${c.id}: a read action must use GET (a GraphQL read may POST when it says graphql: true)`);
     if (c.graphql === true && !/^POST /.test(c.http || '')) out.push(`${c.id}: graphql: true needs a POST`);
