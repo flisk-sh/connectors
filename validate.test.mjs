@@ -14,6 +14,7 @@ test('a wrong file name is refused', () => assert.equal(problems('y.json', good)
 test('a GraphQL read may POST when it says so', () => assert.deepEqual(problems('x.json', withAction({ http: 'POST /graphql', graphql: true, input: readOp })), []));
 test('a read that POSTs without graphql is refused', () => assert.equal(problems('x.json', withAction({ http: 'POST /a' })).length, 1));
 test('linear-oauth is a known auth', () => assert.deepEqual(problems('x.json', { ...good, auth: 'linear-oauth' }), []));
+test('google-oauth is a known auth', () => assert.deepEqual(problems('x.json', { ...good, auth: 'google-oauth' }), []));
 const gql = (change) => withAction({ http: 'POST /g', graphql: true, input: { operation: 'ProductGrid' }, ...change });
 test('a write may POST with graphql: true', () => assert.deepEqual(problems('x.json', gql({ access: 'write', input: { operation: 'CartCreate' } })), []));
 test('a mutation labelled read is refused', () => assert.equal(problems('x.json', gql({ input: { operation: 'CartAddLine' } })).length, 1));

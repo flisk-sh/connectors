@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const AUTH = ['none', 'login.flisk.si', 'fleet-key', 'host-key', 'github-oauth', 'linear-oauth', 'google-api-key'];
+export const AUTH = ['none', 'login.flisk.si', 'fleet-key', 'host-key', 'github-oauth', 'linear-oauth', 'google-oauth', 'google-api-key'];
 export const ACCESS = ['read', 'write', 'spend'];
 // oauth: the user approves once on the provider page. user-key: the user pastes a key once (sealed in the vault).
 // platform: Flisk's own key, held by that service's vault. none: no auth.
