@@ -30,6 +30,7 @@ Package exports: `./*` maps to `./*.js`. So `.../weather` is `weather.js` and `.
 | `words.js` | `POLITE`, `words(raw)` | Splits a command on whitespace and drops a leading polite phrase ("please", "can you", "could you", "tell me"). |
 | `weather.js` | `parseWeatherCommand(text)` | `what's the weather in X`, `weather for X`, `forecast at X`. Returns `{cmd: 'forecast', place}` or `null`. |
 | `linear.js` | `parseLinearCommand(text)` | `my issues`, `open ENG-12`, `close ENG-12`, `assign ENG-12 to me`, `create a linear issue in ENG for ...`. Returns an intent such as `{cmd: 'create-issue', title, team}` or `null`. Writes still need approval in the gateway. |
+| `commerce.js` | `parseCommerceCommand(text)` | `show shop products`, `list shop collections`, `open product <handle>`. Read only. Returns `{cmd, handle?}` or `null`. Its phrases are the `voice` list of `connectors/commerce.json`. |
 
 A parser is for a fixed command. It is not for free text: a model reads free text and calls the gateway directly.
 Adding a parser means one file here, one test file next to it, and nothing in the Worker.
