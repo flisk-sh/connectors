@@ -318,11 +318,13 @@ export async function runCall(ctx, claims, connector, action, args) {
     if (err && err.status === 400) return { status: 400, body: { error: 'args', message: String(err.message || '').slice(0, 200) } };
     throw err;
   }
+  // The adapter's normalized args are what is stored, hashed and later run, so the approval matches the call.
+  const stored = normalizedArgsOf(connector, action, input);
   const id = bytesToB64url(crypto.getRandomValues(new Uint8Array(18)));
-  const argsJson = canonicalJson(input);
+  const argsJson = canonicalJson(stored);
   const argsHash = await sha256Hex(argsJson);
   await insertPending(db, [id, claims.login, claims.app, connector, action, argsJson, argsHash, deps.now()], summary);
-  return { status: 202, body: { pending: { id, connector, action, args: input, summary } } };
+  return { status: 202, body: { pending: { id, connector, action, args: stored, summary } } };
 }
 
 // migrations/0002_pending_summary.sql adds pending.summary, and nothing runs it on deploy. A worker deployed before that migration
@@ -351,6 +353,13 @@ function adapterSummaryOf(connector, action, input) {
   if (!adapter || typeof adapter.approvalSummary !== 'function') return null;
   const line = adapter.approvalSummary(action, input);
   return typeof line === 'string' && line ? line.slice(0, 500) : null;
+}
+
+// The adapter's normalized args for a write, or the args unchanged when the adapter has no normalizeArgs.
+function normalizedArgsOf(connector, action, input) {
+  const adapter = adapterOf(connector);
+  if (!adapter || typeof adapter.normalizeArgs !== 'function') return input;
+  return adapter.normalizeArgs(action, input) ?? input;
 }
 
 // POST /api/pending/<id>/approve: runs the stored call once. Expired (>10 min) or used: 410.

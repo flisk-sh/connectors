@@ -77,3 +77,38 @@ describe('approvalSummary for other actions', () => {
     expect(approvalSummary('get_pr_diff', GOOD)).toBeNull();
   });
 });
+
+describe('normalizeArgs for post_pr_review and post_pr_comment', () => {
+  test('stores the integers that run: padded installation and zero-padded number', async () => {
+    const { normalizeArgs } = await import('../../src/adapters/github-app.js');
+    const out = normalizeArgs('post_pr_review', { ...GOOD, event: 'COMMENT', installation: ' 12 ', number: '0007' });
+    expect(out.installation).toBe(12);
+    expect(out.number).toBe(7);
+  });
+
+  test('normalizes the comment path the same way', async () => {
+    const { normalizeArgs } = await import('../../src/adapters/github-app.js');
+    const out = normalizeArgs('post_pr_comment', { ...GOOD, installation: '3', number: ' 42' });
+    expect(out.installation).toBe(3);
+    expect(out.number).toBe(42);
+  });
+
+  test('one bound for the number and the installation in both forms: 999999999 passes, 1000000000 is 400 in both', async () => {
+    const { normalizeArgs } = await import('../../src/adapters/github-app.js');
+    expect(normalizeArgs('post_pr_review', { ...GOOD, event: 'COMMENT', number: 999999999 }).number).toBe(999999999);
+    expect(normalizeArgs('post_pr_review', { ...GOOD, event: 'COMMENT', number: '999999999' }).number).toBe(999999999);
+    for (const v of [1000000000, '1000000000']) {
+      try {
+        normalizeArgs('post_pr_review', { ...GOOD, event: 'COMMENT', number: v });
+        throw new Error('expected a 400');
+      } catch (err) {
+        expect(err.status).toBe(400);
+      }
+    }
+  });
+
+  test('other actions return the args unchanged', async () => {
+    const { normalizeArgs } = await import('../../src/adapters/github-app.js');
+    expect(normalizeArgs('get_pr_diff', GOOD)).toEqual(GOOD);
+  });
+});
