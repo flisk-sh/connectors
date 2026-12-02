@@ -208,6 +208,7 @@ export function cookieValue(req, name) {
 // store the grant under the login that started the connect, then 303 to the return URL.
 export async function callback(req, ctx, desc) {
   const { env, deps, db } = ctx;
+  if (enabledFlagOff(desc, env)) return json(503, { error: 'unavailable', message: `${desc.name} is not enabled yet` });
   const url = new URL(req.url);
   const cookie = cookieValue(req, cookieName(desc.name));
   const pending = cookie ? await openAt(env, pendingInfo(desc.name), cookie) : null;

@@ -73,6 +73,7 @@ Set in the Worker's environment, not in code. `wrangler.toml` `[vars]` holds onl
 | `FLEET_URL` | var, optional | an `https://` URL | Overrides fleet's base URL for staging. Any other value falls back to `https://fleet.flisk.si`. |
 | `FLEET_SERVICE_SECRET` | secret | (never shown) | Bearer for fleet; see Secrets. |
 | `GITHUB_APP_ENABLED` | var | exactly `1` | Turns on `POST /webhooks/github-app`. Unset: 404. |
+| `SLACK_ENABLED` | var | exactly `true` | Opens the Slack connector (ADR 0105, step 1). Unset or any other value: `POST /connect/slack/start` answers 503 and never redirects to slack.com, the callback refuses before any token exchange, and every Slack action answers 503. |
 | `MAPS` | service binding (`wrangler.toml`) | to `flisk-maps` | The maps connector's route to maps.flisk.si. Carries the request when present, in place of the public fetch. |
 | `MAPS_URL` | var, optional | an `https://` URL | Overrides the base URL of every maps request (staging). Any other value falls back to `https://maps.flisk.si`. |
 | `MAPS_RATE_PER_IP_PER_MIN` | var, optional | a whole number of at least 1 | Maps calls per client IP (`cf-connecting-ip`) per minute. Unset, empty, non-numeric or below 1: 30. Over the limit: 429 with `retry-after`. |
