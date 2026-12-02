@@ -287,7 +287,13 @@ async function runHttp(ctx, desc, cap, input) {
     if (PASS_THROUGH_STATUS.has(r.status)) return { status: r.status, body: { error: 'upstream', message } };
     return { status: 502, body: { error: 'upstream', message } };
   }
-  const text = await readCappedText(r);
+  let text;
+  try {
+    text = await readCappedText(r);
+  } catch {
+    // The body stream failed mid-read (a reset, a timeout): an upstream problem, answered as a 502 and never a thrown error.
+    return { status: 502, body: { error: 'upstream', message: 'upstream body unreadable' } };
+  }
   // A body over the cap is an upstream problem for the caller to see, not a truncated answer: only a complete body that is not
   // JSON is returned as {text}.
   if (text === null) return { status: 502, body: { error: 'upstream', message: 'upstream body too large' } };
