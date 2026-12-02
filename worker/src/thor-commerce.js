@@ -109,6 +109,8 @@ export async function readCapped(res) {
 }
 
 // ---- reading Thor's objects ----
+// A quantity rule number is forwarded only when it is a safe integer; anything else (an object, a string, a fraction) is null.
+const ruleNumber = (n) => (Number.isSafeInteger(n) ? n : null);
 // A variant can be bought only with a price and availableForSale not false (the reference storefront's canAdd).
 function variantOf(v) {
   if (!v || typeof v.id !== 'string' || !idOk(v.id)) return null;
@@ -121,7 +123,7 @@ function variantOf(v) {
     imageAlt: clip(v.image?.altText, 120),
     priceText,
     available: !!priceText && v.availability?.availableForSale !== false,
-    ...(rule ? { min: rule.minimum, max: rule.maximum ?? null, step: rule.increment } : {}),
+    ...(rule ? { min: ruleNumber(rule.minimum), max: ruleNumber(rule.maximum), step: ruleNumber(rule.increment) } : {}),
   };
 }
 
