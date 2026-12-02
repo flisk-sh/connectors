@@ -131,6 +131,17 @@ describe('approvalSummary keeps control and bidi characters out of the line', ()
     expect(line).toContain('fake-line');
   });
 
+  test('pod_run shows a newline in the command as a visible marker, not a space, so two commands do not read as one', () => {
+    const line = approvalSummary('pod_run', { id: 'p', command: 'ls\nRM -rf /' });
+    expect(line).toContain('ls\u23ceRM -rf /');
+    expect(line).not.toContain('ls RM');
+  });
+
+  test('pod_run marks CRLF and other line separators as one marker each', () => {
+    const line = approvalSummary('pod_run', { id: 'p', command: 'a\r\nb\vc\u2028d' });
+    expect(line).toContain('a\u23ceb\u23cec\u23ced');
+  });
+
   test('pod_run removes zero-width characters from the quoted command', () => {
     const line = approvalSummary('pod_run', { id: 'p', command: 'rm​ -rf⁠ /﻿' });
     expect(/[​-‏⁠﻿]/.test(line)).toBe(false);

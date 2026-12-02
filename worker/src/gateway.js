@@ -446,8 +446,16 @@ const guestMayRun = (desc, cap) => cap.access === 'read' && (desc.kind === 'none
 // A readable line for the person who approves a write or spend: the capability's summary template with {name} filled from the args.
 // Args are the caller's own text, so each value is cut short; a missing value shows as "?". Null when the capability has no template.
 // Cuts are by code point (Array.from), never by UTF-16 unit, so an emoji on the cut is not left as a lone surrogate.
-// Controls (C0, DEL, C1), bidi overrides and isolates, line separators and zero-width characters: shown as spaces in an approval line.
+// Controls (C0, DEL, C1), bidi overrides and isolates and zero-width characters: shown as spaces in an approval line.
 const UNSAFE_SUMMARY_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2028\u2029\u2060\u2066-\u2069\ufeff]/g;
+// Line breaks (LF, CR, CRLF, VT, FF, NEL, U+2028, U+2029) are shown as a visible marker (⏎), not a space, so a
+// multi-line arg still reads as several lines to the approver.
+const LINE_BREAKS = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/g;
+const LINE_BREAK_MARK = '\u23ce';
+// One approval-line text: line breaks become the marker first (before the controls become spaces), then the rest.
+function visibleLine(text) {
+  return text.replace(LINE_BREAKS, LINE_BREAK_MARK).replace(UNSAFE_SUMMARY_CHARS, ' ');
+}
 
 export function summaryOf(cap, input) {
   if (typeof cap.summary !== 'string' || !cap.summary) return null;
@@ -456,7 +464,7 @@ export function summaryOf(cap, input) {
     // Control characters become spaces, so an arg cannot break the approval line in two.
     return v === undefined || v === null || typeof v === 'object'
       ? '?'
-      : Array.from(String(v).replace(UNSAFE_SUMMARY_CHARS, ' ')).slice(0, 80).join('');
+      : Array.from(visibleLine(String(v))).slice(0, 80).join('');
   });
   return Array.from(line).slice(0, 300).join('');
 }
@@ -580,7 +588,7 @@ function adapterSummaryOf(connector, action, input) {
   if (typeof line !== 'string' || !line) return null;
   // Unsafe characters (controls, bidi overrides, zero-width) become spaces first, then the line is cut by code points so an emoji
   // straddling the 500-character line is not split into a lone surrogate.
-  return Array.from(line.replace(UNSAFE_SUMMARY_CHARS, ' ')).slice(0, 500).join('');
+  return Array.from(visibleLine(line)).slice(0, 500).join('');
 }
 
 // The adapter's normalized args for a write, or the args unchanged when the adapter has no normalizeArgs.
