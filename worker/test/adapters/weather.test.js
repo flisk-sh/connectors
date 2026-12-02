@@ -53,6 +53,20 @@ describe('find_place', () => {
     expect(s.urls[0].init.redirect).toBe('manual');
   });
 
+  test('a short name is still asked upstream as typed; the minimum length only limits the shortened prefixes', async () => {
+    const rio = { name: 'Rio de Janeiro', country: 'Brazil', latitude: -22.9, longitude: -43.2, population: 6000000 };
+    const s = stub({ [GEO]: () => ({ results: [rio] }) });
+    const place = await call({ action: 'find_place', args: { name: 'Rio' }, env, fetch: s.fetch });
+    expect(place?.country).toBe('Brazil');
+    expect(s.urls.some((u) => u.url.includes('name=Rio&'))).toBe(true);
+    // Shortened prefixes of a 3-letter name are under the floor, so only the full name is asked.
+    expect(s.urls.length).toBe(1);
+
+    const ur = stub({ [GEO]: () => ({ results: [{ name: 'Ur', country: 'Iraq', latitude: 30.9, longitude: 46.1, population: 1000 }] }) });
+    expect((await call({ action: 'find_place', args: { name: 'Ur' }, env, fetch: ur.fetch }))?.country).toBe('Iraq');
+    expect(ur.urls.some((u) => u.url.includes('name=Ur&'))).toBe(true);
+  });
+
   test('the population floor drops a small place', async () => {
     const s = stub({ [GEO]: () => ({ results: [kyivVillage] }) });
     expect(await call({ action: 'find_place', args: { name: 'Kyivka', minPopulation: 100000 }, env, fetch: s.fetch })).toBeNull();
@@ -71,6 +85,11 @@ describe('find_place', () => {
     await expect(call({ action: 'find_place', args: { name: 'Outageville' }, env, fetch: serverError })).rejects.toMatchObject({ status: 502 });
     const html = async () => new Response('<html>maintenance</html>', { status: 200, headers: { 'content-type': 'text/html' } });
     await expect(call({ action: 'find_place', args: { name: 'Outageville' }, env, fetch: html })).rejects.toMatchObject({ status: 502 });
+  });
+
+  test('a 200 JSON array from the geocoder is an outage (502), never read as no matching place', async () => {
+    const arrayBody = async () => new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } });
+    await expect(call({ action: 'find_place', args: { name: 'Arrayville' }, env, fetch: arrayBody })).rejects.toMatchObject({ status: 502 });
   });
 
   test('an empty results array is no match (null), even though the upstream answered', async () => {
@@ -96,9 +115,12 @@ describe('find_place', () => {
     }
   });
 
-  test('a name with a lone surrogate is answered null, not an error', async () => {
-    const s = stub({ [GEO]: () => ({ results: [] }) });
-    expect(await call({ action: 'find_place', args: { name: 'Kyiv\uD83D' }, env, fetch: s.fetch })).toBeNull();
+  test('a name with a lone surrogate is refused 400 before any fetch, never answered 200 null', async () => {
+    for (const name of ['Kyiv\uD83D', '\uD800Kyiv', 'Kyiv\uDE00 ']) {
+      const s = stub({ [GEO]: () => ({ results: [] }) });
+      await expect(call({ action: 'find_place', args: { name }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+      expect(s.urls.length).toBe(0);
+    }
   });
 
   test('a name that is empty or longer than 120 characters is refused 400', async () => {
