@@ -452,3 +452,24 @@ describe('day_out refuses what it cannot send, never silently cuts or coerces it
     expect(() => cleanDayOut({ near: 'Breda', date: '2026-13-01' })).toThrow(/not a real calendar date/);
   });
 });
+
+describe('upstream answers are capped at 200 KB, never buffered whole', () => {
+  const HUGE = 3_000_000;
+
+  test('an MCP answer over the cap is a 502, not a read of the whole body', async () => {
+    const s = stub({ [MCP]: () => json(rpc('x'.repeat(HUGE))) });
+    await expect(call({ action: 'find_place', args: { q: 'x' }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 502, message: 'answer too large' });
+    await expect(call({ action: 'directions', args: { from: 'A', to: 'B' }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 502, message: 'answer too large' });
+  });
+
+  test('a day_out answer over the cap is a 502, even when its JSON is valid', async () => {
+    const s = stub({ [DAYOUT]: () => json({ ...dayoutBody, pad: 'x'.repeat(HUGE) }) });
+    await expect(call({ action: 'day_out', args: { near: 'Breda' }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 502, message: 'answer too large' });
+  });
+
+  test('an answer at or under the cap is read as before', async () => {
+    const s = stub({ [DAYOUT]: () => json({ ...dayoutBody, pad: 'x'.repeat(1000) }) });
+    const out = await call({ action: 'day_out', args: { near: 'Breda' }, env, fetch: s.fetch });
+    expect(out.places[0].name).toBe('Indoor Play');
+  });
+});
