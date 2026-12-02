@@ -191,6 +191,19 @@ export async function callback(req, ctx, desc) {
   const givenState = url.searchParams.get('state') || '';
   if (!timingSafeEqual(encodeUtf8(givenState), encodeUtf8(pending.state))) return json(400, { error: 'state' });
 
+  // Single-use: the first callback that claims the state wins. INSERT OR IGNORE changes no row when the state was already
+  // used (or a concurrent callback got there first), so a repeat is refused before the code is exchanged (connect_states,
+  // as login-connect.js does). Expired claims are pruned first; a repeat still clears the cookie.
+  const now = deps.now();
+  await db.prepare('DELETE FROM connect_states WHERE expires <= ?').bind(now).run();
+  const claimed = await db.prepare('INSERT OR IGNORE INTO connect_states (state, expires) VALUES (?, ?)').bind(pending.state, pending.e).run();
+  const changed = claimed?.meta?.changes ?? claimed?.changes ?? 0;
+  if (changed !== 1) {
+    const repeat = json(400, { error: 'state' });
+    repeat.headers.append('set-cookie', clearCookie);
+    return repeat;
+  }
+
   const back = new URL(pending.ret);
   const headers = new Headers({ 'cache-control': NO_STORE });
   headers.append('set-cookie', clearCookie);
@@ -205,7 +218,6 @@ export async function callback(req, ctx, desc) {
 
   const tokens = await exchangeCode(desc, { fetchImpl: deps.fetch, code, verifier: pending.verifier });
   if (!tokens) return json(502, { error: 'token_exchange' });
-  const now = deps.now();
   await saveGrant(
     db,
     env,

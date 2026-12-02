@@ -83,6 +83,24 @@ describe('acceptance: connect start -> callback -> /api/call', () => {
     expect(up.state.calls.length).toBe(0);
   });
 
+  test('a callback state is single-use: concurrent and repeat redemptions make one token exchange', async () => {
+    const up = createUpstream();
+    const h = harness({ fetch: up.fetch });
+    const start = await connectFlow(h);
+    const cookie = start.headers.get('set-cookie').split(';')[0];
+    const state = new URL(start.headers.get('location')).searchParams.get('state');
+    const cb = () => h.get(`/oauth/${NAME}/callback?code=Ni&state=${state}`, { headers: { cookie } });
+
+    const answers = await Promise.all([cb(), cb(), cb(), cb()]);
+    expect(answers.map((r) => r.status).sort()).toEqual([303, 400, 400, 400]);
+    expect(up.state.calls.filter((c) => c.url === DESC.oauth.token).length).toBe(1);
+
+    const replay = await cb();
+    expect(replay.status).toBe(400);
+    expect(replay.headers.get('set-cookie')).toContain('Max-Age=0');
+    expect(up.state.calls.filter((c) => c.url === DESC.oauth.token).length).toBe(1);
+  });
+
   test('connect start needs the manage scope and an oauth connector', async () => {
     const h = harness({ fetch: createUpstream().fetch });
     const form = new URLSearchParams({ t: await token({ scopes: ['read'] }), return: 'https://chat.flisk.si/' });

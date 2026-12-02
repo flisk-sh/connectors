@@ -33,3 +33,25 @@ describe('GET /api/connections list for google-maps', () => {
     expect(gm.actions).toBe(2);
   });
 });
+
+describe('GET /api/connections actions count for github', () => {
+  test('a returnsSecret capability is not counted, the same as describe', async () => {
+    const catalog = createCatalog({
+      github: {
+        service: 'github',
+        kind: 'oauth',
+        auth: 'github-oauth',
+        capabilities: [
+          { id: 'my_pull_requests', access: 'read' },
+          { id: 'get_pull_request', access: 'read' },
+          { id: 'get_issue', access: 'read' },
+          { id: 'find_item_repo', access: 'read' },
+          { id: 'git_credential', access: 'read', returnsSecret: true },
+        ],
+      },
+    });
+    const rows = await listConnections(createFakeD1(), 'alice', catalog);
+    const gh = rows.find((r) => r.name === 'github');
+    expect(gh.actions).toBe(4);
+  });
+});
