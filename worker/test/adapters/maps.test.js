@@ -72,6 +72,16 @@ describe('find_place', () => {
     ]);
   });
 
+  test('a name cut at its limit never leaves a lone surrogate from an emoji', async () => {
+    const s = stub({ [MCP]: () => json(rpc('ignored', { structuredContent: { places: [
+      { name: 'a'.repeat(99) + '\u{1F3E5}tail' },
+    ] } })) });
+    const [place] = (await call({ action: 'find_place', args: { q: 'x' }, env, fetch: s.fetch })).places;
+    // Cut at 100 code points: 99 letters plus the whole emoji, never half of one.
+    expect(place.name).toBe('a'.repeat(99) + '\u{1F3E5}');
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(place.name)).toBe(false);
+  });
+
   test('a tool notice (nothing found) comes back as a notice, not a failure', async () => {
     const s = stub({ [MCP]: () => json(rpc('No such place', { isError: true })) });
     expect(await call({ action: 'find_place', args: { q: 'zzz' }, env, fetch: s.fetch })).toEqual({ notice: 'No such place' });

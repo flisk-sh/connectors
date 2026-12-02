@@ -14,7 +14,8 @@ const DAY_AHEAD_MAX = 60;
 
 const badInput = (message) => Object.assign(new Error(message), { status: 400 });
 const upstream = (message) => Object.assign(new Error(message), { status: 502 });
-const str = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+// Cut by code points, so an emoji at the limit is kept whole rather than left as a lone surrogate.
+const str = (v, n) => (typeof v === 'string' ? Array.from(v.trim()).slice(0, n).join('') : '');
 // A request string checked against its documented limit: refused with a 400 when over, never cut short.
 const inputStr = (v, n, label) => {
   const s = typeof v === 'string' ? v.trim() : '';
