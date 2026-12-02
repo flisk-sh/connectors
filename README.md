@@ -12,7 +12,7 @@ calls a service or enforces approval.
 | [github](connectors/github.json) | oauth | login.flisk.si, `connect=github-read` | 9 (read only) | live through login |
 | github-app | platform | GitHub App id and key (platform env) | writes only | adapter built (PR #18 merged); webhook receiver behind `GITHUB_APP_ENABLED` (PR #36); GitHub App not registered |
 | [thor](connectors/thor.json) | oauth | login.flisk.si, `connect=thor` (Thor OAuth, PKCE) | 4 (Admin reads via Thor MCP; no write) | live through login |
-| [commerce](connectors/commerce.json) | user-key | login.flisk.si, `connect=commerce-storefront` | 5 (Thor prices and hosted checkout; no pay or order action) | adapter and login-brokered connect routes built (PR #22, #33); login side (`connect=commerce-storefront`) not in this repo |
+| [commerce](connectors/commerce.json) | user-key | login.flisk.si, `connect=commerce-storefront` | 7 (Thor prices and hosted checkout; no pay or order action). `product_publish` and `product_update` answer 501 until Thor confirms its write API | adapter and login-brokered connect routes built (PR #22, #33); login side (`connect=commerce-storefront`) not in this repo |
 | [thor-storefront](connectors/thor-storefront.json) | none | none (Thor public Storefront, anonymous) | 4 | live |
 | [linear](connectors/linear.json) | oauth | Linear OAuth (moving to connectors.flisk.si) | 5 | adapter built, provider app not registered (connectors redirect not added to the Linear OAuth app) |
 | [google-drive](connectors/google-drive.json) | oauth | Google OAuth | 3 | adapter built, client parser merged (PR #32), provider app not registered yet (off until `GDRIVE_ENABLED`) |
