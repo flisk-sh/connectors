@@ -79,9 +79,11 @@ Set in the Worker's environment, not in code. `wrangler.toml` `[vars]` holds onl
 | `MAPS_URL` | var, optional | an `https://` URL | Overrides the base URL of every maps request (staging). Any other value falls back to `https://maps.flisk.si`. |
 | `MAPS_RATE_PER_IP_PER_MIN` | var, optional | a whole number of at least 1 | Maps calls per client IP (`cf-connecting-ip`) per minute. Unset, empty, non-numeric or below 1: 30. Over the limit: 429 with `retry-after`. |
 | `MAPS_RATE_PER_APP_PER_MIN` | var, optional | a whole number of at least 1 | Maps calls per app (or per login when no app is named) per minute. Unset, empty, non-numeric or below 1: 120. Checked after the IP limit. Over the limit: 429 with `retry-after`. |
+| `WEATHER_RATE_PER_IP_PER_MIN` | var, optional | a whole number of at least 1 | Weather calls per client IP (`cf-connecting-ip`) per minute. Unset, empty, non-numeric or below 1: 300. Sized for chat, which sends all its weather calls from one IP. Over the limit: 429 with `retry-after`. |
+| `WEATHER_RATE_PER_APP_PER_MIN` | var, optional | a whole number of at least 1 | Weather calls per app (or per login when no app is named) per minute. Unset, empty, non-numeric or below 1: 600. Checked after the IP limit. Over the limit: 429 with `retry-after`. |
 | `DB` | D1 binding (`wrangler.toml`) | `flisk-connectors` | Grants, pending rows, `fleet_pods`, `auto_repos`. |
 
-The maps limits are per isolate: each Worker isolate counts its own calls, and the Cloudflare rate-limiting rule in front of the Worker is the backstop (`src/rate-limit.js`).
+The maps and weather limits are per isolate: each Worker isolate counts its own calls, and the Cloudflare rate-limiting rule in front of the Worker is the backstop (`src/rate-limit.js`). A `/mcp` batch carries at most 50 messages: a longer batch is a 400 and none of its messages run.
 
 ## Fleet cleanup (ADR 0110, step 2)
 
