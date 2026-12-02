@@ -45,7 +45,7 @@ async function cachedJson(url, fetchImpl, ttl) {
   } catch {
     throw upstreamDown();
   }
-  if (v === null || typeof v !== 'object') throw upstreamDown();
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) throw upstreamDown();
   if (mem.size > MAX_CACHE) mem.clear();
   mem.set(url, { at: now(), v });
   return v;
