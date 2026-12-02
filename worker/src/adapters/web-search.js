@@ -524,7 +524,105 @@ async function publicWebUrl(u, { fetch, resolve }) {
   return addrs.every((a) => !isPrivateAddress(a));
 }
 
-const decodeXml = (t) => t.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, '').replace(ENTITY_RE, decodeEntity).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
+// The [start, end) spans of each opener that has its closer after it, found in one linear pass. A lazy
+// `<tag>[\s\S]*?</tag>` regex restarts at every opener and scans to the end of the body when the closer is missing, so
+// n unclosed openers cost O(n^2). Here a closer is searched for once per name: when a name has no closer after one
+// opener, no later opener of that name has one either, so that name is dropped from then on.
+// closeFor(key) gives the closing-tag pattern for the opener's key (its lowercased first group, or '').
+function closedSpans(s, openSource, closeFor) {
+  const open = new RegExp(openSource, 'gi');
+  const missing = new Set();
+  const spans = [];
+  let m;
+  while ((m = open.exec(s))) {
+    const key = m[1] ? m[1].toLowerCase() : '';
+    if (missing.has(key)) continue;
+    const close = new RegExp(closeFor(key), 'gi');
+    close.lastIndex = open.lastIndex;
+    const c = close.exec(s);
+    if (!c) {
+      missing.add(key);
+      continue;
+    }
+    spans.push({ start: m.index, end: c.index + c[0].length, innerStart: open.lastIndex, innerEnd: c.index });
+    open.lastIndex = c.index + c[0].length;
+  }
+  return spans;
+}
+
+// Removes every script, style and noscript block (an unclosed one stays, as its text).
+const stripBlocks = (s) => {
+  let out = '';
+  let last = 0;
+  for (const sp of closedSpans(s, '<(script|style|noscript)', (k) => `<\\/${k}>`)) {
+    out += `${s.slice(last, sp.start)} `;
+    last = sp.end;
+  }
+  return out + s.slice(last);
+};
+
+// Removes tags the way /<[^>]+>/g does (a '<' right before a '>' stays), in one pass: a '<' with no '>' after it
+// ends the scan, since no later '<' has one either.
+const stripTags = (s) => {
+  let out = '';
+  let i = 0;
+  for (;;) {
+    const lt = s.indexOf('<', i);
+    if (lt < 0) break;
+    const gt = s.indexOf('>', lt + 1);
+    if (gt < 0) break;
+    if (gt === lt + 1) {
+      out += s.slice(i, lt + 1);
+      i = lt + 1;
+      continue;
+    }
+    out += s.slice(i, lt);
+    i = gt + 1;
+  }
+  return out + s.slice(i);
+};
+
+// The text of the first <name ...>...</name> in s, or null. Same answer as /<name[^>]*>([\s\S]*?)<\/name>/i, in linear
+// time: when the first opener cannot match (no '>' after it, or no closer after its '>'), no later one can either.
+const elementText = (s, name) => {
+  const m = new RegExp(`<${name}`, 'i').exec(s);
+  if (!m) return null;
+  const gt = s.indexOf('>', m.index + m[0].length);
+  if (gt < 0) return null;
+  const close = new RegExp(`<\\/${name}>`, 'gi');
+  close.lastIndex = gt + 1;
+  const c = close.exec(s);
+  return c ? s.slice(gt + 1, c.index) : null;
+};
+
+// The href of the first <link> tag that has one, as /<link[^>]*href="([^"]+)"/i reads it. Within a tag the last
+// usable href="..." wins (the regex is greedy), and each tag's text is scanned once, so this stays linear.
+const linkHref = (x) => {
+  const open = /<link/gi;
+  let m;
+  while ((m = open.exec(x))) {
+    const gt0 = x.indexOf('>', m.index + 5);
+    const gt = gt0 < 0 ? x.length : gt0;
+    let hit;
+    for (let p = x.indexOf('href="', m.index + 5); p >= 0 && p < gt; p = x.indexOf('href="', p + 1)) {
+      const q = x.indexOf('"', p + 6);
+      if (q > p + 6) hit = x.slice(p + 6, q);
+    }
+    if (hit !== undefined) return hit;
+    open.lastIndex = gt;
+  }
+  return undefined;
+};
+
+const decodeXml = (t) => {
+  let s = '';
+  let last = 0;
+  for (const sp of closedSpans(t, '<!\\[CDATA\\[', () => '\\]\\]>')) {
+    s += t.slice(last, sp.start) + t.slice(sp.innerStart, sp.innerEnd);
+    last = sp.end;
+  }
+  return stripTags(s + t.slice(last)).replace(ENTITY_RE, decodeEntity).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
+};
 
 // {url} -> {url, host, items: [{title, link}], text}. Every redirect hop is checked, by name and by the addresses the
 // name resolves to: a public page cannot send the connector to a private address, even through a public-looking name.
@@ -557,13 +655,13 @@ export async function read(args, { fetch, resolve = dohLookup }) {
   }
   if (!r.ok) throw upstream(`${u.hostname} answered ${r.status}`);
   const body = await readCapped(r, PAGE_LIMIT);
-  const items = [...body.matchAll(/<(item|entry)\b[\s\S]*?<\/\1>/gi)].slice(0, FEED_ITEMS).map((m) => {
-    const x = m[0];
-    const title = decodeXml(x.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '');
-    const link = decodeXml(x.match(/<link[^>]*>([\s\S]*?)<\/link>/i)?.[1] || '') || x.match(/<link[^>]*href="([^"]+)"/i)?.[1] || '';
+  const items = closedSpans(body, '<(item|entry)\\b', (k) => `<\\/${k}>`).slice(0, FEED_ITEMS).map((sp) => {
+    const x = body.slice(sp.start, sp.end);
+    const title = decodeXml(elementText(x, 'title') ?? '');
+    const link = decodeXml(elementText(x, 'link') ?? '') || linkHref(x) || '';
     return title ? { title, link: safeUrl(link) } : null;
   }).filter(Boolean);
-  const pageText = items.length ? '' : decodeXml(body.replace(/<(script|style|noscript)[\s\S]*?<\/\1>/gi, ' ')).slice(0, PAGE_TEXT);
+  const pageText = items.length ? '' : decodeXml(stripBlocks(body)).slice(0, PAGE_TEXT);
   if (!items.length && !pageText) throw upstream(`${u.hostname} gave an empty page`);
   return { url: u.href, host: u.hostname, items, text: pageText };
 }

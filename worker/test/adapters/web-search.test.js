@@ -415,6 +415,24 @@ describe('read (a public page or feed, with the private-address guard)', () => {
     expect(calls).toBe(0);
   });
 
+  test('a hostile page with 50k unclosed tags costs linear time, not seconds of CPU', async () => {
+    // Each unclosed opener used to rescan the rest of the body (quadratic). A 400 KB page is the PAGE_LIMIT.
+    const hostile = [
+      '<script>'.repeat(50000),
+      '<item>'.repeat(50000),
+      '<entry>'.repeat(40000),
+      '<![CDATA['.repeat(40000),
+      '<a'.repeat(200000),
+    ];
+    for (const body of hostile) {
+      const t0 = performance.now();
+      const out = await call({ action: 'read', args: { url: 'https://example.com/hostile' }, env: {}, resolve: publicDns, fetch: async () => html(body) }).catch((e) => e);
+      const ms = performance.now() - t0;
+      expect(ms).toBeLessThan(1000);
+      expect(out).toBeDefined();
+    }
+  });
+
   test('isPrivateAddress refuses private and local addresses and allows public ones', () => {
     for (const ip of ['127.0.0.1', '10.0.0.1', '::1', 'fc00::1', '::ffff:10.0.0.1']) expect(isPrivateAddress(ip)).toBe(true);
     for (const ip of ['93.184.216.34', '2606:4700::1111']) expect(isPrivateAddress(ip)).toBe(false);
