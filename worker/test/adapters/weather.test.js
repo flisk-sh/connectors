@@ -64,6 +64,19 @@ describe('find_place', () => {
     expect(await call({ action: 'find_place', args: { name: 'Nowhereville' }, env, fetch: s.fetch })).toBeNull();
   });
 
+  test('a name that ends in an emoji or another astral character is not an error', async () => {
+    // Shortening by UTF-16 code units splits the surrogate pair; encodeURIComponent throws on the lone half.
+    for (const name of ['Kyiv\u{1F600}', 'Odesa\u{1F600}', '\u{1F327}\uFE0F\u{1F327}\uFE0F\u{1F327}\uFE0F']) {
+      const s = stub({ [GEO]: () => ({ results: [] }) });
+      await expect(call({ action: 'find_place', args: { name }, env, fetch: s.fetch })).resolves.toBeNull();
+    }
+  });
+
+  test('a name with a lone surrogate is answered null, not an error', async () => {
+    const s = stub({ [GEO]: () => ({ results: [] }) });
+    expect(await call({ action: 'find_place', args: { name: 'Kyiv\uD83D' }, env, fetch: s.fetch })).toBeNull();
+  });
+
   test('a name that is empty or longer than 120 characters is refused 400', async () => {
     const s = stub({});
     await expect(call({ action: 'find_place', args: { name: '' }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });

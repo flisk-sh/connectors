@@ -14,7 +14,7 @@
     "redirect": "https://connectors.flisk.si/oauth/thor/callback"
   },
   "mcp": "https://mcp.thorcommerce.io/mcp",
-  "note": "Thor Commerce Admin, read only. The merchant approves once on Thor's own consent page (and picks the organization); there is nothing to type and no token to copy. Public PKCE client: client_id is the client document's own URL, so there is no client secret anywhere. login.flisk.si keeps Thor's tokens sealed in an opaque grant (t1.), refreshes them, and is the only place that calls Thor. A site sends POST login.flisk.si/thor/read with Authorization: Bearer <grant> and a JSON body {calls:[{name, arguments}]} (at most 5); login runs only the mcpTool names of the read capabilities below and returns {results, grant} (a renewed grant to store in place of the old one). Server to server only. Writes (mutate_graphql) are not part of this connector.",
+  "note": "Thor Commerce Admin, read only. The merchant approves once on Thor's own consent page (and picks the organization); there is nothing to type and no token to copy. Direct OAuth: kind oauth, so Flisk sends the visitor to auth.thorcommerce.io/oauth2/authorize with PKCE S256 and the resource (mcp.thorcommerce.io), and the worker exchanges the code at auth.thorcommerce.io/oauth2/token and calls mcp.thorcommerce.io itself. Flisk login is not involved in this connector. Public PKCE client: client_id is the client document's own URL, so there is no client secret anywhere. Each read runs the mcpTool named in its capability below; writes (mutate_graphql) are not part of this connector.",
   "capabilities": [
     {
       "id": "projects_list",

@@ -10,7 +10,7 @@
 
 import { encodeUtf8, bytesToB64url } from './base64url.js';
 import { ConnectionError, accessToken } from './oauth.js';
-import { runTool } from './upstream.js';
+import { runTool, toolFailure } from './upstream.js';
 import { listConnections } from './connections.js';
 import { publicCapabilities } from './catalog.js';
 import { json, NO_STORE, SIGN_IN } from './http.js';
@@ -272,6 +272,8 @@ async function execute(ctx, desc, cap, login, input) {
   if (transport === 'mcp') {
     const out = await readUpstream(ctx, desc, cap, login, input);
     if (out.error) return { status: 502, body: { error: 'upstream', message: out.error } };
+    const failure = toolFailure(out.result);
+    if (failure !== null) return { status: 502, body: { error: 'upstream', message: failure } };
     return { status: 200, body: { result: wrap(desc.name, out.result) } };
   }
   return { status: 501, body: { error: 'not wired yet' } };

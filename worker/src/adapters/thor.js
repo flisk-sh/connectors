@@ -4,7 +4,7 @@
 // and price channels with one fixed read-only Admin query, so a shop owner can pick the store id, price channel, country and currency.
 // The token is the user's access token from the vault (refreshed by the gateway); it is never returned or logged.
 import { CATALOG } from '../catalog.generated.js';
-import { runTool } from '../upstream.js';
+import { runTool, toolFailure } from '../upstream.js';
 
 const desc = CATALOG.thor;
 const PASS_THROUGH = { projects_list: 'list_projects', schema_describe: 'describe_schema', admin_query: 'query_graphql' };
@@ -14,11 +14,14 @@ const bad = (message) => Object.assign(new Error(message), { status: 400 });
 // Read-only: the words "mutation" and "subscription" are refused by the gateway for every read, and this query uses neither.
 export const DISCOVER_QUERY = 'query DiscoverStore { stores { nodes { id name } } priceChannels { nodes { id name currencyCode countryCodes } } }';
 
-// One MCP tools/call. A refused token is 401 (the gateway refreshes once, then asks for a reconnect); anything else upstream is 502.
+// One MCP tools/call. A refused token is 401 (the gateway refreshes once, then asks for a reconnect); anything else upstream is 502,
+// including a tool that answers isError (Thor rejected the call), which carries Thor's own message.
 async function mcp(fetchImpl, token, tool, args) {
   const out = await runTool(desc, fetchImpl, token, tool, args);
   if (out.status === 401) throw Object.assign(new Error('upstream rejected the token'), { status: 401 });
   if (out.status !== 200) throw Object.assign(new Error(out.error || `upstream HTTP ${out.status}`), { status: 502 });
+  const failure = toolFailure(out.result);
+  if (failure !== null) throw Object.assign(new Error(failure), { status: 502 });
   return out.result;
 }
 
