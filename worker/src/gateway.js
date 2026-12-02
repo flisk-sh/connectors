@@ -13,7 +13,7 @@ import { ConnectionError, accessToken } from './oauth.js';
 import { runTool, toolFailure, withDeadline } from './upstream.js';
 import { listConnections } from './connections.js';
 import { publicCapabilities } from './catalog.js';
-import { json, NO_STORE, SIGN_IN } from './http.js';
+import { json, NO_STORE, SIGN_IN, readCappedText, readJsonBody } from './http.js';
 import { loadGrant, markNeedsReconnect, vaultKey } from './vault.js';
 import { ADAPTERS } from './adapters.generated.js';
 import { createLimiter, parseLimit } from './rate-limit.js';
@@ -207,6 +207,8 @@ async function runAdapter(ctx, desc, cap, login, input, { force = false } = {}) 
     if (status === 501) return { status: 501, body: { error: 'not_wired', message: String(err.message).slice(0, 200) } };
     if (status === 503) return { status: 503, body: { error: 'unavailable', message: String(err.message).slice(0, 200) } };
     if (status === 504) return { status: 504, body: { error: 'timeout', message: String(err.message).slice(0, 200) } };
+    // An adapter's "not found" (a product the store does not have) is the caller's 404, not an upstream outage.
+    if (status === 404) return { status: 404, body: { error: 'not_found', message: String(err.message).slice(0, 200) } };
     // An upstream rate limit passes through as a 429 with its retry-after, the same as the generic GET transport does.
     if (status === 429) {
       const retryAfter = typeof err.retryAfter === 'string' ? err.retryAfter : '';
@@ -265,38 +267,6 @@ export function withDefaults(cap, input) {
   return out;
 }
 
-// Reads an upstream body up to HTTP_RESULT_LIMIT bytes and returns its text, or null when it is larger. A declared
-// content-length over the cap is refused before any byte is read, and a streamed body is cancelled as soon as it passes
-// the cap, so a large upstream answer is never buffered whole.
-async function readCappedText(r) {
-  const declared = r.headers && r.headers.get ? Number(r.headers.get('content-length')) : NaN;
-  if (Number.isFinite(declared) && declared > HTTP_RESULT_LIMIT) return null;
-  if (!r.body) {
-    const bytes = new Uint8Array(await r.arrayBuffer());
-    return bytes.byteLength > HTTP_RESULT_LIMIT ? null : new TextDecoder().decode(bytes);
-  }
-  const reader = r.body.getReader();
-  const chunks = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > HTTP_RESULT_LIMIT) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(bytes);
-}
-
 // Upstream statuses that are the caller's own input error, passed to the caller unchanged by the generic GET transport.
 const PASS_THROUGH_STATUS = new Set([400, 404, 422]);
 
@@ -339,7 +309,7 @@ async function runHttp(ctx, desc, cap, input) {
   }
   let text;
   try {
-    text = await withDeadline(signal, readCappedText(r));
+    text = await withDeadline(signal, readCappedText(r, HTTP_RESULT_LIMIT));
   } catch {
     // The body stream stalled past the deadline: a 504. Any other mid-read failure (a reset) is an upstream problem, a 502. Never a thrown error.
     if (signal.aborted) return timedOut;
@@ -467,6 +437,9 @@ export async function runCall(ctx, claims, connector, action, args) {
     throw err;
   }
   // Refused up front, the same as a read: nobody is asked to approve a call that cannot run (it would burn the pending row).
+  // A connector that is not enabled yet (its adapter's gate, e.g. NOTION_ENABLED) answers 503 now, before anything is parked.
+  const disabled = adapterDisabledReason(connector, ctx.env);
+  if (disabled) return { status: 503, body: { error: 'unavailable', message: disabled } };
   const refused = await connectionRefusal(ctx, desc, cap, claims.login);
   if (refused) return refusedBody(refused);
   // The adapter's normalized args are what is stored, hashed and later run, so the approval matches the call.
@@ -496,6 +469,13 @@ async function insertPending(db, [id, login, app, connector, action, argsJson, a
       .bind(id, login, app, connector, action, argsJson, argsHash, created, 'waiting')
       .run();
   }
+}
+
+// The reason an adapter's connector is not enabled (its env gate is closed), or null. The adapter decides; the gateway only asks.
+function adapterDisabledReason(connector, env) {
+  const adapter = adapterOf(connector);
+  if (!adapter || typeof adapter.disabledReason !== 'function') return null;
+  return adapter.disabledReason(env) ?? null;
 }
 
 // The adapter's approval line for a write or spend, or null (then the catalog's summary template is used). It may throw a 400 for bad args (see approvalSummary in the adapter).
@@ -652,7 +632,9 @@ async function oneMessage(ctx, claims, msg) {
   if (method === 'ping') return { jsonrpc: '2.0', id, result: {} };
   if (method === 'tools/list') return { jsonrpc: '2.0', id, result: { tools: MCP_TOOLS } };
   if (method === 'tools/call') {
-    const name = params && params.name;
+    if (!isPlainObject(params)) return rpcError(id, -32602, 'missing params');
+    const name = params.name;
+    if (typeof name !== 'string' || name === '') return rpcError(id, -32602, 'missing tool name');
     if (!MCP_TOOLS.some((t) => t.name === name)) return rpcError(id, -32602, 'unknown tool');
     const args = isPlainObject(params.arguments) ? params.arguments : {};
     const out = await toolCall(ctx, claims, name, args);
@@ -666,12 +648,10 @@ async function oneMessage(ctx, claims, msg) {
 }
 
 export async function handleMcp(req, ctx, claims) {
-  let body;
-  try {
-    body = await req.json();
-  } catch {
-    return json(400, rpcError(null, -32700, 'parse error'));
-  }
+  const read = await readJsonBody(req);
+  if (read.tooLarge) return json(413, rpcError(null, -32600, 'request too large'));
+  if (read.invalid) return json(400, rpcError(null, -32700, 'parse error'));
+  const body = read.body;
   const batch = Array.isArray(body);
   // JSON-RPC 2.0: an empty batch is an Invalid Request and gets one error response.
   if (batch && body.length === 0) return json(200, rpcError(null, -32600, 'invalid request'));
