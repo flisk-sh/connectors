@@ -1,6 +1,7 @@
 // PDF text extraction in pure JS (ADR 0111, ported from chat's src/ocr.js). Reads the embedded text of a PDF:
 // literal and hex strings in BT...ET blocks, FlateDecode streams inflated with DecompressionStream.
-// No text layer (a scan) gives ''. Not a PDF gives ''. Never throws on bad bytes; the adapter checks the input.
+// No text layer (a scan) gives ''. Not a PDF gives ''. A FlateDecode stream whose output would exceed MAX_INFLATED_BYTES
+// per file is skipped as unreadable. Never throws on bad bytes; the adapter checks the input.
 
 function toBytes(input) {
   if (input instanceof Uint8Array) return input;
@@ -23,7 +24,13 @@ function decodeLatin1(bytes) {
   return s;
 }
 
-async function inflateFlate(bytes) {
+// Inflated output a single file may produce, across all its FlateDecode streams. A deflate bomb (a few KB that
+// inflates to hundreds of MB) is cut off here, so it cannot exhaust the worker's memory or CPU.
+export const MAX_INFLATED_BYTES = 32 * 1024 * 1024;
+
+// Inflates one FlateDecode stream, reading it chunk by chunk. Returns the inflated bytes, or null when the stream
+// is not readable: it is not valid deflate, or its output would pass `budget` bytes (no retry, the stream is skipped).
+async function inflateFlate(bytes, budget) {
   if (typeof DecompressionStream === 'undefined') return null;
   for (const fmt of ['deflate', 'deflate-raw']) {
     try {
@@ -31,8 +38,23 @@ async function inflateFlate(bytes) {
       const w = ds.writable.getWriter();
       w.write(bytes).catch(() => {});
       w.close().catch(() => {});
-      const buf = await new Response(ds.readable).arrayBuffer();
-      return new Uint8Array(buf);
+      const reader = ds.readable.getReader();
+      const chunks = [];
+      let total = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.length;
+        if (total > budget) {
+          await reader.cancel().catch(() => {});
+          return null;
+        }
+        chunks.push(value);
+      }
+      const out = new Uint8Array(total);
+      let off = 0;
+      for (const c of chunks) { out.set(c, off); off += c.length; }
+      return out;
     } catch { /* try next format */ }
   }
   return null;
@@ -120,6 +142,7 @@ export async function extractPdfText(input) {
   const raw = decodeLatin1(bytes);
   if (!raw.startsWith('%PDF-')) return '';
   const parts = [];
+  let budget = MAX_INFLATED_BYTES;
   const streamRe = /<<([\s\S]*?)>>\s*stream\r?\n([\s\S]*?)\r?\n?endstream/g;
   let m;
   while ((m = streamRe.exec(raw)) !== null) {
@@ -130,8 +153,9 @@ export async function extractPdfText(input) {
     if (isFlate) {
       const startOffset = m.index + m[0].indexOf(body);
       const slice = bytes.subarray(startOffset, startOffset + body.length);
-      const inflated = await inflateFlate(slice);
+      const inflated = await inflateFlate(slice, budget);
       if (!inflated) continue;
+      budget -= inflated.length;
       textStream = decodeLatin1(inflated);
     }
     const extracted = textFromStream(textStream);

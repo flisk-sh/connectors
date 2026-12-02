@@ -51,6 +51,8 @@ async function cachedJson(url, fetchImpl, ttl) {
 export const clearWeatherCache = () => mem.clear();
 
 const badInput = (message) => Object.assign(new Error(message), { status: 400 });
+// No lone surrogates: such a string cannot be put in a URL.
+const wellFormed = (s) => !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s);
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 // A number, or a string that holds one. Anything else (null, '', [], true, objects) is null: Number() would read it as 0 or 1.
 const numArg = (v) => {
@@ -78,7 +80,10 @@ export async function findPlace(args, { fetch: fetchImpl, env }) {
   const lang = cyr ? 'uk' : 'en';
   const word = (ALIAS.find(([re]) => re.test(name)) || [])[1] || name;
   // "Львові" is not in any list, but its start is: ask for the word and for the word shortened, all at once.
-  const tries = [word, word.slice(0, -1), word.slice(0, -2), word.slice(0, -3)].filter((n) => n.length >= (cyr ? 3 : 4));
+  // Shortening is by code point, never by UTF-16 unit: a cut inside a surrogate pair is a lone surrogate, which encodeURIComponent refuses.
+  const cps = Array.from(word);
+  const cut = (k) => cps.slice(0, cps.length - k).join('');
+  const tries = [word, cut(1), cut(2), cut(3)].filter((n) => wellFormed(n) && Array.from(n).length >= (cyr ? 3 : 4));
   const geocode = base(env, 'GEOCODING_URL', GEOCODE);
   const answers = await Promise.all(
     tries.map((n) => cachedJson(`${geocode}?name=${encodeURIComponent(n)}&count=10&language=${lang}`, fetchImpl, PLACE_TTL)),
