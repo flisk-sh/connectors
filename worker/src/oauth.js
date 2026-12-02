@@ -77,6 +77,9 @@ export function safeReturnUrl(raw) {
   return u.href;
 }
 
+// Bounded like the adapters' upstream calls: a token endpoint that never answers must not hang the request.
+export const TOKEN_TIMEOUT_MS = 5000;
+
 // Token endpoint call. Public client: only the PKCE verifier (or the refresh token) is sent, never a secret.
 async function tokenCall(desc, fetchImpl, body) {
   // Workers fetch has no redirect:'error'; 'manual' leaves a redirect as a non-ok answer.
@@ -87,6 +90,7 @@ async function tokenCall(desc, fetchImpl, body) {
       headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
       body,
       redirect: 'manual',
+      signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
     });
   } catch {
     return null;
@@ -143,9 +147,20 @@ export async function connectStartForm(req, ctx) {
   return { claims, ret };
 }
 
+// A connector whose platformEnv names a <X>_ENABLED flag is off until that flag is exactly 'true' (the rule its
+// adapter applies to its calls). The connect flow is gated the same way, so no grant can be made while it is off.
+export function enabledFlagOff(desc, env) {
+  return (Array.isArray(desc.platformEnv) ? desc.platformEnv : []).some(
+    (name) => /_ENABLED$/.test(name) && env?.[name] !== 'true',
+  );
+}
+
 // POST /connect/<name>/start (form fields t and return). Top-level navigation: answers 302 to the provider.
 export async function startConnect(req, ctx, desc) {
   const { env, deps } = ctx;
+  if (enabledFlagOff(desc, env)) {
+    return json(503, { error: 'unavailable', message: `${desc.name} is not enabled yet` });
+  }
   const started = await connectStartForm(req, ctx);
   if (started.response) return started.response;
   const { claims, ret } = started;

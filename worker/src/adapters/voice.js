@@ -11,6 +11,7 @@ export const VOICES = { nl: 'nl-NL-FennaNeural', es: 'es-ES-ElviraNeural', de: '
 export const voiceFor = (lang = '') => VOICES[String(lang).slice(0, 2).toLowerCase()] || VOICE;
 export const RATE = '-12%'; // slower and warmer than Ava's default
 export const PITCH = '-4Hz';
+// The limit counts characters (code points), as the catalog says: an emoji is one character, not two UTF-16 units.
 export const MAX_SPEAK = 1200;
 const WSS = 'wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1';
 const HEADERS = {
@@ -26,7 +27,8 @@ const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 // The service rejects <lang> ("SSML is invalid"); the voice hears the language from the words, and xml:lang carries the locale.
 export function ssml(text, lang = '') {
   const loc = LOCALES[String(lang).slice(0, 2).toLowerCase()] || 'en-US';
-  const body = esc(String(text).slice(0, MAX_SPEAK));
+  // Cut by code points, so an emoji on the cut is not left as a lone surrogate.
+  const body = esc(Array.from(String(text)).slice(0, MAX_SPEAK).join(''));
   return `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='${loc}'><voice name='${voiceFor(lang)}'><prosody pitch='${PITCH}' rate='${RATE}' volume='+0%'>${body}</prosody></voice></speak>`;
 }
 
@@ -78,12 +80,15 @@ export async function askOnce(words, lang, open, totalMs) {
         if (e.data.includes('Path:turn.end')) end();
         return;
       }
+      // A frame that does not parse is skipped alone: a throw here would reject the chain and drop every later frame.
       chain = chain.then(async () => {
-        const buf = e.data instanceof ArrayBuffer ? e.data : await e.data.arrayBuffer();
-        const headLen = new DataView(buf).getUint16(0);
-        if (!new TextDecoder().decode(new Uint8Array(buf, 2, headLen)).includes('Path:audio')) return;
-        const audio = new Uint8Array(buf, 2 + headLen);
-        if (audio.length) chunks.push(audio);
+        try {
+          const buf = e.data instanceof ArrayBuffer ? e.data : await e.data.arrayBuffer();
+          const headLen = new DataView(buf).getUint16(0);
+          if (!new TextDecoder().decode(new Uint8Array(buf, 2, headLen)).includes('Path:audio')) return;
+          const audio = new Uint8Array(buf, 2 + headLen);
+          if (audio.length) chunks.push(audio);
+        } catch {}
       });
     });
     sock.addEventListener('close', end);
@@ -136,7 +141,7 @@ export async function call({ action, args, fetch: fetchImpl, ...rest }) {
   if (action !== 'speak') throw badInput(`unknown voice action: ${action}`);
   const input = args && typeof args === 'object' ? args : {};
   const text = typeof input.text === 'string' ? input.text.trim() : '';
-  if (!text || text.length > MAX_SPEAK) throw badInput(`text must be 1 to ${MAX_SPEAK} characters`);
+  if (!text || Array.from(text).length > MAX_SPEAK) throw badInput(`text must be 1 to ${MAX_SPEAK} characters`);
   // A lone surrogate is not text: the service cannot encode it, so refuse it here instead of as an upstream failure.
   if (LONE_SURROGATE.test(text)) throw badInput('text must be valid unicode');
   const lang = typeof input.lang === 'string' ? input.lang.slice(0, 2).toLowerCase() : '';

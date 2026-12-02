@@ -164,9 +164,15 @@ async function postMessage(args, { fetch: fetchImpl, token }) {
   };
 }
 
+// The reason the gateway must refuse this adapter's calls now (503 at call time, never parked for approval), or null when they can run.
+export function disabledReason(env) {
+  return !env || env.SLACK_ENABLED !== 'true' ? 'Slack is not enabled yet' : null;
+}
+
 // The gateway calls this. action is the catalog id; anything else is refused.
 export async function call({ action, args, env, fetch: fetchImpl, token }) {
-  if (!env || env.SLACK_ENABLED !== 'true') throw fail(503, 'Slack is not enabled yet');
+  const reason = disabledReason(env);
+  if (reason) throw fail(503, reason);
   const input = args && typeof args === 'object' ? args : {};
   const ctx = { fetch: fetchImpl, token };
   if (action === 'search_messages') return searchMessages(input, ctx);
