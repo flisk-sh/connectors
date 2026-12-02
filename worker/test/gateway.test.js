@@ -302,6 +302,18 @@ describe('refresh', () => {
     expect(tokens.expires_in).toBeNull();
   });
 
+  test('a token endpoint that never answers is abandoned, so the exchange fails fast (null), not forever', async () => {
+    // Honors the abort signal like fetch does; without a timeout on the token call this promise never settles.
+    const fetchImpl = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(init.signal.reason));
+      });
+    const started = Date.now();
+    const tokens = await exchangeCode(DESC, { fetchImpl, code: 'c', verifier: 'v' });
+    expect(tokens).toBeNull();
+    expect(Date.now() - started).toBeLessThan(15000);
+  }, 20000);
+
   test('a refused refresh marks the connector needs_reconnect (409) and the list says so', async () => {
     const up = createUpstream({
       accepted: ['never'],

@@ -77,6 +77,9 @@ export function safeReturnUrl(raw) {
   return u.href;
 }
 
+// Bounded like the adapters' upstream calls: a token endpoint that never answers must not hang the request.
+export const TOKEN_TIMEOUT_MS = 5000;
+
 // Token endpoint call. Public client: only the PKCE verifier (or the refresh token) is sent, never a secret.
 async function tokenCall(desc, fetchImpl, body) {
   // Workers fetch has no redirect:'error'; 'manual' leaves a redirect as a non-ok answer.
@@ -87,6 +90,7 @@ async function tokenCall(desc, fetchImpl, body) {
       headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
       body,
       redirect: 'manual',
+      signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
     });
   } catch {
     return null;
