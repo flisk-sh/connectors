@@ -31,7 +31,8 @@ export async function listConnections(db, login, catalog, { anon = false } = {})
       kind: desc.kind,
       title: desc.title || desc.service || name,
       status: statusOf(desc.kind, rows.get(name), hasAdapter(name)),
-      actions: publicCapabilities(desc).length,
+      // Same set as describe: a returnsSecret action is never exposed, so it is not counted.
+      actions: publicCapabilities(desc).filter((c) => c.returnsSecret !== true).length,
     };
   });
 }
