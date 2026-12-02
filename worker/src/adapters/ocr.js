@@ -33,7 +33,8 @@ export async function readText(args) {
     if (!f || typeof f !== 'object' || typeof f.data !== 'string' || !f.data) throw badInput('each file needs data (base64)');
     const bytes = fromBase64(f.data);
     if (bytes.length > MAX_BYTES) throw badInput('each file is at most 3 MB');
-    const name = typeof f.name === 'string' ? f.name.slice(0, 200) : '';
+    // Cut by code points, not UTF-16 units: a slice at 200 units can split an emoji and leave a lone surrogate.
+    const name = typeof f.name === 'string' ? Array.from(f.name).slice(0, 200).join('') : '';
     const isPdf = isPdfBytes(bytes);
     out.push({ name, isPdf, text: isPdf ? await extractPdfText(bytes) : '' });
   }
