@@ -38,12 +38,17 @@ const https = (u) => {
 export function moneyText(m) {
   if (!m || !Number.isSafeInteger(m.centAmount) || typeof m.currencyCode !== 'string') return '';
   if (!Number.isInteger(m.fractionDigits) || m.fractionDigits < 0 || m.fractionDigits > 20) return '';
+  // Built from the integer digits, not a float division: a float loses the last digit above 2^53 / 2 (about 4.5e15 cents).
   const digits = m.fractionDigits;
-  const amount = m.centAmount / 10 ** digits;
+  const cents = BigInt(m.centAmount);
+  const magnitude = (cents < 0n ? -cents : cents).toString().padStart(digits + 1, '0');
+  const whole = magnitude.slice(0, magnitude.length - digits);
+  const fraction = magnitude.slice(magnitude.length - digits);
+  const amount = `${cents < 0n ? '-' : ''}${whole}${digits ? `.${fraction}` : ''}`;
   try {
     return new Intl.NumberFormat('en', { style: 'currency', currency: m.currencyCode, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(amount);
   } catch {
-    return `${amount.toFixed(digits)} ${clip(m.currencyCode, 8)}`;
+    return `${amount} ${clip(m.currencyCode, 8)}`;
   }
 }
 

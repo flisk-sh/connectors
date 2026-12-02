@@ -169,6 +169,12 @@ describe('the shared helpers', () => {
     expect(moneyText(null)).toBe('');
   });
 
+  test('moneyText keeps every digit of a large centAmount (no float rounding)', () => {
+    expect(moneyText({ centAmount: 9007199254740991, currencyCode: 'USD', fractionDigits: 2 })).toBe('$90,071,992,547,409.91');
+    expect(moneyText({ centAmount: 4503599627370497, currencyCode: 'USD', fractionDigits: 2 })).toBe('$45,035,996,273,704.97');
+    expect(moneyText({ centAmount: -9007199254740991, currencyCode: 'USD', fractionDigits: 2 })).toBe('-$90,071,992,547,409.91');
+  });
+
   test('readCapped refuses an answer whose length is over the cap', async () => {
     const res = { headers: new Headers({ 'content-length': String(900 * 1024) }), text: async () => 'x' };
     expect(await readCapped(res)).toEqual({ error: 'The store answer was too large.' });
