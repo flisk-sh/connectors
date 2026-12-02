@@ -19,7 +19,7 @@ function stub(handlers) {
     const out = h(u, init);
     return new Response(out.body === undefined ? '' : JSON.stringify(out.body), {
       status: out.status ?? 200,
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...(out.headers || {}) },
     });
   };
   return { fetch, calls };
@@ -203,11 +203,9 @@ describe('get_pull_request', () => {
     await expect(call({ action: 'get_issue', args: { repo: 'a/b', number: 9 }, token: TOKEN, fetch: s.fetch })).rejects.toMatchObject({ status: 404 });
   });
 
-  test('upstream rate limit (429 or 403) is status 429, so the gateway answers 429', async () => {
-    for (const code of [429, 403]) {
-      const s = stub({ 'GET /repos/a/b/pulls/9': () => ({ status: code }) });
-      await expect(call({ action: 'get_pull_request', args: { repo: 'a/b', number: 9 }, token: TOKEN, fetch: s.fetch })).rejects.toMatchObject({ status: 429 });
-    }
+  test('an upstream rate limit is status 429, so the gateway answers 429 (a plain 403 is a refusal, tested below)', async () => {
+    const s = stub({ 'GET /repos/a/b/pulls/9': () => ({ status: 429 }) });
+    await expect(call({ action: 'get_pull_request', args: { repo: 'a/b', number: 9 }, token: TOKEN, fetch: s.fetch })).rejects.toMatchObject({ status: 429 });
   });
 
   test('upstream 500 is an error, not a partial answer', async () => {
@@ -363,6 +361,32 @@ describe('a 200 search answer that is not JSON', () => {
     expect(err).toBeInstanceOf(Error);
     expect(err.message).toMatch(/could not answer just now \(no answer\)/);
     expect(err.status).toBeUndefined();
+  });
+});
+
+// Upstream failures keep their status for the gateway: a real rate limit is 429 with the retry-after GitHub sent, and a 403 that is
+// not a rate limit is a refusal (403), never the "limiting requests" message.
+describe('upstream failures keep their status', () => {
+  const pr = (handler) => stub({ 'GET /repos/a/b/pulls/3': handler });
+  const run = (s) => call({ action: 'get_pull_request', args: { repo: 'a/b', number: 3 }, token: TOKEN, fetch: s.fetch });
+
+  test('429 is a rate limit with status 429 and the retry-after header', async () => {
+    const err = await run(pr(() => ({ status: 429, headers: { 'retry-after': '30' } }))).catch((e) => e);
+    expect(err).toMatchObject({ status: 429, retryAfter: '30' });
+    expect(err.message).toMatch(/limiting requests/);
+  });
+
+  test('a 403 with the rate limit quota at zero is a rate limit (429)', async () => {
+    const err = await run(pr(() => ({ status: 403, headers: { 'x-ratelimit-remaining': '0' } }))).catch((e) => e);
+    expect(err).toMatchObject({ status: 429 });
+    expect(err.message).toMatch(/limiting requests/);
+  });
+
+  test('a 403 with no rate limit signal is a refusal (403), not a wait-and-retry message', async () => {
+    const err = await run(pr(() => ({ status: 403, headers: { 'x-ratelimit-remaining': '4990' } }))).catch((e) => e);
+    expect(err).toMatchObject({ status: 403 });
+    expect(err.message).not.toMatch(/limiting requests/);
+    expect(err.message).toMatch(/refused access/);
   });
 });
 
