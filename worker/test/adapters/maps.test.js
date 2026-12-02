@@ -256,3 +256,62 @@ describe('maps through the gateway', () => {
     expect(caps.every((c) => c.access === 'read')).toBe(true);
   });
 });
+
+describe('MAPS service binding (ADR 0107)', () => {
+  // A public fetch that must never run when the binding is there.
+  const publicFetch = async () => {
+    throw new Error('public fetch used although MAPS is bound');
+  };
+
+  test('find_place goes through env.MAPS.fetch and never the public fetch', async () => {
+    const s = stub({ [MCP]: () => json(rpc('x', { structuredContent: { places: [{ name: 'Bled', kind: 'town' }] } })) });
+    const out = await call({ action: 'find_place', args: { q: 'Bled' }, env: { MAPS: { fetch: s.fetch } }, fetch: publicFetch });
+    expect(out.places[0].name).toBe('Bled');
+    expect(s.seen[0].url).toBe(MCP);
+    expect(s.seen[0].body.params).toEqual({ name: 'find_place', arguments: { q: 'Bled' } });
+  });
+
+  test('directions goes through the binding', async () => {
+    const s = stub({ [MCP]: () => json(rpc('Route\n1. Go (10 m)')) });
+    const out = await call({ action: 'directions', args: { from: 'A', to: 'B' }, env: { MAPS: { fetch: s.fetch } }, fetch: publicFetch });
+    expect(out.steps).toEqual([{ text: 'Go (10 m)', meters: 10 }]);
+    expect(s.seen.length).toBe(1);
+  });
+
+  test('day_out goes through the binding with the same GET and the same normalised answer', async () => {
+    const s = stub({ [DAYOUT]: () => json(dayoutBody) });
+    const out = await call({ action: 'day_out', args: { near: 'Breda', kids: [4] }, env: { MAPS: { fetch: s.fetch } }, fetch: publicFetch });
+    expect(s.seen[0].url).toBe('https://maps.flisk.si/api/dayout?near=Breda&adults=2&km=25&limit=8&kids=4');
+    expect(s.seen[0].init.method).toBe('GET');
+    expect(out.places.map((p) => p.name)).toEqual(['Indoor Play', 'Bad Link']);
+  });
+
+  test('the binding is preferred over the MAPS_URL override; the base path still comes from MAPS_URL', async () => {
+    const s = stub({ 'https://staging.example/mcp': () => json(rpc('x', { structuredContent: { places: [{ name: 'Kranj' }] } })) });
+    const out = await call({
+      action: 'find_place',
+      args: { q: 'Kranj' },
+      env: { MAPS: { fetch: s.fetch }, MAPS_URL: 'https://staging.example' },
+      fetch: publicFetch,
+    });
+    expect(out.places[0].name).toBe('Kranj');
+    expect(s.seen[0].url).toBe('https://staging.example/mcp');
+  });
+
+  test('a failing binding is the same 502 as a failing public fetch', async () => {
+    const down = { fetch: async () => { throw new Error('reset'); } };
+    await expect(call({ action: 'find_place', args: { q: 'x' }, env: { MAPS: down }, fetch: publicFetch })).rejects.toMatchObject({
+      status: 502,
+      message: 'no answer',
+    });
+  });
+
+  test('without the binding (MAPS absent or without fetch) the gateway fetch is used', async () => {
+    for (const env of [{}, { MAPS: 'flisk-maps' }]) {
+      const s = stub({ [MCP]: () => json(rpc('x', { structuredContent: { places: [{ name: 'Ptuj' }] } })) });
+      const out = await call({ action: 'find_place', args: { q: 'Ptuj' }, env, fetch: s.fetch });
+      expect(out.places[0].name).toBe('Ptuj');
+      expect(s.seen[0].url).toBe(MCP);
+    }
+  });
+});

@@ -72,3 +72,16 @@ Each step ships alone. Flags are environment variables on chat; "live" means pro
 - Catalog contract: each `connectors/catalog/*.json` validates against the schema; `studio` and `grow` have no `http` and no adapter; `citable` has `access: read`.
 - Gateway contract: `voice.speak` returns `audio/mpeg` with the `server-timing` header.
 - Chat: one test that `GET /voice` returns 403 for `sec-fetch-site: cross-site` and 401 without a session, and still does after the flag flips.
+
+## Leftovers: alexa and grow (decided, nothing ported)
+
+Checked against origin/main of this repo and of chat (`src/alexa.js`, `src/widgets.js` grow entry, `src/page.js` grow card, `capabilities/grow.json`). Neither gets a connector file, adapter or client parser in this change.
+
+- **grow is not a third-party integration; skipped.** It is first-party chat UI: a widget card (`WIDGETS.grow` in `src/widgets.js`, drawn by `src/page.js`), a link to grow.flisk.si (Flisk's own product, not an outside service), and model-written text (places, email drafts that the user sends from their own mail app). Its only server call is `citable.check`, which is already the connector `connectors/citable.json`. The chat widget can call the gateway for that one action when it moves (ADR 0112 step 3). No `connectors/grow.json` is added.
+- **alexa is a third-party ingress, but it does not fit the connector contract yet; skipped for now.** Amazon POSTs each Echo request to `POST /alexa?key=...`, and `GET /alexa/voice` serves the signed mp3 that Alexa plays. Three things block a connector file:
+  1. The gateway only answers `POST /api/call` (ADR 0003). An inbound webhook has no action to call, and `validate.mjs` refuses a connector with no capabilities, so a `kind: platform` file with "no actions" does not validate.
+  2. The answer comes from chat's Oracle (`talkMessages`, `talkReply` in `src/voice.js`, model call through chat's `ask`). The connectors Worker cannot make that call without a service binding into chat, which is not decided.
+  3. Alexa must fetch an https URL that plays audio. The `voice.speak` action returns base64 JSON, so the URL route (and its signature check) would need its own HTTP route on the connectors Worker.
+
+  Decision needed before porting (a new ADR, or an amendment to ADR 0002): either an ingress rule for connectors (a public route that is not `POST /api/call`, with platform secrets `ALEXA_KEY` and `ALEXA_SKILL_ID`), or keep `/alexa` and `/alexa/voice` in chat as the presentation layer and only move the reusable parts (`sign`, `intentOf`, `reply`, the 150 s age check) into a shared module once the ingress rule exists. Until then the chat copy stays the only live path, and ADR 0111 step 3 is on hold.
+- **Effect on the table in ADR 0100 (not edited here, the coordinator owns it):** row 0111 should read "`alexa` deferred (no ingress rule in ADR 0002 yet); `grow` skipped as chat UI, its `citable.check` is the live `citable` connector."
