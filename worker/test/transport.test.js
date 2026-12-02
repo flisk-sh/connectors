@@ -147,6 +147,28 @@ describe('ranker, a kind none read with a relative catalog path, through the gat
     expect(res.status).toBe(200);
     expect(calls[0]).toBe('https://ranker.flisk.si/api/trending?period=weekly');
   });
+
+  test('search_products without a period uses the catalog default daily, as its input text says', async () => {
+    const calls = [];
+    const h = harness({
+      catalog: createCatalog(CATALOG),
+      fetch: async (url) => (calls.push(String(url)), json({ n: 0, total: 880 })),
+    });
+    const res = await h.post('/api/call', { connector: 'ranker', action: 'search_products', args: { q: 'ranker' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(200);
+    expect(calls[0]).toBe('https://ranker.flisk.si/api/search?q=ranker&period=daily');
+  });
+
+  test('search_products with an explicit period keeps it', async () => {
+    const calls = [];
+    const h = harness({
+      catalog: createCatalog(CATALOG),
+      fetch: async (url) => (calls.push(String(url)), json({ n: 1, total: 882 })),
+    });
+    const res = await h.post('/api/call', { connector: 'ranker', action: 'search_products', args: { q: 'ranker', period: 'yearly' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(200);
+    expect(calls[0]).toBe('https://ranker.flisk.si/api/search?q=ranker&period=yearly');
+  });
 });
 
 describe('the 501 when neither an adapter nor an mcpTool exists', () => {

@@ -120,3 +120,9 @@ test('a product update without a summary is refused', () => {
 test('a product publish that is not access write is refused', () => {
   assert.equal(problems('commerce.json', commerce({ id: 'product_publish', access: 'read', summary: 'Publish', http: 'POST /storefront/graphql', graphql: true, input: { operation: 'ProductGrid' } })).length, 1);
 });
+test('a default is a non-empty string for a placeholder of the http URL', () => {
+  const rel = { http: 'GET https://x.flisk.si/a?p={p}' };
+  assert.deepEqual(problems('x.json', withAction({ ...rel, defaults: { p: 'daily' } })), []);
+  assert.equal(problems('x.json', withAction({ ...rel, defaults: { q: 'daily' } })).length, 1);
+  assert.equal(problems('x.json', withAction({ ...rel, defaults: { p: '' } })).length, 1);
+});
