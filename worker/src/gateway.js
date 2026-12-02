@@ -12,6 +12,7 @@ import { encodeUtf8, bytesToB64url } from './base64url.js';
 import { ConnectionError, accessToken } from './oauth.js';
 import { runTool } from './upstream.js';
 import { listConnections } from './connections.js';
+import { publicCapabilities } from './catalog.js';
 import { json, NO_STORE, SIGN_IN } from './http.js';
 import { loadGrant, markNeedsReconnect, vaultKey } from './vault.js';
 import { ADAPTERS } from './adapters.generated.js';
@@ -153,18 +154,28 @@ async function runAdapter(ctx, desc, cap, login, input, { force = false } = {}) 
   }
 }
 
-// Fills {param} placeholders of a catalog URL from args, URL-encoded. Missing: {missing: name}.
+// A string holding an unpaired UTF-16 surrogate: encodeURIComponent throws on it, and it is the caller's bad input.
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+// Fills {param} placeholders of a catalog URL from args, URL-encoded. Missing: {missing: name}. Not valid text: {invalid: name}.
 export function fillUrl(template, args) {
   let missing = null;
+  let invalid = null;
   const url = template.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, key) => {
     const v = args[key];
     if (v === undefined || v === null || typeof v === 'object' || String(v) === '') {
       missing = missing || key;
       return '';
     }
+    if (LONE_SURROGATE.test(String(v))) {
+      invalid = invalid || key;
+      return '';
+    }
     return encodeURIComponent(String(v));
   });
-  return missing ? { missing } : { url };
+  if (missing) return { missing };
+  if (invalid) return { invalid };
+  return { url };
 }
 
 // A catalog capability may list the values a parameter takes in "enums" ({param: [values]}). A value outside its list is the
@@ -198,6 +209,7 @@ async function runHttp(ctx, desc, cap, input) {
   const template = httpUrlOf(cap);
   const filled = fillUrl(template, withDefaults(cap, input));
   if (filled.missing) return { status: 400, body: { error: 'args', message: `missing ${filled.missing}` } };
+  if (filled.invalid) return { status: 400, body: { error: 'args', message: `${filled.invalid} is not valid text` } };
   const bad = enumError(cap, input);
   if (bad) return { status: 400, body: { error: 'args', message: bad } };
   let r;
@@ -471,7 +483,7 @@ async function toolCall(ctx, claims, name, args) {
         name: desc.name,
         kind: desc.kind,
         title: desc.title || desc.service || desc.name,
-        actions: (Array.isArray(desc.capabilities) ? desc.capabilities : [])
+        actions: publicCapabilities(desc)
           .filter((c) => c.returnsSecret !== true)
           .map(({ id, title, does, access, input }) => ({ id, title, does, access, input: input || {} })),
       },

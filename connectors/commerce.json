@@ -45,6 +45,17 @@
       }
     },
     {
+      "id": "collections",
+      "title": "List collections",
+      "does": "Lists Thor's categories (from the ProductGrid document) as { id, name }, the shop's collections. Thor's storefront schema has categories only.",
+      "access": "read",
+      "http": "POST /storefront/graphql",
+      "graphql": true,
+      "input": {
+        "operation": "ProductGrid"
+      }
+    },
+    {
       "id": "cart_create",
       "title": "Create a cart",
       "does": "Creates an empty Thor cart (operation CartCreate), optionally for one market.",
