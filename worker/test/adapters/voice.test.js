@@ -278,3 +278,36 @@ describe('malformed binary frames do not cost the audio that follows', () => {
     expect(Buffer.from(out.base64, 'base64').length).toBe(600);
   });
 });
+
+describe('many tiny audio frames (a hostile upstream) keep only the audio, not one buffer per frame', () => {
+  // Each frame here is a 1-byte audio frame behind a header of about 140 bytes. The audio is what the cap counts; the frames
+  // must not pin memory of their own, or 100k frames (100 KB of audio) would hold about 120 MB.
+  const HEADER = new TextEncoder().encode('X-RequestId:0123456789abcdef0123456789abcdef\r\nContent-Type:audio/mpeg\r\nX-StreamId:0123456789abcdef0123456789abcdef\r\nPath:audio\r\n');
+  const tinyFrame = (byte) => {
+    const buf = new Uint8Array(2 + HEADER.length + 1);
+    new DataView(buf.buffer).setUint16(0, HEADER.length);
+    buf.set(HEADER, 2);
+    buf[buf.length - 1] = byte;
+    return buf.buffer;
+  };
+  test('100k one-byte frames return all of their audio and hold about the audio size, not the frame count', async () => {
+    const listeners = {};
+    const emit = (type, ev) => (listeners[type] || []).forEach((fn) => fn(ev));
+    const sock = { addEventListener(t, fn) { (listeners[t] ||= []).push(fn); }, send() {}, close() { emit('close', {}); } };
+    const count = 100_000;
+    let rssAtPeak = 0;
+    const base = process.memoryUsage().rss;
+    setTimeout(async () => {
+      for (let i = 0; i < count; i++) emit('message', { data: tinyFrame(i & 0xff) });
+      await new Promise((r) => setTimeout(r, 50));
+      Bun.gc(true);
+      rssAtPeak = process.memoryUsage().rss;
+      emit('message', { data: 'X-RequestId:x\r\nPath:turn.end\r\n' });
+    }, 20);
+    const bytes = await speakBytes('hi', '', { open: async () => sock, hedgeMs: 0, totalMs: 30000 });
+    expect(bytes.length).toBe(count);
+    expect(bytes[0]).toBe(0);
+    expect(bytes[count - 1]).toBe((count - 1) & 0xff);
+    expect(rssAtPeak - base).toBeLessThan(40 * 1024 * 1024);
+  }, 60000);
+});

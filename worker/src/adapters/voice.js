@@ -87,7 +87,9 @@ export async function askOnce(words, lang, open, totalMs, openMs = OPEN_MS) {
   clearTimeout(bound);
   const left = Math.max(0, totalMs - (Date.now() - started));
   return new Promise((resolve, reject) => {
-    const chunks = [];
+    // The audio is copied into one buffer that grows by doubling. Keeping a view per frame would pin each whole frame
+    // (its header too) in memory, so a hostile upstream of many tiny frames could use far more memory than the audio cap counts.
+    let out = new Uint8Array(0);
     let total = 0;
     let overflow = false;
     let chain = Promise.resolve();
@@ -103,17 +105,13 @@ export async function askOnce(words, lang, open, totalMs, openMs = OPEN_MS) {
       clearTimeout(timer);
       try { sock.close(); } catch {}
       if (overflow) return reject(Object.assign(new Error('the voice service sent too much audio'), { status: 502 }));
-      const size = chunks.reduce((n, c) => n + c.length, 0);
-      if (!size) return reject(new Error('the voice service sent no audio'));
+      if (!total) return reject(new Error('the voice service sent no audio'));
       if (!complete) {
         return reject(timedOut
           ? Object.assign(new Error('the voice service did not finish in time'), { status: 504 })
           : Object.assign(new Error('the voice service closed before the answer ended'), { status: 502 }));
       }
-      const out = new Uint8Array(size);
-      let at = 0;
-      for (const c of chunks) { out.set(c, at); at += c.length; }
-      resolve(out);
+      resolve(out.subarray(0, total));
     };
     // Frames still being read finish first, then the answer is final.
     const end = () => {
@@ -139,12 +137,18 @@ export async function askOnce(words, lang, open, totalMs, openMs = OPEN_MS) {
           if (total + audio.length > MAX_AUDIO_BYTES) {
             // Stop collecting and end the ask now; finish rejects with a 502 instead of returning the audio.
             overflow = true;
-            chunks.length = 0;
+            out = new Uint8Array(0);
+            total = 0;
             end();
             return;
           }
+          if (total + audio.length > out.length) {
+            const grown = new Uint8Array(Math.min(MAX_AUDIO_BYTES, Math.max(out.length * 2, 64 * 1024, total + audio.length)));
+            grown.set(out.subarray(0, total));
+            out = grown;
+          }
+          out.set(audio, total);
           total += audio.length;
-          chunks.push(audio);
         } catch {}
       });
     });

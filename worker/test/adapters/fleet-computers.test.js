@@ -3,6 +3,7 @@
 import { describe, expect, test } from 'bun:test';
 import { call, friendlyUrl, FLEET_TIMEOUT_MS, ROUTES } from '../../src/adapters/fleet-computers.js';
 import { CATALOG } from '../../src/catalog.generated.js';
+import { createFakeD1 } from '../fake-d1.js';
 
 const BASE = 'https://fleet.flisk.si';
 const SECRET = 'fleet-secret-for-tests';
@@ -331,6 +332,32 @@ describe('an upstream that never answers', () => {
       throw new TypeError('fetch failed');
     };
     await expect(run('pod_list', {}, ENV, fetch)).rejects.toThrow('fetch failed');
+  });
+});
+
+// The fleet_pods ledger takes a pod id only for the login that owns the row. A fleet answer that names another login's pod
+// must not move that row to the caller (it would make the hourly cron stop bob's computer as alice and lose his row).
+describe('fleet_pods ledger never takes over another login\'s row', () => {
+  const UNTIL = '2099-01-01T00:00:00.000Z';
+  const ledger = (d1) => d1.raw.query('SELECT id, login FROM fleet_pods ORDER BY id').all();
+
+  test('a pod id owned by another login is refused: 503, fleet is asked to stop it, and the row keeps its owner', async () => {
+    const d1 = createFakeD1();
+    d1.raw.query('INSERT INTO fleet_pods (id, login, url, created, until) VALUES (?, ?, NULL, ?, ?)').run('pod-bob', 'bob', '2026-01-01T00:00:00.000Z', UNTIL);
+    const s = stub((url, init) => (init.method === 'POST' ? json({ id: 'pod-bob' }) : new Response(null, { status: 200 })));
+    const err = await call({ action: 'pod_create', args: {}, env: ENV, fetch: s.fetch, login: LOGIN, db: d1 }).catch((e) => e);
+    expect(err.status).toBe(503);
+    expect(s.calls.map((c) => c.method)).toEqual(['POST', 'DELETE']);
+    expect(ledger(d1)).toEqual([{ id: 'pod-bob', login: 'bob' }]);
+  });
+
+  test('a pod id the same login already owns is refreshed, not refused', async () => {
+    const d1 = createFakeD1();
+    d1.raw.query('INSERT INTO fleet_pods (id, login, url, created, until) VALUES (?, ?, NULL, ?, ?)').run('pod-a', LOGIN, '2026-01-01T00:00:00.000Z', '2026-01-01T02:00:00.000Z');
+    const s = stub(() => json({ id: 'pod-a' }));
+    expect(await call({ action: 'pod_create', args: {}, env: ENV, fetch: s.fetch, login: LOGIN, db: d1 })).toEqual({ id: 'pod-a' });
+    expect(ledger(d1)).toEqual([{ id: 'pod-a', login: LOGIN }]);
+    expect(d1.raw.query('SELECT until FROM fleet_pods').get().until).not.toBe('2026-01-01T02:00:00.000Z');
   });
 });
 
