@@ -85,6 +85,23 @@ describe('the generic GET transport', () => {
     expect(calls[0].init.redirect).toBe('manual');
   });
 
+  test('an upstream 400, 404 or 422 is passed through with the same status, so a bad caller input is not reported as a 502', async () => {
+    for (const status of [400, 404, 422]) {
+      const h = harness({ catalog: catalog(), fetch: async () => new Response('bad', { status }) });
+      const res = await h.post('/api/call', { connector: 'probe', action: 'lookup', args: { item: '1', q: 'a' } }, { auth: await appAuth(['read']) });
+      expect(res.status).toBe(status);
+      expect((await res.json()).message).toBe(`upstream HTTP ${status}`);
+    }
+  });
+
+  test('an upstream 429 is a 429 for the caller and forwards Retry-After, not a 502 outage', async () => {
+    const h = harness({ catalog: catalog(), fetch: async () => new Response('slow', { status: 429, headers: { 'retry-after': '12' } }) });
+    const res = await h.post('/api/call', { connector: 'probe', action: 'lookup', args: { item: '1', q: 'a' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('12');
+    expect((await res.json()).message).toBe('upstream HTTP 429');
+  });
+
   test('a missing parameter is a 400 and nothing is fetched', async () => {
     const calls = [];
     const h = harness({ catalog: catalog(), fetch: async (url) => (calls.push(url), json({})) });

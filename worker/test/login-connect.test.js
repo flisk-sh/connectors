@@ -104,6 +104,22 @@ describe('login-brokered connect for commerce', () => {
     expect(p.calls[0].init.headers.authorization).toBe(`Bearer ${GRANT}`);
   });
 
+  test('done consumes the pending state on first use: a repeat with the same state and cookie is refused and stores nothing more', async () => {
+    const h = harnessFor(proxy().fetch);
+    const start = await startConnect(h);
+    const state = new URL(new URL(start.headers.get('location')).searchParams.get('return')).searchParams.get('s');
+    const cookie = start.headers.get('set-cookie').split(';')[0];
+
+    const first = await finish(h, await doneRequest(state, cookie, GRANT));
+    expect(first.headers.get('location')).toBe('https://chat.flisk.si/?connected=commerce');
+    const again = await finish(h, await doneRequest(state, cookie, 't1.replayed_grant_value'));
+    expect(again.status).toBe(400);
+    expect(await again.json()).toEqual({ error: 'state' });
+    expect(again.headers.get('location')).toBeNull();
+    const row = h.db.raw.query('SELECT login, connector, grant_enc FROM grants WHERE connector = ?').all(NAME);
+    expect(row.length).toBe(1);
+  });
+
   test('done refuses a wrong state, a missing state cookie and a missing cookie, and stores nothing', async () => {
     const h = harnessFor(proxy().fetch);
     const start = await startConnect(h);
