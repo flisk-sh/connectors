@@ -76,6 +76,33 @@ function canCarryDocument(cap, transport) {
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+// Limits on a call's args, checked before anything walks them (mentionsMutation and canonicalJson recurse). Deeper or larger
+// args are the caller's mistake: a 400 args answer.
+export const ARGS_MAX_DEPTH = 16;
+export const ARGS_MAX_BYTES = 64 * 1024;
+
+// True when some container in value is nested deeper than max levels (the args object itself is level 1). Iterative, and it
+// stops at the first container past the limit.
+export function argsTooDeep(value, max = ARGS_MAX_DEPTH) {
+  const stack = [[value, 1]];
+  while (stack.length > 0) {
+    const [v, depth] = stack.pop();
+    if (v === null || typeof v !== 'object') continue;
+    if (depth > max) return true;
+    for (const child of Array.isArray(v) ? v : Object.values(v)) {
+      if (child !== null && typeof child === 'object') stack.push([child, depth + 1]);
+    }
+  }
+  return false;
+}
+
+// True when the args are nested too deep or serialize to more than ARGS_MAX_BYTES. The depth test runs first, so the
+// serialization (which recurses) only ever sees args within the depth limit.
+export function argsTooLarge(value) {
+  if (argsTooDeep(value)) return true;
+  return encodeUtf8(JSON.stringify(value)).byteLength > ARGS_MAX_BYTES;
+}
+
 // The adapter registered for a connector name, or null. Only own keys count.
 export function adapterOf(name) {
   if (!Object.hasOwn(ADAPTERS, name)) return null;
@@ -161,6 +188,8 @@ async function runAdapter(ctx, desc, cap, login, input, { force = false } = {}) 
       args: input,
       env: platformEnvOf(desc, ctx.env),
       fetch: ctx.deps.fetch,
+      // The D1 binding, for adapters that keep their own rows (fleet-computers writes the fleet_pods ledger, ADR 0110).
+      db: ctx.db,
       token,
       login,
       connector: desc.name,
@@ -177,6 +206,12 @@ async function runAdapter(ctx, desc, cap, login, input, { force = false } = {}) 
     if (status === 501) return { status: 501, body: { error: 'not_wired', message: String(err.message).slice(0, 200) } };
     if (status === 503) return { status: 503, body: { error: 'unavailable', message: String(err.message).slice(0, 200) } };
     if (status === 504) return { status: 504, body: { error: 'timeout', message: String(err.message).slice(0, 200) } };
+    // An upstream rate limit passes through as a 429 with its retry-after, the same as the generic GET transport does.
+    if (status === 429) {
+      const retryAfter = typeof err.retryAfter === 'string' ? err.retryAfter : '';
+      const headers = retryAfter ? { 'retry-after': retryAfter } : undefined;
+      return { status: 429, body: { error: 'upstream', message: String(err.message).slice(0, 200) }, headers };
+    }
     return { status: 502, body: { error: 'upstream', message: String((err && err.message) || 'adapter failed').slice(0, 200) } };
   }
 }
@@ -395,6 +430,7 @@ export async function runCall(ctx, claims, connector, action, args) {
 
   const input = args === undefined || args === null ? {} : args;
   if (!isPlainObject(input)) return { status: 400, body: { error: 'args' } };
+  if (argsTooLarge(input)) return { status: 400, body: { error: 'args', message: `args nested deeper than ${ARGS_MAX_DEPTH} levels or larger than 64 KB` } };
 
   vaultKey(env); // a missing VAULT_KEY is 503 for every call, never an empty key
   // Neither an adapter nor an mcpTool (nor a generic GET): the action is not wired yet.
@@ -557,7 +593,9 @@ export const MCP_TOOLS = [
   },
 ];
 
-const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
+// JSON-RPC 2.0 ids are a string, a number or null. Anything else (including an absent id) is answered with null.
+const isValidRpcId = (id) => id === null || typeof id === 'string' || (typeof id === 'number' && Number.isFinite(id));
+const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: isValidRpcId(id) ? id : null, error: { code, message } });
 
 async function toolCall(ctx, claims, name, args) {
   const { catalog } = ctx;
@@ -584,8 +622,13 @@ async function toolCall(ctx, claims, name, args) {
 }
 
 async function oneMessage(ctx, claims, msg) {
-  if (!isPlainObject(msg) || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
-    return rpcError(msg && msg.id, -32600, 'invalid request');
+  if (
+    !isPlainObject(msg) ||
+    msg.jsonrpc !== '2.0' ||
+    typeof msg.method !== 'string' ||
+    (msg.id !== undefined && !isValidRpcId(msg.id))
+  ) {
+    return rpcError(isPlainObject(msg) ? msg.id : null, -32600, 'invalid request');
   }
   if (msg.id === undefined) return null; // notification: no answer
   const { id, method, params } = msg;

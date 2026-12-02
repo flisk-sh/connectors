@@ -30,6 +30,16 @@ const OPS = {
 };
 
 const badInput = (message) => Object.assign(new Error(message), { status: 400 });
+// The team key the person named, trimmed and upper-cased; '' when none is named (team omitted, or an empty string).
+// Only a string that is a team key passes: null, an array, a boolean, a number, an object or a malformed key is refused 400
+// before anything is parked or sent.
+const teamWanted = (team) => {
+  if (team === undefined) return '';
+  if (typeof team !== 'string') throw badInput('team must be a team key such as ENG');
+  const want = team.trim().toUpperCase();
+  if (want && !TEAM_KEY.test(want)) throw badInput('team must be a team key such as ENG');
+  return want;
+};
 const reconnect = () => Object.assign(new Error('Linear does not accept the connection. Reconnect Linear.'), { status: 401 });
 // Cuts to n code points, not UTF-16 units: a slice through an emoji (a surrogate pair) would leave a lone surrogate.
 const clip = (s, n) => Array.from(String(s ?? '')).slice(0, n).join('');
@@ -116,8 +126,7 @@ async function getIssue(args, ctx) {
 async function createIssue(args, ctx) {
   const title = clip(typeof args.title === 'string' ? args.title.trim() : '', MAX_TITLE);
   if (!title) throw badInput('title is required');
-  const want = args.team === undefined || args.team === '' ? '' : String(args.team).trim().toUpperCase();
-  if (want && !TEAM_KEY.test(want)) throw badInput('team must be a team key such as ENG');
+  const want = teamWanted(args.team);
   const teams = ((await gql(ctx.fetch, ctx.token, 'LinearTeams')).teams?.nodes) || [];
   const team = want ? teams.find((x) => String(x.key).toUpperCase() === want) : teams.length === 1 ? teams[0] : null;
   if (!team) {
@@ -193,8 +202,7 @@ export function approvalSummary(action, args) {
   if (action === 'create_issue') {
     const title = typeof input.title === 'string' ? input.title.trim() : '';
     if (!title) throw badInput('title is required');
-    const want = input.team === undefined || input.team === '' ? '' : String(input.team).trim().toUpperCase();
-    if (want && !TEAM_KEY.test(want)) throw badInput('team must be a team key such as ENG');
+    const want = teamWanted(input.team);
     return `Create a Linear issue titled "${oneLine(title, MAX_TITLE)}"${want ? ` in team ${want}` : ' in your Linear team'}`;
   }
   if (action === 'close_issue') {
