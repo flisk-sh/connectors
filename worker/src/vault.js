@@ -126,10 +126,17 @@ export async function claimRefresh(db, login, connector, expected) {
   return changesOf(res) > 0;
 }
 
-export async function markNeedsReconnect(db, login, connector, error, now) {
+// With expectedVersion, marks only while the row still has that refresh_version: a failure of an older refresh must not
+// overwrite a grant that another request has saved since.
+export async function markNeedsReconnect(db, login, connector, error, now, expectedVersion = null) {
+  const guarded = expectedVersion !== null && expectedVersion !== undefined;
+  const binds = [String(error || 'refresh failed').slice(0, 500), isoOf(now), login, connector];
+  if (guarded) binds.push(expectedVersion);
   await db
-    .prepare("UPDATE grants SET status = 'needs_reconnect', last_error = ?, updated = ? WHERE login = ? AND connector = ?")
-    .bind(String(error || 'refresh failed').slice(0, 500), isoOf(now), login, connector)
+    .prepare(
+      `UPDATE grants SET status = 'needs_reconnect', last_error = ?, updated = ? WHERE login = ? AND connector = ?${guarded ? ' AND refresh_version = ?' : ''}`,
+    )
+    .bind(...binds)
     .run();
 }
 

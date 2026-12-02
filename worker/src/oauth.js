@@ -231,34 +231,44 @@ export async function callback(req, ctx, desc) {
   return new Response(null, { status: 303, headers });
 }
 
-// Returns the access token to use now. Refreshes when it expires within the margin (or when force is set).
-// Refresh is compare-and-swap on refresh_version: the winner refreshes, a loser re-reads the stored token.
-export async function accessToken(ctx, desc, login, { force = false } = {}) {
+// The token to use now, with the refresh_version it was read at. Refreshes when it expires within the margin
+// (or when force is set). `rejected` is the {access, version} an upstream just refused: the retry after a 401.
+export async function readToken(ctx, desc, login, { force = false, rejected = null } = {}) {
   const { db, env, deps } = ctx;
   const loaded = await loadGrant(db, env, login, desc.name);
   if (!loaded || !loaded.grant) throw new ConnectionError('not_connected');
   if (loaded.row.status === 'needs_reconnect') throw new ConnectionError('needs_reconnect');
   const now = deps.now();
-  // Refresh only when there is something to refresh with and a known expiry is near. A grant with no
-  // expiry (null) or no refresh token keeps its access token: the provider decides whether it still works.
-  const expiresSoon = typeof loaded.grant.expires === 'number' && loaded.grant.expires - now <= REFRESH_MARGIN_SECONDS;
-  if (!force && !(expiresSoon && loaded.grant.refresh)) return loaded.grant.access;
+  const version = loaded.row.refresh_version;
+  const held = { access: loaded.grant.access, version };
 
-  const expected = loaded.row.refresh_version;
-  const won = await claimRefresh(db, login, desc.name, expected);
-  if (!won) {
-    const again = await loadGrant(db, env, login, desc.name);
-    if (!again || !again.grant) throw new ConnectionError('not_connected');
-    if (again.row.status === 'needs_reconnect') throw new ConnectionError('needs_reconnect');
-    return again.grant.access;
+  let needRefresh;
+  if (rejected) {
+    // Another request saved a newer token after the refused one was read: use that one.
+    if (held.access !== rejected.access) return held;
+    // The refused token is still stored, but its refresh is already claimed (not saved yet): wait for the save.
+    if (version !== rejected.version) return awaitNewerToken(db, env, login, desc, held.access);
+    // Nobody refreshed since the refused token was read: this request refreshes it, at that version.
+    needRefresh = true;
+  } else {
+    // Refresh only when there is something to refresh with and a known expiry is near. A grant with no
+    // expiry (null) or no refresh token keeps its access token: the provider decides whether it still works.
+    const expiresSoon = typeof loaded.grant.expires === 'number' && loaded.grant.expires - now <= REFRESH_MARGIN_SECONDS;
+    needRefresh = force || (expiresSoon && !!loaded.grant.refresh);
+    if (!needRefresh) return held;
   }
+
+  // Compare-and-swap at the version this token was read with: only one request refreshes a given refresh token.
+  const won = await claimRefresh(db, login, desc.name, version);
+  if (!won) return awaitNewerToken(db, env, login, desc, held.access);
+  const claimed = version + 1;
   if (!loaded.grant.refresh) {
-    await markNeedsReconnect(db, login, desc.name, 'no refresh token', now);
+    await markNeedsReconnect(db, login, desc.name, 'no refresh token', now, claimed);
     throw new ConnectionError('needs_reconnect');
   }
   const tokens = await refreshCall(desc, deps.fetch, loaded.grant.refresh);
   if (!tokens) {
-    await markNeedsReconnect(db, login, desc.name, 'refresh failed', now);
+    await markNeedsReconnect(db, login, desc.name, 'refresh failed', now, claimed);
     throw new ConnectionError('needs_reconnect');
   }
   await saveGrant(
@@ -273,6 +283,26 @@ export async function accessToken(ctx, desc, login, { force = false } = {}) {
     },
     now,
   );
-  return tokens.access_token;
+  return { access: tokens.access_token, version: claimed };
 }
 
+export async function accessToken(ctx, desc, login, opts = {}) {
+  return (await readToken(ctx, desc, login, opts)).access;
+}
+
+const TOKEN_WAIT_MS = 10_000;
+const TOKEN_POLL_MS = 50;
+
+// A loser of the compare-and-swap (or a retry behind an in-flight refresh) waits for the winner to save the new
+// grant, then uses it. The winner's failure shows as needs_reconnect and is thrown.
+async function awaitNewerToken(db, env, login, desc, staleAccess) {
+  const deadline = Date.now() + TOKEN_WAIT_MS;
+  for (;;) {
+    const again = await loadGrant(db, env, login, desc.name);
+    if (!again || !again.grant) throw new ConnectionError('not_connected');
+    if (again.row.status === 'needs_reconnect') throw new ConnectionError('needs_reconnect');
+    if (again.grant.access !== staleAccess) return { access: again.grant.access, version: again.row.refresh_version };
+    if (Date.now() >= deadline) throw new ConnectionError('needs_reconnect');
+    await new Promise((resolve) => setTimeout(resolve, TOKEN_POLL_MS));
+  }
+}
