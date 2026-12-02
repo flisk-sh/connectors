@@ -381,6 +381,20 @@ describe('documented string lengths are refused, not truncated', () => {
     await expect(call({ action: 'directions', args: { from: 'L'.repeat(120), to: 'B'.repeat(120) }, env, fetch: s.fetch })).resolves.toMatchObject({ from: 'L'.repeat(120) });
     await expect(call({ action: 'day_out', args: { near: 'B'.repeat(100) }, env, fetch: s.fetch })).resolves.toMatchObject({ near: 'Breda' });
   });
+
+  // The limits count characters, not UTF-16 units: an emoji is one character, so 101 emoji is within q's 200 and
+  // 61 emoji within from's 120 is not over either. Only a count past the limit in characters is refused.
+  test('q and from/to count characters, so emoji under the limit are accepted', async () => {
+    const s = stub({
+      [MCP]: () => json(rpc('Route\n1. Go (5 m)', { structuredContent: { places: [] } })),
+      [DAYOUT]: () => json(dayoutBody),
+    });
+    const emoji = (n) => '\u{1F3E5}'.repeat(n);
+    await expect(call({ action: 'find_place', args: { q: emoji(101) }, env, fetch: s.fetch })).resolves.toMatchObject({ places: [] });
+    await expect(call({ action: 'directions', args: { from: emoji(61), to: 'Bled' }, env, fetch: s.fetch })).resolves.toMatchObject({ to: 'Bled' });
+    await expect(call({ action: 'day_out', args: { near: emoji(50) }, env, fetch: s.fetch })).resolves.toMatchObject({ near: 'Breda' });
+    await expect(call({ action: 'find_place', args: { q: emoji(201) }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+  });
 });
 
 describe('upstream rate limits (429)', () => {

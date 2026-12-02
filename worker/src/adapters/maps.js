@@ -20,9 +20,10 @@ const upstreamFailure = (res, message) => (res.status === 429 ? rateLimited(mess
 // Cut by code points, so an emoji at the limit is kept whole rather than left as a lone surrogate.
 const str = (v, n) => (typeof v === 'string' ? Array.from(v.trim()).slice(0, n).join('') : '');
 // A request string checked against its documented limit: refused with a 400 when over, never cut short.
+// The limit counts characters (code points), so an emoji is one character, not the two UTF-16 units .length would count.
 const inputStr = (v, n, label) => {
   const s = typeof v === 'string' ? v.trim() : '';
-  if (s.length > n) throw badInput(`${label} must be 1 to ${n} characters`);
+  if (Array.from(s).length > n) throw badInput(`${label} must be 1 to ${n} characters`);
   return s;
 };
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
