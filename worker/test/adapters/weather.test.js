@@ -73,6 +73,39 @@ describe('find_place', () => {
     expect((await call({ action: 'find_place', args: { name: 'Kyivka' }, env, fetch: stub({ [GEO]: () => ({ results: [kyivVillage] }) }).fetch })).name).toBe('Kyivka');
   });
 
+  test('a mistyped Latin name is not shortened into a real place (Atlantis-xyz, Parisqqq, Londonxyz are null)', async () => {
+    // The geocoder knows only the real names: a shortened prefix would find Atlantis Island, Paris, London.
+    const known = {
+      'Atlantis': { name: 'Atlantis Island', country: 'United States', latitude: 1, longitude: 2 },
+      'Paris': { name: 'Paris', country: 'France', latitude: 48.85, longitude: 2.35, population: 2100000 },
+      'London': { name: 'London', country: 'United Kingdom', latitude: 51.5, longitude: -0.12, population: 8900000 },
+    };
+    const routes = Object.fromEntries(
+      Object.entries(known).map(([n, r]) => [`${GEO}?name=${n}&`, () => ({ results: [r] })]),
+    );
+    routes[GEO] = () => ({ results: [] });
+    for (const name of ['Atlantis-xyz', 'Parisqqq', 'Londonxyz']) {
+      const s = stub(routes);
+      expect(await call({ action: 'find_place', args: { name }, env, fetch: s.fetch })).toBeNull();
+      // Only the name as typed is asked upstream: no shortened prefix for Latin input.
+      expect(s.urls.map((u) => new URL(u.url).searchParams.get('name'))).toEqual([name]);
+    }
+  });
+
+  test('a Latin name with no population matches only when the name is exact', async () => {
+    const atlantis = { name: 'Atlantis Island', country: 'United States', latitude: 1, longitude: 2, population: null };
+    const exact = stub({ [GEO]: () => ({ results: [{ ...atlantis, name: 'Atlantis' }] }) });
+    expect((await call({ action: 'find_place', args: { name: 'atlantis' }, env, fetch: exact.fetch }))?.name).toBe('Atlantis');
+    const loose = stub({ [GEO]: () => ({ results: [atlantis] }) });
+    expect(await call({ action: 'find_place', args: { name: 'Atlantis' }, env, fetch: loose.fetch })).toBeNull();
+  });
+
+  test('a Cyrillic prefix hit with no population is not a place either', async () => {
+    // "Дніпрові" is not in the alias list, so its shortened prefix "Дніпро" is the only way to a hit: a size-less one is no place.
+    const s = stub({ [GEO]: () => ({ results: [{ name: 'Дніпро', country: 'Ukraine', latitude: 48.46, longitude: 35.04, population: null }] }) });
+    expect(await call({ action: 'find_place', args: { name: 'Дніпрові' }, env, fetch: s.fetch })).toBeNull();
+  });
+
   test('no match answers null, not an error', async () => {
     const s = stub({ [GEO]: () => ({}) });
     expect(await call({ action: 'find_place', args: { name: 'Nowhereville' }, env, fetch: s.fetch })).toBeNull();

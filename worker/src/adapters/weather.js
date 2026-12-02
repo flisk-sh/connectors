@@ -84,14 +84,16 @@ export async function findPlace(args, { fetch: fetchImpl, env }) {
   const lang = cyr ? 'uk' : 'en';
   const word = (ALIAS.find(([re]) => re.test(name)) || [])[1] || name;
   // "Львові" is not in any list, but its start is: ask for the word and for the word shortened, all at once.
+  // Shortening is only for Cyrillic (Ukrainian inflections). A Latin name is asked as typed: a shortened one finds another real place
+  // (Parisqqq is Paris, Atlantis-xyz is Atlantis Island).
   // Shortening is by code point, never by UTF-16 unit: a cut inside a surrogate pair is a lone surrogate, which encodeURIComponent refuses.
   const cps = Array.from(word);
   const cut = (k) => cps.slice(0, cps.length - k).join('');
-  // The full name is always asked as typed, whatever its length; only the shortened prefixes must reach the minimum (4 Latin, 3 Cyrillic).
-  const minPrefix = cyr ? 3 : 4;
-  const tries = [word, cut(1), cut(2), cut(3)].filter(
-    (n, i) => wellFormed(n) && (i === 0 ? Array.from(n).length > 0 : Array.from(n).length >= minPrefix),
-  );
+  // The full name is always asked as typed, whatever its length; only the shortened prefixes must reach the minimum (3 Cyrillic letters).
+  const minPrefix = 3;
+  const tries = cyr
+    ? [word, cut(1), cut(2), cut(3)].filter((n, i) => wellFormed(n) && (i === 0 || Array.from(n).length >= minPrefix))
+    : [word];
   const geocode = base(env, 'GEOCODING_URL', GEOCODE);
   const settled = await Promise.allSettled(
     tries.map((n) => cachedJson(`${geocode}?name=${encodeURIComponent(n)}&count=10&language=${lang}`, fetchImpl, PLACE_TTL)),
@@ -102,7 +104,12 @@ export async function findPlace(args, { fetch: fetchImpl, env }) {
     .flatMap((s) => (Array.isArray(s.value.results) ? s.value.results : []));
   // The biggest place wins: a city, not a village that happens to start the same way.
   found.sort((a, b) => (num(b.population) || 0) - (num(a.population) || 0));
-  const best = found.find((r) => num(r.latitude) !== null && num(r.longitude) !== null);
+  // A place with no population is accepted only when its name is the one typed (any case): a loose match with no size is not a place.
+  const typedName = (s) => String(s || '').toLowerCase();
+  const exact = (r) => typedName(r.name) === typedName(name) || typedName(r.name) === typedName(word);
+  const best = found.find(
+    (r) => num(r.latitude) !== null && num(r.longitude) !== null && (num(r.population) !== null || exact(r)),
+  );
   // No usable answer while a spelling failed: the failed one may have had the place, so this is an outage, not "no match".
   if (!best && failed) throw upstreamDown();
   if (!best || (num(best.population) || 0) < minPop) return null;
