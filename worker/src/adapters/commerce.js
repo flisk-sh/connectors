@@ -23,6 +23,20 @@ function settle(out) {
   throw Object.assign(new Error(out.error), { status: 502 });
 }
 
+// The line a person reads before approving a cart write (stored on the pending record). It checks the args the way the call does and
+// throws 400 for bad args, so a cart_add_line with a missing variantId or quantity is never parked for approval with "?" in it.
+// Other actions return null: the catalog's summary template is used for them.
+export function approvalSummary(action, args) {
+  if (action !== 'cart_add_line') return null;
+  const input = args && typeof args === 'object' ? args : {};
+  if (!idOk(input.cartId)) throw bad('cartId is required: the cart id from cart_create');
+  if (!idOk(input.variantId)) throw bad('variantId is required: the product variant id');
+  if (!Number.isSafeInteger(input.quantity) || input.quantity < 1 || input.quantity > 10000) {
+    throw bad('quantity is required: a whole number from 1 to 10000');
+  }
+  return `Add ${input.quantity} of variant ${input.variantId} to cart ${input.cartId}`;
+}
+
 // Product publish and update (ADR 0106, Decision: product publish shape). Thor's write API is not confirmed, so these never call Thor:
 // they answer 501 with the reason. The gateway runs them only after the shop owner's approval (the pending action).
 export const UNCONFIRMED = 'thor_write_api_unconfirmed';

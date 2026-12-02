@@ -197,12 +197,13 @@ describe('a cart write waits for an approval that says what it does', () => {
     expect(p.calls.length).toBe(0);
   });
 
-  test('a missing arg shows as ? in the summary, and cart_create has its own line', async () => {
+  test('a cart_add_line missing a required arg is 400 before any pending row, and cart_create has its own line', async () => {
     const h = harnessFor(proxy().fetch);
     const res = await h.post('/api/call', { connector: NAME, action: 'cart_create', args: {} }, { auth: await appAuth(['read', 'write']) });
     expect((await res.json()).pending.summary).toBe("Create a new empty cart on the shop's Thor store");
     const line = await h.post('/api/call', { connector: NAME, action: 'cart_add_line', args: { cartId: 'c' } }, { auth: await appAuth(['read', 'write']) });
-    expect((await line.json()).pending.summary).toBe('Add ? of variant ? to cart c');
+    expect(line.status).toBe(400);
+    expect((await line.json()).error).toBe('args');
   });
 
   test('a read with no grant is refused 409 and is not a pending write', async () => {
