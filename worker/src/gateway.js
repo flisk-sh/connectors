@@ -230,6 +230,35 @@ export function withDefaults(cap, input) {
 // Upstream statuses that are the caller's own input error, passed to the caller unchanged by the generic GET transport.
 const PASS_THROUGH_STATUS = new Set([400, 404, 422]);
 
+// Reads a response body as text, but never more than limit bytes: the read is cancelled as soon as the limit is passed and null is
+// answered. Throws if the stream fails mid-read.
+async function readBodyText(r, limit) {
+  if (!r.body || typeof r.body.getReader !== 'function') {
+    const text = await r.text();
+    return new TextEncoder().encode(text).byteLength > limit ? null : text;
+  }
+  const reader = r.body.getReader();
+  const parts = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    parts.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    all.set(p, at);
+    at += p.byteLength;
+  }
+  return new TextDecoder().decode(all);
+}
+
 async function runHttp(ctx, desc, cap, input) {
   const template = httpUrlOf(cap);
   const merged = withDefaults(cap, input);
@@ -264,13 +293,17 @@ async function runHttp(ctx, desc, cap, input) {
     if (PASS_THROUGH_STATUS.has(r.status)) return { status: r.status, body: { error: 'upstream', message } };
     return { status: 502, body: { error: 'upstream', message } };
   }
+  // A body over the limit is refused, never cut: a truncated JSON array would otherwise come back as {text} and look like a valid answer.
+  const declared = Number(r.headers && r.headers.get ? r.headers.get('content-length') : 0);
+  if (declared > HTTP_RESULT_LIMIT) return { status: 502, body: { error: 'upstream', message: 'upstream response too large' } };
   let text;
   try {
-    text = (await r.text()).slice(0, HTTP_RESULT_LIMIT);
+    text = await readBodyText(r, HTTP_RESULT_LIMIT);
   } catch {
     // The body stream failed mid-read (a reset, a timeout): an upstream problem, answered as a 502 and never a thrown error.
     return { status: 502, body: { error: 'upstream', message: 'upstream body unreadable' } };
   }
+  if (text === null) return { status: 502, body: { error: 'upstream', message: 'upstream response too large' } };
   let data;
   try {
     data = JSON.parse(text);

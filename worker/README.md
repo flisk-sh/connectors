@@ -167,7 +167,7 @@ Write and spend actions go through pending and approval first, then the same ada
 A capability whose `http` is `GET https://...` (an absolute URL, with `{param}` placeholders) on a `kind: "none"`
 connector runs without an adapter. The gateway fills each placeholder from `args` (URL-encoded, a missing one is
 400), sends one GET with `redirect: 'manual'`, and returns the JSON (or `{"text": ...}` for a non-JSON body). An
-upstream status other than 2xx is a 502. No other args are sent. Writes never take this path.
+upstream status other than 2xx is a 502. A body over 200 KB is a 502 too (`upstream response too large`), never cut short. No other args are sent. Writes never take this path.
 
 A kind `none` connector with no adapter must write its GET as an absolute https URL. A relative path such as `GET /api/x` is refused by `validate.mjs`, because the generic transport would answer 501 "not wired yet".
 

@@ -85,6 +85,20 @@ describe('the generic GET transport', () => {
     expect(calls[0].init.redirect).toBe('manual');
   });
 
+  test('a valid JSON body over 200 KB is never cut into {text}: it is a 502 upstream, and a JSON body under the limit is parsed', async () => {
+    const big = Array.from({ length: 200_000 }, (_, i) => ({ i, name: `item-${i}` }));
+    const h = harness({ catalog: catalog(), fetch: async () => json(big) });
+    const res = await h.post('/api/call', { connector: 'probe', action: 'lookup', args: { item: '1', q: 'a' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(502);
+    expect((await res.json()).message).toBe('upstream response too large');
+
+    const small = Array.from({ length: 2_000 }, (_, i) => ({ i }));
+    const h2 = harness({ catalog: catalog(), fetch: async () => json(small) });
+    const res2 = await h2.post('/api/call', { connector: 'probe', action: 'lookup', args: { item: '1', q: 'a' } }, { auth: await appAuth(['read']) });
+    expect(res2.status).toBe(200);
+    expect((await res2.json()).result.data).toEqual(small);
+  });
+
   test('an upstream 400, 404 or 422 is passed through with the same status, so a bad caller input is not reported as a 502', async () => {
     for (const status of [400, 404, 422]) {
       const h = harness({ catalog: catalog(), fetch: async () => new Response('bad', { status }) });
