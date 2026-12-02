@@ -118,8 +118,10 @@ async function recordPod(ctx, id, login) {
     .run();
 }
 
-async function forgetPod(ctx, id) {
-  await ctx.db.prepare('DELETE FROM fleet_pods WHERE id = ?').bind(id).run();
+// Only the caller's own row: a 404 from fleet for another login's pod must not delete that login's ledger row (the cron would then
+// never stop the pod).
+async function forgetPod(ctx, id, login) {
+  await ctx.db.prepare('DELETE FROM fleet_pods WHERE id = ? AND login = ?').bind(id, login).run();
 }
 // Every answer from fleet goes through this: any field, at any depth, whose name looks like a key, token, secret or password is dropped.
 export function withoutSecrets(value) {
@@ -276,7 +278,7 @@ export async function call({ action, args, env, fetch, login, db }) {
     case 'pod_stop': {
       const res = await fleetRaw(ctx, ROUTES.pod_stop[0], pod(ROUTES.pod_stop[1]), undefined, login);
       // Forgetting the row is best effort: if it fails, the cron calls pod_stop again later and fleet answers 404.
-      if (ctx.db && STOPPED.has(res.status)) await forgetPod(ctx, podId(input.id)).catch(() => null);
+      if (ctx.db && STOPPED.has(res.status)) await forgetPod(ctx, podId(input.id), login).catch(() => null);
       // 404 and 410 mean the pod was already gone: the stop the caller asked for has happened, so it is a success, not a 502.
       if (res.status === 404 || res.status === 410) return { stopped: podId(input.id), alreadyStopped: true };
       return answer(res);

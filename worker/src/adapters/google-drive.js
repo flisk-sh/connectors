@@ -12,6 +12,8 @@ const MY_DRIVE = 'https://drive.google.com/drive/my-drive';
 const TIMEOUT_MS = 5000;
 const MAX_TEXT = 200;
 const MAX_FILES = 10;
+const MAX_NAME = 300;
+const MAX_MIME = 100;
 const MAX_BODY_BYTES = 1024 * 1024;
 const FIELDS = 'files(id,name,mimeType,webViewLink,modifiedTime)';
 
@@ -27,12 +29,18 @@ function text(value, name) {
   return s;
 }
 
+// Upstream text is untrusted (a file name can hold anything). Control characters, bidi overrides, zero-width characters
+// and the BOM become spaces, and the value is cut by code point to max characters, the same as the other adapters.
+const UNSAFE_CHARS = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩﻿]/g;
+export const cleanText = (value, max) =>
+  Array.from(typeof value === 'string' ? value.replace(UNSAFE_CHARS, ' ') : '').slice(0, max).join('');
+
 // One Drive file as the gateway answers it.
 export function toFile(f) {
   return {
     id: typeof f.id === 'string' ? f.id : '',
-    name: typeof f.name === 'string' ? f.name : '',
-    mimeType: typeof f.mimeType === 'string' ? f.mimeType : '',
+    name: cleanText(f.name, MAX_NAME),
+    mimeType: cleanText(f.mimeType, MAX_MIME),
     url: typeof f.webViewLink === 'string' ? f.webViewLink : null,
     modifiedTime: typeof f.modifiedTime === 'string' ? f.modifiedTime : null,
   };
