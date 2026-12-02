@@ -1,5 +1,6 @@
 // Maps (maps.flisk.si, public and keyless, ADR 0107). Ported from chat's src/connectors.js (mcpCall, runMaps) and
 // src/widgets.js (dayout). Actions: find_place and directions (MCP tools/call on /mcp), day_out (GET /api/dayout).
+// Transport: the MAPS service binding when the platform gives one, else the gateway's fetch to MAPS_URL or the default.
 // Only data comes back, never Markdown: the client package (connectors/client/maps.js) formats it for apps.
 // The fetch is the one the gateway passes in, so tests stub it. Redirects are never followed.
 
@@ -22,6 +23,14 @@ const isHttpsLink = (u) => typeof u === 'string' && /^https:\/\//.test(u);
 function baseOf(env) {
   const v = env && typeof env.MAPS_URL === 'string' ? env.MAPS_URL : '';
   return /^https:\/\/[^\s]+$/.test(v) ? v.replace(/\/+$/, '') : BASE;
+}
+
+// The MAPS service binding (flisk-maps, ADR 0107) when the platform gives one: a Worker on the same zone cannot
+// fetch maps.flisk.si publicly, so the binding is the route. Without it, the fetch the gateway passes in.
+function transportOf(env, fetchImpl) {
+  const binding = env && env.MAPS;
+  if (binding && typeof binding.fetch === 'function') return (url, init) => binding.fetch(url, init);
+  return fetchImpl;
 }
 
 // One MCP tools/call. Answers may be JSON or an SSE stream ("data:" lines). A tool that reports isError is a notice
@@ -202,7 +211,7 @@ async function dayOut(input, ctx) {
 // The gateway calls this. action is the catalog id; anything else is refused.
 export async function call({ action, args, env, fetch: fetchImpl }) {
   const input = args && typeof args === 'object' ? args : {};
-  const ctx = { fetch: fetchImpl, base: baseOf(env) };
+  const ctx = { fetch: transportOf(env, fetchImpl), base: baseOf(env) };
   if (action === 'find_place') return findPlace(input, ctx);
   if (action === 'directions') return directions(input, ctx);
   if (action === 'day_out') return dayOut(input, ctx);
