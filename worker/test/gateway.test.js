@@ -175,6 +175,18 @@ describe('MCP endpoint', () => {
     expect(body).toEqual({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'invalid request' } });
   });
 
+  test('an id that is not a string, finite number or null is an Invalid Request with id null', async () => {
+    const h = harness({ fetch: createUpstream().fetch });
+    const auth = await appAuth(['read']);
+    for (const id of [{ a: 1 }, [1], true]) {
+      const res = await h.post('/mcp', { jsonrpc: '2.0', id, method: 'ping' }, { auth });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'invalid request' } });
+    }
+    const ok = await (await h.post('/mcp', { jsonrpc: '2.0', id: 1.5, method: 'ping' }, { auth })).json();
+    expect(ok).toEqual({ jsonrpc: '2.0', id: 1.5, result: {} });
+  });
+
   test('a batch made only of notifications still answers 202', async () => {
     const h = harness({ fetch: createUpstream().fetch });
     const res = await h.post('/mcp', [{ jsonrpc: '2.0', method: 'notifications/initialized' }], { auth: await appAuth(['read']) });

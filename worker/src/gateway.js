@@ -527,6 +527,10 @@ async function oneMessage(ctx, claims, msg) {
     return rpcError(msg && msg.id, -32600, 'invalid request');
   }
   if (msg.id === undefined) return null; // notification: no answer
+  // JSON-RPC 2.0 ids are a string, a number or null. Anything else (object, array, boolean) is an Invalid Request.
+  if (msg.id !== null && typeof msg.id !== 'string' && !(typeof msg.id === 'number' && Number.isFinite(msg.id))) {
+    return rpcError(null, -32600, 'invalid request');
+  }
   const { id, method, params } = msg;
   if (method === 'initialize') {
     return {
