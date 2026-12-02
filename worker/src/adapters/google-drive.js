@@ -27,13 +27,27 @@ function text(value, name) {
   return s;
 }
 
+// Keeps a link only when it is an https URL with no credentials. Any other scheme (javascript:, data:, http:) or
+// embedded user:password is dropped, so a caller that renders the link is never handed an executable or credentialed URL.
+export function safeLink(value) {
+  if (typeof value !== 'string') return null;
+  let u;
+  try {
+    u = new URL(value);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:' || u.username || u.password) return null;
+  return value;
+}
+
 // One Drive file as the gateway answers it.
 export function toFile(f) {
   return {
     id: typeof f.id === 'string' ? f.id : '',
     name: typeof f.name === 'string' ? f.name : '',
     mimeType: typeof f.mimeType === 'string' ? f.mimeType : '',
-    url: typeof f.webViewLink === 'string' ? f.webViewLink : null,
+    url: safeLink(f.webViewLink),
     modifiedTime: typeof f.modifiedTime === 'string' ? f.modifiedTime : null,
   };
 }
@@ -129,7 +143,7 @@ async function openFile(args, { fetch: fetchImpl, token }) {
   const q = `name = '${escapeQ(name)}' and trashed = false`;
   const j = await driveGet(fetchImpl, token, new URLSearchParams({ q, fields: 'files(webViewLink)', pageSize: '1' }));
   const first = Array.isArray(j.files) ? j.files[0] : null;
-  return { url: first && typeof first.webViewLink === 'string' ? first.webViewLink : null };
+  return { url: safeLink(first?.webViewLink) };
 }
 
 // Makes no call: the fixed My Drive URL.
