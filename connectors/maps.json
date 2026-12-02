@@ -4,7 +4,7 @@
   "origin": "https://maps.flisk.si",
   "auth": "none",
   "mcp": "https://maps.flisk.si/mcp",
-  "note": "maps.flisk.si: public and keyless (ADR 0107). No user grant, nothing in the vault. The adapter is worker/src/adapters/maps.js: find_place and directions are MCP tools/call on maps.flisk.si/mcp, day_out is GET /api/dayout. MAPS is the service binding to flisk-maps (worker/wrangler.toml), preferred when present. MAPS_URL is an https-only platform override for staging, used when there is no binding.",
+  "note": "maps.flisk.si: public and keyless (ADR 0107). No user grant, nothing in the vault. The adapter is worker/src/adapters/maps.js: find_place and directions are MCP tools/call on maps.flisk.si/mcp, day_out is GET /api/dayout. MAPS is the service binding to flisk-maps (worker/wrangler.toml); when present it carries the request in place of the public fetch. MAPS_URL is an https-only platform override for staging: it sets the base URL of every request, with or without the MAPS binding.",
   "platformEnv": ["MAPS", "MAPS_URL"],
   "capabilities": [
     {
