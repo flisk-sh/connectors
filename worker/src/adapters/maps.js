@@ -11,6 +11,8 @@ const PROFILES = ['car', 'bike', 'foot'];
 const KM = [5, 10, 25, 50, 100];
 const INTERESTS = ['rides', 'swimming', 'animals', 'museum', 'skating', 'christmas', 'fairytales', 'playground', 'bowling', 'active', 'sights'];
 const DAY_AHEAD_MAX = 60;
+const MAX_STEPS = 100;
+const STEP_TEXT_MAX = 200;
 
 const badInput = (message) => Object.assign(new Error(message), { status: 400 });
 const upstream = (message) => Object.assign(new Error(message), { status: 502 });
@@ -20,9 +22,10 @@ const upstreamFailure = (res, message) => (res.status === 429 ? rateLimited(mess
 // Cut by code points, so an emoji at the limit is kept whole rather than left as a lone surrogate.
 const str = (v, n) => (typeof v === 'string' ? Array.from(v.trim()).slice(0, n).join('') : '');
 // A request string checked against its documented limit: refused with a 400 when over, never cut short.
+// The limit counts characters (code points), so an emoji is one character, not the two UTF-16 units .length would count.
 const inputStr = (v, n, label) => {
   const s = typeof v === 'string' ? v.trim() : '';
-  if (s.length > n) throw badInput(`${label} must be 1 to ${n} characters`);
+  if (Array.from(s).length > n) throw badInput(`${label} must be 1 to ${n} characters`);
   return s;
 };
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -72,9 +75,10 @@ export async function mcpCall(fetchImpl, base, tool, args) {
     }
   }
   const out = j && j.result;
-  if (!out) throw upstream(str(j && j.error && j.error.message, 100) || 'no result');
+  // maps.flisk.si's error text is its own data: it is never passed on (a JSON-RPC error may carry any words), only a fixed phrase.
+  if (!out) throw upstream(j && j.error ? 'upstream returned an error' : 'no result');
   const text = (out.content || []).filter((c) => c && c.type === 'text').map((c) => c.text).join('\n');
-  if (out.isError) return { notice: text.slice(0, 300) || 'nothing found' };
+  if (out.isError) return { notice: str(text, 300) || 'nothing found' };
   let data = out.structuredContent;
   if (!data) {
     try {
@@ -97,10 +101,12 @@ async function directions(input, ctx) {
   if (r.notice) return { notice: r.notice };
   const lines = String(r.text || '').split('\n');
   const meters = (l) => Number((/\((\d+) m\)\s*$/.exec(l) || [])[1] || 0);
+  // Upstream routes can run to thousands of steps: at most MAX_STEPS come back, each text cut to STEP_TEXT_MAX.
+  // The metres are read from the full line before the text is cut.
   const steps = lines
     .filter((l) => /^\d+\. /.test(l))
-    .map((l) => l.replace(/^\d+\. /, ''))
-    .map((text) => ({ text, meters: meters(text) }));
+    .slice(0, MAX_STEPS)
+    .map((l) => ({ text: str(l.replace(/^\d+\. /, ''), STEP_TEXT_MAX), meters: meters(l.replace(/^\d+\. /, '')) }));
   const link = (lines.find((l) => l.startsWith('Open on the map:')) || '').replace('Open on the map:', '').trim();
   return {
     summary: str(lines[0], 200),
@@ -216,9 +222,10 @@ async function dayOut(input, ctx) {
   const d = await r.json().catch(() => null);
   // 400, 404 and 422 are the caller's input (an unknown place, a bad parameter): the upstream message goes back as a 400.
   // Any other non-2xx is the upstream failing, so it stays a 502.
-  if (!r.ok && [400, 404, 422].includes(r.status)) throw badInput(str(d && d.error, 200) || 'maps.flisk.si refused the request');
+  // The upstream text is not passed on (it is untrusted, and is not wrapped): the caller gets a fixed phrase.
+  if (!r.ok && [400, 404, 422].includes(r.status)) throw badInput('maps.flisk.si refused the request');
   if (r.status === 429) throw upstreamFailure(r, 'HTTP 429');
-  if (!r.ok) throw upstream(d && d.error ? `maps.flisk.si: ${str(d.error, 200)}` : 'maps.flisk.si did not answer');
+  if (!r.ok) throw upstream('maps.flisk.si answered with an error');
   if (!d || !Array.isArray(d.places)) throw upstream('maps.flisk.si sent no places');
 
   return {

@@ -18,6 +18,9 @@ export function adminQueryArgs(input) {
     if (!ADMIN_QUERY_KEYS.has(key)) throw bad(`admin_query takes project, query and variables; ${key} is not one of them`);
   }
   if (input.query !== undefined && typeof input.query !== 'string') throw bad('query must be a GraphQL document string');
+  if (input.variables !== undefined && (typeof input.variables !== 'object' || input.variables === null || Array.isArray(input.variables))) {
+    throw bad('variables must be an object');
+  }
   const out = { operation: 'AdminQuery', project: input.project, query: input.query };
   if (input.variables !== undefined) out.variables = input.variables;
   return out;
@@ -74,6 +77,12 @@ function pinnedArgs(action, input) {
   const cap = (Array.isArray(desc.capabilities) ? desc.capabilities : []).find((c) => c.id === action);
   const pinned = cap && cap.input ? cap.input.operation : undefined;
   if (typeof pinned !== 'string') return input;
+  // The pass-through reads forward only the keys their catalog input names (same rule as admin_query): an unnamed key such as
+  // Query is never sent upstream, because the gateway's mutation check does not scan it.
+  const allowed = new Set(Object.keys(cap.input));
+  for (const key of Object.keys(input)) {
+    if (!allowed.has(key)) throw bad(`${key} is not an input of ${action}`);
+  }
   if (input.operation !== undefined && input.operation !== pinned) throw bad(`operation is fixed to ${pinned} for ${action}`);
   return { ...input, operation: pinned };
 }

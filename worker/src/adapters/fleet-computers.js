@@ -112,13 +112,21 @@ const LEDGER_HOURS = 2;
 // fleet answers these to a pod_stop when the pod is stopped or was already gone: the row is then no longer needed.
 const STOPPED = new Set([200, 404, 410]);
 
+// A fleet answer can name a pod id that another login already owns (a hostile or buggy fleet). The upsert only takes a row
+// this login owns: a foreign-owned id changes no row, and that throws, so the caller stops the new pod and the other row stays.
 async function recordPod(ctx, id, login) {
   const now = new Date();
   const until = new Date(now.getTime() + LEDGER_HOURS * 3600_000).toISOString();
-  await ctx.db
-    .prepare('INSERT OR REPLACE INTO fleet_pods (id, login, url, created, until) VALUES (?, ?, NULL, ?, ?)')
+  const res = await ctx.db
+    .prepare(
+      'INSERT INTO fleet_pods (id, login, url, created, until) VALUES (?, ?, NULL, ?, ?) ' +
+        'ON CONFLICT(id) DO UPDATE SET url = NULL, created = excluded.created, until = excluded.until ' +
+        'WHERE fleet_pods.login = excluded.login',
+    )
     .bind(id, login, now.toISOString(), until)
     .run();
+  const changed = res && res.meta ? res.meta.changes : (res && res.changes) || 0;
+  if (changed === 0) throw new Error('fleet_pods id is owned by another login');
 }
 
 // Only the caller's own row: a 404 from fleet for another login's pod must not delete that login's ledger row (the cron would then
