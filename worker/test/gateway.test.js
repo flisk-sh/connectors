@@ -20,7 +20,7 @@ describe('read actions', () => {
     const up = createUpstream();
     const h = harness({ fetch: up.fetch });
     await seeded(h, { ...GRANT, access: 'access-1' });
-    for (const args of [{ query: 'mutation { x }' }, { query: 'query { a }  SUBSCRIPTION s' }, { nested: { q: ['ok', 'Mutation'] } }]) {
+    for (const args of [{ query: 'mutation { x }' }, { query: 'query { a }  SUBSCRIPTION s' }, { nested: { document: ['ok', 'Mutation'] } }]) {
       const res = await h.post('/api/call', { connector: NAME, action: 'items_list', args }, { auth: await appAuth(['read']) });
       expect(res.status).toBe(400);
     }
