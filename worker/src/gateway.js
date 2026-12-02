@@ -8,6 +8,7 @@
 //   http     kind none, a read, and "http" is "GET https://..." (an absolute catalog URL, {param} filled from args)
 //   none     anything else: 501 not wired yet
 
+import { UNSAFE_SUMMARY_CHARS } from './unsafe-chars.js';
 import { encodeUtf8, bytesToB64url } from './base64url.js';
 import { ConnectionError, readToken } from './oauth.js';
 import { runTool, toolFailure, withDeadline } from './upstream.js';
@@ -435,7 +436,6 @@ const guestMayRun = (desc, cap) => cap.access === 'read' && (desc.kind === 'none
 // Args are the caller's own text, so each value is cut short; a missing value shows as "?". Null when the capability has no template.
 // Cuts are by code point (Array.from), never by UTF-16 unit, so an emoji on the cut is not left as a lone surrogate.
 // Controls (C0, DEL, C1), bidi overrides and isolates, line separators and zero-width characters: shown as spaces in an approval line.
-const UNSAFE_SUMMARY_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2028\u2029\u2060\u2066-\u2069\ufeff]/g;
 
 export function summaryOf(cap, input) {
   if (typeof cap.summary !== 'string' || !cap.summary) return null;

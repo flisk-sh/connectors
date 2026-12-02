@@ -5,6 +5,7 @@
 // Thor computes every price and total. This file only writes the numbers Thor sent down as text. It never adds,
 // multiplies or taxes, and a money value it cannot read gives '' (no price) rather than a guessed one.
 import { THOR_DOCUMENTS } from './thor-documents.js';
+import { UNSAFE_SUMMARY_CHARS } from './unsafe-chars.js';
 
 export const TIMEOUT_MS = 12000;
 export const MAX_RESPONSE_BYTES = 512 * 1024;
@@ -27,7 +28,9 @@ const NO_CONTROL = /^[^\u0000-\u001f\u007f]+$/;
 const charCount = (v) => Array.from(v).length;
 export const idOk = (v) => typeof v === 'string' && charCount(v) >= 1 && charCount(v) <= 200 && NO_CONTROL.test(v);
 export const cursorOk = (v) => typeof v === 'string' && charCount(v) >= 1 && charCount(v) <= 500 && NO_CONTROL.test(v);
-const clip = (s, n) => String(s ?? '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+// Product text is cut to n characters after unsafe characters (controls, bidi, zero-width) become spaces, so a shop owner or upstream cannot
+// make a name read differently from what it says.
+const clip = (s, n) => String(s ?? '').replace(UNSAFE_SUMMARY_CHARS, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 const https = (u) => {
   try {
     const x = new URL(String(u));
