@@ -164,9 +164,12 @@ async function postMessage(args, { fetch: fetchImpl, token }) {
   };
 }
 
+// The gate (ADR 0105 step 1): true only when the Worker env has SLACK_ENABLED set to 'true'. The connect routes use it too.
+export const enabled = (env) => Boolean(env) && env.SLACK_ENABLED === 'true';
+
 // The gateway calls this. action is the catalog id; anything else is refused.
 export async function call({ action, args, env, fetch: fetchImpl, token }) {
-  if (!env || env.SLACK_ENABLED !== 'true') throw fail(503, 'Slack is not enabled yet');
+  if (!enabled(env)) throw fail(503, 'Slack is not enabled yet');
   const input = args && typeof args === 'object' ? args : {};
   const ctx = { fetch: fetchImpl, token };
   if (action === 'search_messages') return searchMessages(input, ctx);
