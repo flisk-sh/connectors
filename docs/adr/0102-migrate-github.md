@@ -34,6 +34,11 @@ Phrase parsers: they move to `connectors/client/github.js` as a shared client pa
 
 Stays in chat (presentation only): rendering the markdown card from the structured result, `web/src/Settings.jsx` GitHub panel text, `web/src/Plugins.jsx` row, the `github` event in `web/src/events.js:61`, the per-day connector quota (`src/index.js:849`), and calling the gateway with an app token. Chat keeps the runner (`src/loop.js`) that decides when a computer gets credentials, but not how GitHub is called.
 
+## Progress
+
+- Done (connectors PR for the GitHub App): `worker/src/adapters/github-app.js` has the signature check, App JWT, installation token, the review reads (`get_pr_diff`, `get_collaborator_permission`), the two write actions, and the webhook intake `handle_webhook`. The route `POST /webhooks/github-app` (`worker/src/webhooks.js`) is off unless `GITHUB_APP_ENABLED=1`.
+- Open: the review model call (interim, needs an AI-key connector), the review prompt and comment shaping (chat's `src/review.js`), the `auto_repos` store for automatic reviews, the Fleet run for `review run`, and posting the review from a webhook. Posting a review from a webhook would skip the pending-approval path, so it waits for the ruling in Consequences. The App is not registered yet.
+
 ## Migration steps
 
 1. Connectors repo only: add `connectors/github.json`, `connectors/github-app.json`, both adapters, and their tests. Nothing in chat changes. Ships alone.
