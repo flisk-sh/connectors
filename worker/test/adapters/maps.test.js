@@ -146,6 +146,21 @@ describe('directions', () => {
     expect(s.seen[0].body.params.arguments.profile).toBe('car');
   });
 
+  test('at most 100 steps, each cut to 200 characters', async () => {
+    const many = ['Route', ...Array.from({ length: 150 }, (_, i) => `${i + 1}. ${'x'.repeat(300)} (7 m)`)].join('\n');
+    const s = stub({ [MCP]: () => json(rpc(many)) });
+    const out = await call({ action: 'directions', args: { from: 'A', to: 'B' }, env, fetch: s.fetch });
+    expect(out.steps.length).toBe(100);
+    for (const step of out.steps) {
+      expect(step.text.length).toBe(200);
+      expect(step.meters).toBe(7);
+    }
+    const huge = ['Route', ...Array.from({ length: 20000 }, () => '1. Turn left onto street N (5 m)')].join('\n');
+    const h = stub({ [MCP]: () => json(rpc(huge)) });
+    const big = await call({ action: 'directions', args: { from: 'A', to: 'B' }, env, fetch: h.fetch });
+    expect(big.steps.length).toBe(100);
+  });
+
   test('a tool notice comes back as a notice', async () => {
     const s = stub({ [MCP]: () => json(rpc('No route between these places', { isError: true })) });
     expect(await call({ action: 'directions', args: { from: 'A', to: 'B' }, env, fetch: s.fetch })).toEqual({ notice: 'No route between these places' });

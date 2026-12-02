@@ -11,6 +11,8 @@ const PROFILES = ['car', 'bike', 'foot'];
 const KM = [5, 10, 25, 50, 100];
 const INTERESTS = ['rides', 'swimming', 'animals', 'museum', 'skating', 'christmas', 'fairytales', 'playground', 'bowling', 'active', 'sights'];
 const DAY_AHEAD_MAX = 60;
+const MAX_STEPS = 100;
+const STEP_TEXT_MAX = 200;
 
 const badInput = (message) => Object.assign(new Error(message), { status: 400 });
 const upstream = (message) => Object.assign(new Error(message), { status: 502 });
@@ -97,10 +99,12 @@ async function directions(input, ctx) {
   if (r.notice) return { notice: r.notice };
   const lines = String(r.text || '').split('\n');
   const meters = (l) => Number((/\((\d+) m\)\s*$/.exec(l) || [])[1] || 0);
+  // Upstream routes can run to thousands of steps: at most MAX_STEPS come back, each text cut to STEP_TEXT_MAX.
+  // The metres are read from the full line before the text is cut.
   const steps = lines
     .filter((l) => /^\d+\. /.test(l))
-    .map((l) => l.replace(/^\d+\. /, ''))
-    .map((text) => ({ text, meters: meters(text) }));
+    .slice(0, MAX_STEPS)
+    .map((l) => ({ text: str(l.replace(/^\d+\. /, ''), STEP_TEXT_MAX), meters: meters(l.replace(/^\d+\. /, '')) }));
   const link = (lines.find((l) => l.startsWith('Open on the map:')) || '').replace('Open on the map:', '').trim();
   return {
     summary: str(lines[0], 200),
