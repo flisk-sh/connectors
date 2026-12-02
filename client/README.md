@@ -41,7 +41,7 @@ Package exports: `./*` maps to `./*.js`. So `.../weather` is `weather.js` and `.
 | `notion.js` | `parseNotionCommand(text)` | `save to notion`, `save X to notion`, `search notion for X`, `create a notion page titled X`. Returns `{cmd: 'save-to-notion' \| 'search-notion' \| 'create-page', ...}` or `null`. Page creation needs approval in the gateway. |
 | `google-drive.js` | `parseGdriveCommand(text)` | `open my drive`, `search drive for X`, `open drive file X`. Returns `{cmd: "open-drive"}`, `{cmd: "search-drive", query}`, `{cmd: "open-file", target}` or `null`. The app then calls `google-drive.search_files`, `open_file` or `open_drive`. |
 | `lookup.js` | `wikiFor(task)`, `wikiSearchUrl(task)`, `related(title, task)`, `about(page, task)`, `keepSources(pages, task)` | The pure rules that pick which Wikipedia pages may ground an answer (ADR 0108). No network: the `web-search.lookup` action does the fetch and uses these rules. |
-| `widgets.js` | `cleanWeb`, `cleanWeather`, `cleanChart`, `cleanGrow`, `cleanDayout`, `cleanWidget(raw)`, `weatherSummary(data)`, `servicesCard(stdout)` | Input checks for the chat widgets (ADR 0112) and the text of a weather or services card. No network. `chart` has no connector. |
+| `widgets.js` | `cleanWeb`, `cleanWeather`, `cleanChart`, `cleanServices`, `cleanGrow`, `cleanDayout`, `cleanWidget(raw)`, `WIDGET_KINDS`, `weatherSummary(data)`, `servicesCard(stdout)` | Input checks for the chat widgets (ADR 0112) and the text of a weather or services card. No network. `chart` has no connector. |
 
 A parser is for a fixed command. It is not for free text: a model reads free text and calls the gateway directly.
 Adding a parser means one file here, one test file next to it, and nothing in the Worker.

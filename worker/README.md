@@ -9,15 +9,28 @@ GraphQL shape.
 
 | Route | Auth | What it does |
 | --- | --- | --- |
-| `GET /api/connections` | App token, `read` | Lists every connector with this user's status (`connected`, `needs_reconnect`, `not_connected`, `available`). |
-| `POST /api/call` | App token, scope by action | Body `{connector, action, args}`. Read answers 200 now; write or spend answers 202 with a pending id. |
+Every route is listed below. "App token" means `Authorization: App <fa1 token>` with the scope named; "guest" means an
+`anon-` login (see App token), which may only read kind `none` connectors.
+
+| Route | Auth | What it does |
+| --- | --- | --- |
+| `GET /api/connections` | App token, `read`; guest allowed (kind `none` only) | Lists connectors with this user's status (`connected`, `needs_reconnect`, `not_connected`, `available`). |
+| `POST /api/call` | App token, scope by the action's `access` (`read`, `write` or `spend`); guest reads of kind `none` only | Body `{connector, action, args}`. Read answers 200 now; write or spend answers 202 with a pending id. |
 | `POST /api/pending/<id>/approve` | App token, `approve`, same login | Runs a pending call once. Expired (more than 10 minutes) or used: 410. |
+| `POST /api/revoke` | App token, `manage` | Revokes one connector's grant. Body `{connector}`; unknown connector: 404. |
 | `POST /api/revoke-all` | App token, `manage` | Revokes every grant of this login. |
-| `POST /mcp` | App token, `read` | JSON-RPC MCP server with exactly three tools: `list_connections`, `describe`, `call`. |
-| `POST /connect/<name>/start` | form `t` (App token, `manage`) and `return` | Top-level navigation. Answers 302 to the provider's authorize page (PKCE S256). |
-| `POST /connect/<name>/done` | `s` (state, in the URL) and login's form field `flisk_<connect>_grant` | Login-brokered connectors only (kind `user-key`, auth `login.flisk.si`, e.g. `commerce`). Login posts the grant back; answers 303 to the return URL. |
-| `GET /oauth/<name>/callback` | provider redirect | Checks the state, exchanges the code (no client secret), stores the grant, answers 303 to `return?connected=<name>`. |
+| `POST /mcp` | App token, `read`; guest allowed (kind `none` only) | JSON-RPC MCP server with exactly three tools: `list_connections`, `describe`, `call`. |
+| `POST /connect/<name>/start` | form `t` (App token, `manage`) and `return` | Top-level navigation. Answers 302 to the provider's authorize page (PKCE S256). For a login-brokered connector (kind `user-key`, auth `login.flisk.si`, e.g. `commerce`) it answers 302 to login instead. |
+| `POST /connect/<name>/done?s=<state>` | No App token. Login's form post; the grant is in the field `flisk_<connect>_grant` (dashes become underscores, must start with `t1.`) | Login-brokered connectors only. Stores the grant for the login that started the connect; answers 303 to the return URL. Any other connector: 404. |
+| `GET /oauth/<name>/callback` | provider redirect (`state` checked) | Exchanges the code (no client secret), stores the grant, answers 303 to `return?connected=<name>`. |
 | `GET /oauth/<name>-client.json` | none | The public OAuth client metadata. Its `client_id` is its own URL. |
+| `GET /embed` | none | The "My connections" widget page (see Widget below). Sends no cookies. |
+| `POST /embed/api/connections` | fa1 token in the JSON body `{"t": ...}`, `read` scope; `Origin` must be `https://connectors.flisk.si` | The widget's list call. Same answer as `GET /api/connections`. |
+| `POST /webhooks/github-app` | `X-Hub-Signature-256` checked against `GITHUB_APP_WEBHOOK_SECRET` | GitHub App webhook. 404 unless `GITHUB_APP_ENABLED` is `1`; 401 on a bad signature; 202 with the adapter's decision. See the GitHub App webhook section. |
+
+Any other path answers 404. Any other method on a listed route answers 405.
+
+Cron: `scheduled()` runs hourly (`0 * * * *`). See Fleet cleanup below. It is not a route.
 
 Rules that hold on every route:
 
@@ -27,8 +40,12 @@ Rules that hold on every route:
 - Actions with `returnsSecret: true` are never exposed. Read actions whose args mention `mutation` or
   `subscription` are refused 400.
 - An action runs through its adapter (`src/adapters/<name>.js`), an OAuth MCP tool (`mcpTool`), or the generic
-  GET transport (kind `none`, see Adapters). An action with none of these answers 501 `not wired yet`, so
-  platform connectors (`fleet`, `host`, `google-maps`) answer 501 until their adapters land.
+  GET transport (kind `none`, see Adapters). An action with none of these answers 501 `{"error": "not wired yet"}`
+  (gateway.js, first match wins). It means the action has no code path yet: nothing is run, and no pending row is
+  made for it. A connector with no adapter (for example the platform connectors `host` and `google-maps`) answers 501
+  this way for every action. On `/api/pending/<id>/approve` a pending action with no path is marked `failed` and answers 501 too.
+- A write or spend action never runs on `/api/call`. It answers 202 with a pending id, and `POST /api/pending/<id>/approve`
+  runs it once. A second approve answers 410.
 
 ## Secrets
 
@@ -38,8 +55,50 @@ Set with `bunx wrangler@4 secret put <NAME>`. Never commit them.
   needs it. There is never an empty-string key.
 - `APP_SECRETS`: JSON object `{"chat": "...", "account": "...", "build": "...", "code": "..."}`, one HMAC
   secret per app. It verifies the `fa1` app tokens.
+- `FLEET_SERVICE_SECRET`: bearer secret for fleet (`fleet-computers` adapter and the hourly cleanup). It must equal fleet's
+  `CHAT_SERVICE_SECRET` (ADR 0110). Missing: the adapter answers 503 and the cleanup does nothing. Set it with `bunx wrangler@4 secret put FLEET_SERVICE_SECRET`; the value is never in this repo.
+- `GITHUB_APP_ID`, `GITHUB_APP_KEY`, `GITHUB_APP_WEBHOOK_SECRET`: see the GitHub App webhook section.
 
 The D1 binding is `DB` (database `flisk-connectors`, migration `migrations/0001_init.sql`).
+
+## Env flags and vars
+
+Set in the Worker's environment, not in code. `wrangler.toml` `[vars]` holds only `PUBLIC_ORIGIN`.
+
+| Name | Kind | Value | Effect |
+| --- | --- | --- | --- |
+| `PUBLIC_ORIGIN` | var (in `wrangler.toml`) | `https://connectors.flisk.si` | Declared in `wrangler.toml`. No file in `src/` reads it. |
+| `FLEET_CLEANUP_ENABLED` | var (not in `wrangler.toml`) | exactly `1` | Turns on the hourly fleet cleanup. Any other value, or unset, makes the cron a no-op. ADR 0110, step 2. |
+| `FLEET_URL` | var, optional | an `https://` URL | Overrides fleet's base URL for staging. Any other value falls back to `https://fleet.flisk.si`. |
+| `FLEET_SERVICE_SECRET` | secret | (never shown) | Bearer for fleet; see Secrets. |
+| `GITHUB_APP_ENABLED` | var | exactly `1` | Turns on `POST /webhooks/github-app`. Unset: 404. |
+| `MAPS` | service binding (`wrangler.toml`) | to `flisk-maps` | The maps connector's route to maps.flisk.si. |
+| `DB` | D1 binding (`wrangler.toml`) | `flisk-connectors` | Grants, pending rows, `fleet_pods`, `auto_repos`. |
+
+Rate-limit variables (`MAPS_RATE_PER_IP_PER_MIN` and the others) land with PR #44. They are not in this repo yet and are not documented here.
+
+## Fleet cleanup (ADR 0110, step 2)
+
+`scheduled()` in `src/index.js` runs hourly (`crons = ["0 * * * *"]` in `wrangler.toml`). It calls `cleanFleetPods` in
+`src/fleet-cleanup.js` only when `FLEET_CLEANUP_ENABLED` is exactly `1`. Then:
+
+- It reads at most 25 due rows of `fleet_pods` (`until` before now, oldest first).
+- For each row it calls fleet directly as the row's owner: `x-on-behalf-of` is the row's login, and the bearer is `FLEET_SERVICE_SECRET`. No gateway, no pending.
+- A row is deleted when fleet answers 200, 404 or 410. Any other answer, or a network failure, keeps the row for the next run.
+- If `FLEET_SERVICE_SECRET` or the `DB` binding is missing, the run calls nothing and keeps every row.
+
+## Commerce publish stubs (ADR 0106)
+
+`product_publish` and `product_update` (connector `commerce`, access `write`) are real write actions with a summary line
+for the shop owner, but Thor's write API is not confirmed. The adapter (`src/adapters/commerce.js`) answers them with
+501 `thor_write_api_unconfirmed` and never calls Thor. The operation names `ProductPublish` and `ProductUpdate` are placeholders.
+
+A caller sees this through the gateway:
+
+- `POST /api/call`: 202 with a pending id, like any write.
+- `POST /api/pending/<id>/approve`: 502 `{"error": "upstream", "message": "thor_write_api_unconfirmed"}`. The pending row is marked `failed`.
+
+The 501 is seen only inside the adapter. The gateway maps an adapter error that is not 400 or 401 to 502 (see ADR 0106).
 
 ## App token (fa1)
 
