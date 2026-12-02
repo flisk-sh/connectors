@@ -145,6 +145,31 @@ async function readUpstream(ctx, desc, cap, login, args) {
   return out;
 }
 
+// Runs the adapter's checkWrite (when it has one) with the token the call would use. Resolves to null when the write can go ahead, or to the
+// response to send now: 400 for args Linear would refuse, 409 when the token is refused (the connection then needs a reconnect).
+async function checkWriteOf(ctx, desc, cap, login, input, { force = false } = {}) {
+  const adapter = adapterOf(desc.name);
+  if (!adapter || typeof adapter.checkWrite !== 'function') return null;
+  const needsToken = usesUserToken(desc) && cap.needsToken !== false;
+  const token = needsToken ? await userToken(ctx, desc, login, { force }) : null;
+  try {
+    await adapter.checkWrite({ action: cap.id, args: input, env: platformEnvOf(desc, ctx.env), fetch: ctx.deps.fetch, token, login, connector: desc.name });
+    return null;
+  } catch (err) {
+    const status = err && typeof err.status === 'number' ? err.status : 0;
+    const message = String((err && err.message) || '').slice(0, 200);
+    if (status === 401 && token !== null) {
+      if (!force && desc.kind === 'oauth') return checkWriteOf(ctx, desc, cap, login, input, { force: true });
+      await markNeedsReconnect(ctx.db, login, desc.name, 'upstream rejected the token', ctx.deps.now());
+      return refusedBody('needs_reconnect');
+    }
+    if (status === 400) return { status: 400, body: { error: 'args', message } };
+    if (status === 503) return { status: 503, body: { error: 'unavailable', message } };
+    if (status === 504) return { status: 504, body: { error: 'timeout', message } };
+    return { status: 502, body: { error: 'upstream', message: message || 'adapter failed' } };
+  }
+}
+
 // An adapter call. The adapter may throw an Error with status 400 (bad input), 401 (token refused), 501 (not wired)
 // or 503 (connector not enabled yet, e.g. a GDRIVE_ENABLED gate) or 504 (upstream timed out). Those pass through; any other status is a 502 upstream.
 // A refused token is refreshed once (oauth), then the connection needs a reconnect.
@@ -388,6 +413,9 @@ export async function runCall(ctx, claims, connector, action, args) {
   // Refused up front, the same as a read: nobody is asked to approve a call that cannot run (it would burn the pending row).
   const refused = await connectionRefusal(ctx, desc, cap, claims.login);
   if (refused) return refusedBody(refused);
+  // An adapter that can tell now that the write would fail (checkWrite) is asked before the row is parked: a refusal is answered here.
+  const checked = await checkWriteOf(ctx, desc, cap, claims.login, input);
+  if (checked) return checked;
   // The adapter's normalized args are what is stored, hashed and later run, so the approval matches the call.
   const stored = normalizedArgsOf(connector, action, input);
   const id = bytesToB64url(crypto.getRandomValues(new Uint8Array(18)));
