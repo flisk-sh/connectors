@@ -1,7 +1,8 @@
 // Linear (GraphQL at api.linear.app). Ported from chat's src/connectors.js runLinear (ADR 0101).
 // Reads: list_my_issues (MyIssues), get_issue (GetIssue). Writes: create_issue, close_issue, assign_issue.
 // Every query and mutation is pinned here by name: the catalog names the read operations, nothing else goes upstream.
-// A write gets checkWrite first: one read for the team a create uses, so a refusal is answered before anything is parked.
+// A write gets checkWrite first: the reads its call would make (the create's team, the close's or assign's issue, the assign's person),
+// so a refusal is answered before anything is parked.
 // The gateway runs writes only after the person approves them (pending), then calls this adapter once.
 // The fetch is the one the gateway passes in, so tests stub it. Redirects are never followed.
 
@@ -162,29 +163,29 @@ async function issueForWrite(ctx, id) {
   return d.issue;
 }
 
-async function closeIssue(args, ctx) {
-  const id = issueKey(args.key);
-  const n = await issueForWrite(ctx, id);
-  if (n.state?.type === 'completed') return { identifier: n.identifier, state: n.state.name || 'Done', alreadyDone: true };
+// The state a close moves the issue to: null when it is already completed. Refused 400 when the issue's team has no completed state.
+// Shared by checkWrite (request time) and closeIssue (approve time).
+function closeTarget(n) {
+  if (n.state?.type === 'completed') return null;
   const states = n.team?.states?.nodes || [];
   const done = states.find((x) => x.type === 'completed' && /^done$/i.test(x.name)) || states.find((x) => x.type === 'completed');
   if (!done) throw badInput(`${n.identifier} has no done state in its team.`);
+  return done;
+}
+
+async function closeIssue(args, ctx) {
+  const id = issueKey(args.key);
+  const n = await issueForWrite(ctx, id);
+  const done = closeTarget(n);
+  if (!done) return { identifier: n.identifier, state: n.state?.name || 'Done', alreadyDone: true };
   const u = await gql(ctx.fetch, ctx.token, 'UpdateIssue', { id: n.id, input: { stateId: done.id } });
   if (!u.issueUpdate?.success) throw new Error('Linear did not change the issue.');
   return { identifier: n.identifier, state: done.name, alreadyDone: false };
 }
 
-// "me" is the signed-in person. A name is matched against active users: one match, or one exact name, is taken.
-// An empty "to" clears the assignee.
-async function assignIssue(args, ctx) {
-  const id = issueKey(args.key);
-  const to = clip(typeof args.to === 'string' ? args.to.trim() : '', MAX_NAME);
-  const n = await issueForWrite(ctx, id);
-  if (!to) {
-    const u = await gql(ctx.fetch, ctx.token, 'UpdateIssue', { id: n.id, input: { assigneeId: null } });
-    if (!u.issueUpdate?.success) throw new Error('Linear did not change the issue.');
-    return { identifier: n.identifier, assignee: null };
-  }
+// The person an assign names. "me" is the signed-in person. A name is matched against active users: one match, or one exact name, is taken.
+// Refused 400 when nobody or more than one person matches. Shared by checkWrite (request time) and assignIssue (approve time).
+async function resolvePerson(ctx, to) {
   let people;
   if (/^me$/i.test(to)) {
     people = [(await gql(ctx.fetch, ctx.token, 'Viewer')).viewer].filter(Boolean);
@@ -196,6 +197,20 @@ async function assignIssue(args, ctx) {
   if (!one) {
     throw badInput(people.length ? `More than one person matches "${to}": ${people.map((x) => x.name).join(', ')}. Use the full name.` : `Nobody in Linear matches "${to}".`);
   }
+  return one;
+}
+
+// "me" is the signed-in person. A name is matched against active users (resolvePerson). An empty "to" clears the assignee.
+async function assignIssue(args, ctx) {
+  const id = issueKey(args.key);
+  const to = clip(typeof args.to === 'string' ? args.to.trim() : '', MAX_NAME);
+  const n = await issueForWrite(ctx, id);
+  if (!to) {
+    const u = await gql(ctx.fetch, ctx.token, 'UpdateIssue', { id: n.id, input: { assigneeId: null } });
+    if (!u.issueUpdate?.success) throw new Error('Linear did not change the issue.');
+    return { identifier: n.identifier, assignee: null };
+  }
+  const one = await resolvePerson(ctx, to);
   const u = await gql(ctx.fetch, ctx.token, 'UpdateIssue', { id: n.id, input: { assigneeId: one.id } });
   if (!u.issueUpdate?.success) throw new Error('Linear did not change the issue.');
   return { identifier: n.identifier, assignee: one.name };
@@ -229,16 +244,27 @@ export function approvalSummary(action, args) {
   return null;
 }
 
-// The gateway calls this before a write is parked, with the same token the call would use. It reads what the write needs (the team of a
-// create) and throws 400 when Linear would refuse it, so nobody approves a line that cannot succeed. Reads and the other writes need no
-// read here and return nothing.
+// The gateway calls this before a write is parked, with the same token the call would use. It makes the same reads the call makes before
+// its write (the team of a create; the issue and the person of an assign; the issue and its done state of a close) and throws 400 when
+// Linear would refuse it, so nobody approves a line that cannot succeed. Reads and the actions it does not check return nothing.
 export async function checkWrite({ action, args, fetch: fetchImpl, token }) {
-  if (action !== 'create_issue') return;
+  if (action !== 'create_issue' && action !== 'close_issue' && action !== 'assign_issue') return;
   const input = args && typeof args === 'object' ? args : {};
   if (!token) throw reconnect();
-  const title = typeof input.title === 'string' ? input.title.trim() : '';
-  if (!title) throw badInput('title is required');
-  await resolveTeam({ fetch: fetchImpl, token }, input);
+  const ctx = { fetch: fetchImpl, token };
+  if (action === 'create_issue') {
+    const title = typeof input.title === 'string' ? input.title.trim() : '';
+    if (!title) throw badInput('title is required');
+    await resolveTeam(ctx, input);
+    return;
+  }
+  const n = await issueForWrite(ctx, issueKey(input.key));
+  if (action === 'close_issue') {
+    closeTarget(n);
+    return;
+  }
+  const to = clip(typeof input.to === 'string' ? input.to.trim() : '', MAX_NAME);
+  if (to) await resolvePerson(ctx, to);
 }
 
 // The gateway calls this. action is the catalog id; anything else is refused. token is the user's Linear token.

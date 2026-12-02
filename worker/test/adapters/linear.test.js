@@ -163,9 +163,9 @@ describe('create_issue', () => {
     await expect(out).rejects.toThrow('Your Linear account has no team to create an issue in.');
   });
 
-  test('checkWrite makes no read for the other writes', async () => {
+  test('checkWrite makes no read for an action it does not check', async () => {
     const s = stub({});
-    await expect(checkWrite({ action: 'close_issue', args: { key: 'ENG-1' }, fetch: s.fetch, token: TOKEN })).resolves.toBeUndefined();
+    await expect(checkWrite({ action: 'get_issue', args: { key: 'ENG-1' }, fetch: s.fetch, token: TOKEN })).resolves.toBeUndefined();
     expect(s.calls.length).toBe(0);
   });
 
@@ -201,6 +201,74 @@ describe('create_issue', () => {
       CreateIssue: () => ({ data: { issueCreate: { success: false, issue: null } } }),
     });
     await expect(out).rejects.toThrow('Linear did not create the issue.');
+  });
+});
+
+// Regression: a close or assign that cannot succeed is refused at request time by checkWrite, the same way a create is, so it is never parked.
+describe('checkWrite refuses a close or assign that Linear would refuse', () => {
+  const base = { id: 'i1', identifier: 'ENG-12', title: 'Fix login', url: 'u', state: { type: 'started', name: 'In Progress' }, team: { states: { nodes: [{ id: 's2', name: 'Done', type: 'completed' }] } } };
+  const check = (action, args, routes) => {
+    const s = stub(routes);
+    return { s, out: checkWrite({ action, args, fetch: s.fetch, token: TOKEN }) };
+  };
+
+  test('assign to a name nobody matches is refused 400 with the same message the approval gives', async () => {
+    const { s, out } = check('assign_issue', { key: 'ENG-12', to: 'Zzz Nobody' }, {
+      IssueForUpdate: () => ({ data: { issue: base } }),
+      FindUsers: () => ({ data: { users: { nodes: [] } } }),
+    });
+    await expect(out).rejects.toMatchObject({ status: 400, message: 'Nobody in Linear matches "Zzz Nobody".' });
+    expect(s.calls.some((c) => c.op === 'UpdateIssue')).toBe(false);
+  });
+
+  test('assign to an ambiguous name is refused 400 at request time', async () => {
+    const { out } = check('assign_issue', { key: 'ENG-12', to: 'Anna' }, {
+      IssueForUpdate: () => ({ data: { issue: base } }),
+      FindUsers: () => ({ data: { users: { nodes: [{ id: 'a', name: 'Anna K' }, { id: 'b', name: 'Anna Z' }] } } }),
+    });
+    await expect(out).rejects.toMatchObject({ status: 400, message: 'More than one person matches "Anna": Anna K, Anna Z. Use the full name.' });
+  });
+
+  test('assign to a name with one match, to "me", or to nobody passes', async () => {
+    await expect(check('assign_issue', { key: 'ENG-12', to: 'Anna Kowalski' }, {
+      IssueForUpdate: () => ({ data: { issue: base } }),
+      FindUsers: () => ({ data: { users: { nodes: [{ id: 'u-anna', name: 'Anna Kowalski' }] } } }),
+    }).out).resolves.toBeUndefined();
+    await expect(check('assign_issue', { key: 'ENG-12', to: 'me' }, {
+      IssueForUpdate: () => ({ data: { issue: base } }),
+      Viewer: () => ({ data: { viewer: { id: 'u-me', name: 'Anna' } } }),
+    }).out).resolves.toBeUndefined();
+    const cleared = check('assign_issue', { key: 'ENG-12', to: '' }, { IssueForUpdate: () => ({ data: { issue: base } }) });
+    await expect(cleared.out).resolves.toBeUndefined();
+    expect(cleared.s.calls.some((c) => c.op === 'FindUsers')).toBe(false);
+  });
+
+  test('assign on a key that does not exist is refused 400', async () => {
+    const { out } = check('assign_issue', { key: 'ENG-404', to: 'Anna' }, {
+      IssueForUpdate: () => ({ status: 200, body: { data: null, errors: [{ message: 'Entity not found: Issue' }] } }),
+    });
+    await expect(out).rejects.toMatchObject({ status: 400, message: 'Linear has no issue ENG-404.' });
+  });
+
+  test('close on a key that does not exist is refused 400 at request time', async () => {
+    const { out } = check('close_issue', { key: 'ENG-404' }, {
+      IssueForUpdate: () => ({ status: 200, body: { data: null, errors: [{ message: 'Entity not found: Issue' }] } }),
+    });
+    await expect(out).rejects.toMatchObject({ status: 400, message: 'Linear has no issue ENG-404.' });
+  });
+
+  test('close on an issue whose team has no done state is refused 400', async () => {
+    const { out } = check('close_issue', { key: 'ENG-12' }, {
+      IssueForUpdate: () => ({ data: { issue: { ...base, team: { states: { nodes: [] } } } } }),
+    });
+    await expect(out).rejects.toMatchObject({ status: 400, message: 'ENG-12 has no done state in its team.' });
+  });
+
+  test('close on an open issue with a done state passes, and so does one already completed', async () => {
+    await expect(check('close_issue', { key: 'ENG-12' }, { IssueForUpdate: () => ({ data: { issue: base } }) }).out).resolves.toBeUndefined();
+    await expect(check('close_issue', { key: 'ENG-12' }, {
+      IssueForUpdate: () => ({ data: { issue: { ...base, state: { type: 'completed', name: 'Done' }, team: { states: { nodes: [] } } } } }),
+    }).out).resolves.toBeUndefined();
   });
 });
 

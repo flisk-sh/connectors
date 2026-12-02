@@ -107,4 +107,23 @@ describe('linear through the gateway', () => {
     const badKey = await h.post('/api/call', { connector: 'linear', action: 'close_issue', args: { key: 'not-a-key' } }, { auth });
     expect(badKey.status).toBe(400);
   });
+
+  test('an assign to a name nobody matches is refused 400 at the request and never parked', async () => {
+    const log = [];
+    const fetch = async (url, init) => {
+      const body = JSON.parse(init.body);
+      const op = /^(?:query|mutation) (\w+)/.exec(body.query)[1];
+      log.push(op);
+      if (op === 'IssueForUpdate') return json({ data: { issue: { id: 'i1', identifier: 'ENG-12', title: 'Fix login', url: 'u', state: { type: 'started', name: 'Todo' }, team: { states: { nodes: [] } } } } });
+      if (op === 'FindUsers') return json({ data: { users: { nodes: [] } } });
+      throw new Error(`must not reach ${op}`);
+    };
+    const h = harness({ catalog: createCatalog(CATALOG), fetch });
+    await saveGrant(h.db, ENV, 'alice', 'linear', GRANT, NOW);
+    const res = await h.post('/api/call', { connector: 'linear', action: 'assign_issue', args: { key: 'ENG-12', to: 'Zzz Nobody' } }, { auth: await appAuth(['write']) });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'args', message: 'Nobody in Linear matches "Zzz Nobody".' });
+    expect(log).toEqual(['IssueForUpdate', 'FindUsers']);
+    expect((await h.db.prepare('SELECT COUNT(*) AS n FROM pending').first()).n).toBe(0);
+  });
 });
