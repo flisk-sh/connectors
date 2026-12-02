@@ -103,11 +103,15 @@ function createPageArgs(args) {
 
 // The line a person reads before approving a create-page (stored on the pending record, ADR 0110). Pure: no fetch. Bad args throw
 // 400 (status) so the gateway answers 400 and never parks them. Other actions return null (the catalog's summary is used).
+// The title in the approval line, quoted. A double quote or a backslash in the title is written as an escape (\u0022 for a quote), so the
+// only quote marks on the line are the two around the title and a title cannot read as a second parent.
+const quoteTitle = (title) => `"${title.replace(/[\\"]/g, (c) => (c === '\\' ? '\\\\' : '\\u0022'))}"`;
+
 export function approvalSummary(action, args) {
   if (action !== 'create-page') return null;
   const { title, parentId } = createPageArgs(args && typeof args === 'object' ? args : {});
   const where = parentId ? `under page ${parentId}` : 'under the first page shared with the Flisk integration';
-  return `Create a Notion page titled "${title}" ${where}`;
+  return `Create a Notion page titled ${quoteTitle(title)} ${where}`;
 }
 
 // A write: the gateway runs it only after the person approves the pending action.
