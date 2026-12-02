@@ -52,10 +52,20 @@ async function discoverStore(fetchImpl, token, input) {
   return { project, data: jsonOf(result) };
 }
 
+// The GraphQL operation a pass-through read runs is the one its catalog capability pins (input.operation, ADR 0004). The caller may
+// repeat it, never change it: any other value is refused 400 before the upstream call, and the pinned value is what goes upstream.
+function pinnedArgs(action, input) {
+  const cap = (Array.isArray(desc.capabilities) ? desc.capabilities : []).find((c) => c.id === action);
+  const pinned = cap && cap.input ? cap.input.operation : undefined;
+  if (typeof pinned !== 'string') return input;
+  if (input.operation !== undefined && input.operation !== pinned) throw bad(`operation is fixed to ${pinned} for ${action}`);
+  return { ...input, operation: pinned };
+}
+
 export async function call({ action, args, token, fetch: fetchImpl }) {
   const input = args && typeof args === 'object' ? args : {};
   if (!token) throw bad('This connection has no token.');
-  if (action in PASS_THROUGH) return mcp(fetchImpl, token, PASS_THROUGH[action], input);
+  if (action in PASS_THROUGH) return mcp(fetchImpl, token, PASS_THROUGH[action], pinnedArgs(action, input));
   if (action === 'discover_store') return discoverStore(fetchImpl, token, input);
   throw bad(`unknown thor action: ${action}`);
 }
