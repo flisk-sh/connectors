@@ -175,6 +175,34 @@ describe('MCP endpoint', () => {
     expect(body).toEqual({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'invalid request' } });
   });
 
+  test('an id that is not a string, finite number or null is answered with id null', async () => {
+    const h = harness({ fetch: createUpstream().fetch });
+    const auth = await appAuth(['read']);
+    const bodies = [
+      [0],
+      [false],
+      { jsonrpc: '2.0', id: { a: 1 }, method: 'ping' },
+      { jsonrpc: '2.0', id: [1], method: 'ping' },
+    ];
+    for (const body of bodies) {
+      const body2 = await (await h.post('/mcp', body, { auth })).json();
+      const replies = Array.isArray(body2) ? body2 : [body2];
+      expect(replies.length).toBe(1);
+      expect(replies[0].id).toBe(null);
+      expect(replies[0].error.code).toBe(-32600);
+    }
+  });
+
+  test('string, numeric and null ids are echoed on results', async () => {
+    const h = harness({ fetch: createUpstream().fetch });
+    const auth = await appAuth(['read']);
+    for (const id of ['abc', 7, null]) {
+      const res = await (await h.post('/mcp', { jsonrpc: '2.0', id, method: 'ping' }, { auth })).json();
+      expect(res.id).toBe(id);
+      expect(res.result).toEqual({});
+    }
+  });
+
   test('a batch made only of notifications still answers 202', async () => {
     const h = harness({ fetch: createUpstream().fetch });
     const res = await h.post('/mcp', [{ jsonrpc: '2.0', method: 'notifications/initialized' }], { auth: await appAuth(['read']) });
@@ -201,6 +229,18 @@ describe('MCP endpoint', () => {
     expect(res.result.isError).toBe(false);
     expect(JSON.parse(res.result.content[0].text).pending.action).toBe('items_remove');
     expect(up.state.toolCalls.length).toBe(0);
+  });
+
+  test('tools/call without params or without a tool name says which is missing, not unknown tool', async () => {
+    const h = harness({ fetch: createUpstream().fetch });
+    const auth = await appAuth(['read']);
+    const noParams = await (await h.post('/mcp', { jsonrpc: '2.0', id: 6, method: 'tools/call' }, { auth })).json();
+    expect(noParams.id).toBe(6);
+    expect(noParams.error.code).toBe(-32602);
+    expect(noParams.error.message).toBe('missing params');
+    const noName = await (await h.post('/mcp', { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { arguments: {} } }, { auth })).json();
+    expect(noName.error.code).toBe(-32602);
+    expect(noName.error.message).toBe('missing tool name');
   });
 
   test('an unknown tool is a JSON-RPC error; the endpoint needs the read scope', async () => {
@@ -273,6 +313,17 @@ describe('refresh', () => {
     expect(tokens.access_token).toBe('gho_ok');
     expect(tokens.expires_in).toBeNull();
   });
+
+  test('a token endpoint that never answers is abandoned, so the exchange fails fast with a 504, not forever', async () => {
+    // Honors the abort signal like fetch does; without a timeout on the token call this promise never settles.
+    const fetchImpl = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(init.signal.reason));
+      });
+    const started = Date.now();
+    await expect(exchangeCode(DESC, { fetchImpl, code: 'c', verifier: 'v' })).rejects.toMatchObject({ status: 504 });
+    expect(Date.now() - started).toBeLessThan(15000);
+  }, 20000);
 
   test('a refused refresh marks the connector needs_reconnect (409) and the list says so', async () => {
     const up = createUpstream({

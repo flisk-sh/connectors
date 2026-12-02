@@ -426,6 +426,51 @@ describe('read (a public page or feed, with the private-address guard)', () => {
   });
 });
 
+describe('upstream bodies are capped while they are read', () => {
+  const MB = 1024 * 1024;
+  // A body of `count` megabytes, made on demand. `state.pulled` counts the megabytes the adapter actually took from it.
+  const bigBody = (count, state) => {
+    const chunk = new Uint8Array(MB).fill(0x61);
+    let sent = 0;
+    return new ReadableStream({
+      pull(controller) {
+        if (sent >= count) return controller.close();
+        sent++;
+        state.pulled = sent;
+        controller.enqueue(chunk);
+      },
+    });
+  };
+  const bigAnswer = (count, state, type = 'application/json') => new Response(bigBody(count, state), { status: 200, headers: { 'content-type': type } });
+
+  test('a 60 MB search answer is a 502 "upstream too large", and the rest of it is never read', async () => {
+    const state = { pulled: 0 };
+    const fetch = async () => bigAnswer(60, state);
+    await expect(call({ action: 'search', args: { query: 'bun' }, env: {}, fetch })).rejects.toMatchObject({ status: 502, message: 'upstream too large' });
+    expect(state.pulled).toBeLessThanOrEqual(3);
+  });
+
+  test('a 20 MB page through read is a 502 "upstream too large", not a 200 cut to 6000 characters', async () => {
+    const state = { pulled: 0 };
+    const fetch = async () => bigAnswer(20, state, 'text/html');
+    await expect(call({ action: 'read', args: { url: 'https://example.com/big' }, env: {}, resolve: publicDns, fetch })).rejects.toMatchObject({ status: 502, message: 'upstream too large' });
+    expect(state.pulled).toBeLessThanOrEqual(3);
+  });
+
+  test('a 60 MB answer from a mentions source is a 502 "upstream too large", and the rest is never read', async () => {
+    const state = { pulled: 0 };
+    const fetch = async () => bigAnswer(60, state);
+    await expect(call({ action: 'mentions', args: { name: 'flisk.sh' }, env: {}, fetch })).rejects.toMatchObject({ status: 502, message: 'upstream too large' });
+    expect(state.pulled).toBeLessThanOrEqual(12);
+  });
+
+  test('an answer just under the cap is still read whole', async () => {
+    const answer = json({ items: [{ full_name: 'x/y', html_url: 'https://github.com/x/y', description: 'the x/y tool' }] });
+    const out = await call({ action: 'mentions', args: { name: 'x/y' }, env: {}, fetch: async (u) => (hostOf(u) === 'api.github.com' ? answer : new Response('none', { status: 500 })) });
+    expect(out.map((m) => m.title)).toEqual(['GitHub: x/y']);
+  });
+});
+
 describe('dispatch', () => {
   test('an unknown action is a 400', async () => {
     await expect(call({ action: 'delete', args: {}, env: {}, fetch: async () => json({}) })).rejects.toMatchObject({ status: 400 });

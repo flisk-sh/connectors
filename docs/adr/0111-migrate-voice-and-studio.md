@@ -27,7 +27,7 @@ Five catalog entries. Kinds follow ADR 0001-0008.
 | `ocr` | platform | `read_text` (access read; `files` in, text out) | `worker/src/adapters/ocr.js` (AI binding, PDF extraction; the adapter is only for the PDF parser and the AI call) |
 | `alexa` | platform | none. Ingress only: `POST /alexa`, `GET /alexa/voice` | `worker/src/adapters/alexa.js` |
 | `citable` | none | `check` (access read, http `GET https://citable.flisk.si/api/check`) | catalog file only, no adapter |
-| `studio` | none | `open_editor`, `open_pdf_tools` (access read, return `{url}`, no http) | catalog file only, plus `connectors/client/studio.js` |
+| `studio` | none | `open_editor`, `open_pdf_tools` (access read, return `{url}`; the http line is a path only and the transport never calls it) | `worker/src/adapters/studio.js` (answers `{url}`), `connectors/studio.json`, plus `connectors/client/studio.js` |
 
 - `grow` is not a connector. Its catalog text becomes a `studio`-style link entry under `connectors/catalog/grow.json` with kind none, and `uses: citable.check` is a gateway composition, not a call from chat.
 - `upscale` is not migrated. Delete it (see steps).
@@ -69,7 +69,7 @@ Each step ships alone. Flags are environment variables on chat; "live" means pro
 - Edge adapter: `ssml` escaping and locale map, `secMsGec` stable across a 300 s window, `speakStream` hedge with a fake `open` and a fake `backup` (existing `open`/`backup` injection points in `tts.js:115`).
 - Alexa adapter: `intentOf` cases, `sign` round trip, `MAX_VOICE` limit, wrong skill id 403, request older than 150 s rejected.
 - OCR adapter: `extractPdfText` on a flate PDF and a non-PDF, `parseOcrCommand` phrase table, 3 MB image cap.
-- Catalog contract: each `connectors/catalog/*.json` validates against the schema; `studio` and `grow` have no `http` and no adapter; `citable` has `access: read`.
+- Catalog contract: each `connectors/catalog/*.json` validates against the schema; ``studio` has a path-only `http` line that is never invoked and the `studio.js` adapter answers `{url}`; `grow` has no `http` and no adapter; `citable` has `access: read`.
 - Gateway contract: `voice.speak` returns `audio/mpeg` with the `server-timing` header.
 - Chat: one test that `GET /voice` returns 403 for `sec-fetch-site: cross-site` and 401 without a session, and still does after the flag flips.
 

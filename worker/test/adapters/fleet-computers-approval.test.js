@@ -29,7 +29,7 @@ describe('approvalSummary for pod_create (spend)', () => {
   });
 
   test('bad args throw 400 and no summary is made', () => {
-    for (const args of [{ cpu: 0 }, { ram: 'big' }, { public: 'yes' }, { order: ['Bad Id!'] }, { provider: 'Not Valid' }]) {
+    for (const args of [{ cpu: 0 }, { cpu: 2.5, ram: 4.5 }, { ram: 4.5 }, { ram: 'big' }, { public: 'yes' }, { order: ['Bad Id!'] }, { provider: 'Not Valid' }]) {
       expect(() => approvalSummary('pod_create', args)).toThrow();
       try {
         approvalSummary('pod_create', args);

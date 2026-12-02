@@ -14,8 +14,8 @@
       "access": "spend",
       "http": "POST /v1/pods",
       "input": {
-        "cpu": "optional: vCPUs, 1 to 16, default 2",
-        "ram": "optional: GB of memory, 1 to 64, default 4",
+        "cpu": "optional: whole vCPUs, 1 to 16, default 2",
+        "ram": "optional: whole GB of memory, 1 to 64, default 4",
         "public": "optional: true (default) so a port can later get a public link",
         "order": "optional: provider ids to try, in this order",
         "provider": "optional: this provider only (sent as order with one entry)"
