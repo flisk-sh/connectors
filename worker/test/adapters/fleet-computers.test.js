@@ -209,6 +209,14 @@ describe('pod_stop, pod_list (write and read)', () => {
     await expect(run('pod_stop', { id: 'p9' }, ENV, stub(() => json({}, 500)).fetch)).rejects.toMatchObject({ status: 502 });
   });
 
+  for (const status of [404, 410]) {
+    test(`stop: fleet answers ${status} because the pod is already gone, so it is a stop, not a 502`, async () => {
+      const s = stub(() => new Response(null, { status }));
+      expect(await run('pod_stop', { id: 'p9' }, ENV, s.fetch)).toEqual({ stopped: 'p9', alreadyStopped: true });
+      expect(s.calls[0].method).toBe('DELETE');
+    });
+  }
+
   test('list: all pods, or the status filter when given', async () => {
     const s = stub(() => json({ pods: [{ id: 'p1' }] }));
     expect(await run('pod_list', {}, ENV, s.fetch)).toEqual({ pods: [{ id: 'p1' }] });
