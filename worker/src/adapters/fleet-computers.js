@@ -92,7 +92,8 @@ function safePrice(row) {
 // Connected means fleet says so; a key in the answer is never copied.
 const isConnected = (v) => v === true || (v !== null && typeof v === 'object' && (v.connected === true || v.status === 'connected'));
 
-async function podCreate(ctx, input, login) {
+// The body fleet gets for pod_create, checked. Pure: no call is made, so the approval summary can use it too.
+export function podCreateBody(input) {
   const body = {
     cpu: num(input.cpu, 'cpu', 1, 16, 2),
     ram: num(input.ram, 'ram', 1, 64, 4),
@@ -108,7 +109,44 @@ async function podCreate(ctx, input, login) {
     if (typeof input.provider !== 'string' || !PROVIDER_ID.test(input.provider)) throw bad('provider must be one provider id');
     body.order = [input.provider];
   }
-  return fleet(ctx, 'POST', ROUTES.pod_create[1], body, login);
+  return body;
+}
+
+async function podCreate(ctx, input, login) {
+  return fleet(ctx, 'POST', ROUTES.pod_create[1], podCreateBody(input), login);
+}
+
+// The line a person reads before approving a write or spend (stored on the pending record, ADR 0110).
+// Pure: it checks the args the way the call does and throws 400 for bad args, so a bad request is never parked for approval.
+export function approvalSummary(action, args) {
+  const input = args && typeof args === 'object' ? args : {};
+  switch (action) {
+    case 'pod_create': {
+      const b = podCreateBody(input);
+      const where = b.order ? `providers in this order: ${b.order.join(', ')}` : 'the first provider fleet can use';
+      const link = b.public ? 'a public link may be added later' : 'no public link';
+      return `Start a sandbox computer with ${b.cpu} vCPU and ${b.ram} GB RAM on ${where}; ${link}. Cost: the provider bills it while it runs; stop it with pod_stop. Prices: the providers action.`;
+    }
+    case 'pod_run':
+      return `Run a shell command in pod ${podId(input.id)} (it stops after 60 seconds): ${text(input.command, 'command', 8000).slice(0, 200)}`;
+    case 'pod_write_file': {
+      const id = podId(input.id);
+      const path = text(input.path, 'path', 512);
+      if (typeof input.content !== 'string') throw bad('content must be text');
+      const bytes = ENCODER.encode(input.content).length;
+      if (bytes > MAX_CONTENT_BYTES) throw bad('content is over 256 KB: write it in parts');
+      return `Write ${bytes} bytes to ${path} in pod ${id}`;
+    }
+    case 'pod_share': {
+      const port = input.port;
+      if (!Number.isInteger(port) || port < 1 || port > 65535) throw bad('port must be a whole number from 1 to 65535');
+      return `Give port ${port} of pod ${podId(input.id)} a public link`;
+    }
+    case 'pod_stop':
+      return `Stop pod ${podId(input.id)}; anything running in it ends`;
+    default:
+      return null;
+  }
 }
 
 async function podShare(ctx, input, login) {

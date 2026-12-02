@@ -1,7 +1,7 @@
 // A tiny in-memory stand-in for the Cloudflare D1 binding, backed by bun:sqlite.
 // Supports prepare(sql).bind(...).first() / .all() / .run(), plus exec for the migration.
 import { Database } from 'bun:sqlite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -9,7 +9,7 @@ const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), '..', 'migratio
 
 export function createFakeD1() {
   const db = new Database(':memory:');
-  db.exec(readFileSync(join(MIGRATIONS, '0001_init.sql'), 'utf8'));
+  for (const f of readdirSync(MIGRATIONS).filter((x) => x.endsWith('.sql')).sort()) db.exec(readFileSync(join(MIGRATIONS, f), 'utf8'));
   const prepare = (sql) => {
     const make = (params) => ({
       bind: (...more) => make(more),

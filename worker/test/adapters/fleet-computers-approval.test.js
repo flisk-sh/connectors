@@ -1,0 +1,77 @@
+// The approval line (ADR 0110) that the gateway stores on a pending pod_create, pod_run, pod_write_file, pod_share or pod_stop.
+// Pure: no fetch is made here. Bad args throw 400 so the gateway never parks them.
+import { describe, expect, test } from 'bun:test';
+import { approvalSummary, podCreateBody } from '../../src/adapters/fleet-computers.js';
+
+describe('approvalSummary for pod_create (spend)', () => {
+  test('names the machine size, the cost and how to stop it', () => {
+    const line = approvalSummary('pod_create', {});
+    expect(line).toContain('2 vCPU');
+    expect(line).toContain('4 GB RAM');
+    expect(line).toContain('bills it while it runs');
+    expect(line).toContain('pod_stop');
+    expect(line).toContain('public link');
+  });
+
+  test('lists the providers in the order they will be tried', () => {
+    const line = approvalSummary('pod_create', { cpu: 8, ram: 16, order: ['e2b', 'daytona'] });
+    expect(line).toContain('8 vCPU and 16 GB RAM');
+    expect(line).toContain('providers in this order: e2b, daytona');
+  });
+
+  test('a private computer says there is no public link', () => {
+    expect(approvalSummary('pod_create', { public: false })).toContain('no public link');
+  });
+
+  test('the summary never names a key or token field', () => {
+    const line = approvalSummary('pod_create', { provider: 'upstash' });
+    expect(line).not.toMatch(/key|token|secret|password/i);
+  });
+
+  test('bad args throw 400 and no summary is made', () => {
+    for (const args of [{ cpu: 0 }, { ram: 'big' }, { public: 'yes' }, { order: ['Bad Id!'] }, { provider: 'Not Valid' }]) {
+      expect(() => approvalSummary('pod_create', args)).toThrow();
+      try {
+        approvalSummary('pod_create', args);
+      } catch (err) {
+        expect(err.status).toBe(400);
+      }
+    }
+  });
+
+  test('podCreateBody gives the body fleet receives, with defaults', () => {
+    expect(podCreateBody({})).toEqual({ cpu: 2, ram: 4, public: true });
+    expect(podCreateBody({ provider: 'e2b' })).toEqual({ cpu: 2, ram: 4, public: true, order: ['e2b'] });
+  });
+});
+
+describe('approvalSummary for the other write actions', () => {
+  test('pod_stop names the pod', () => {
+    expect(approvalSummary('pod_stop', { id: 'p9' })).toBe('Stop pod p9; anything running in it ends');
+  });
+
+  test('pod_run quotes the command and cuts it to 200 characters', () => {
+    const long = 'echo '.repeat(100);
+    const line = approvalSummary('pod_run', { id: 'p1', command: long });
+    expect(line.startsWith('Run a shell command in pod p1 (it stops after 60 seconds): echo')).toBe(true);
+    expect(line.length).toBeLessThan(300);
+  });
+
+  test('pod_write_file gives the path and the byte count', () => {
+    expect(approvalSummary('pod_write_file', { id: 'p1', path: 'app/a.txt', content: 'héllo' })).toBe('Write 6 bytes to app/a.txt in pod p1');
+  });
+
+  test('pod_write_file over 256 KB is 400', () => {
+    expect(() => approvalSummary('pod_write_file', { id: 'p1', path: 'a', content: 'x'.repeat(256 * 1024 + 1) })).toThrow();
+  });
+
+  test('pod_share checks the port', () => {
+    expect(approvalSummary('pod_share', { id: 'p1', port: 3000 })).toBe('Give port 3000 of pod p1 a public link');
+    expect(() => approvalSummary('pod_share', { id: 'p1', port: 0 })).toThrow();
+  });
+
+  test('a read action has no approval line', () => {
+    expect(approvalSummary('pod_list', {})).toBeNull();
+    expect(approvalSummary('connections', {})).toBeNull();
+  });
+});
