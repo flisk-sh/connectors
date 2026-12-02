@@ -133,3 +133,18 @@ describe('a Thor tool that reports an error (isError) is a 502 upstream, not a s
     expect(s.tools.map((t) => t.name)).toEqual(['list_projects']);
   });
 });
+
+describe('a Thor that never answers is a 504 upstream timeout, not a 502', () => {
+  test('admin_query with a silent upstream times out at the MCP deadline as a 504', async () => {
+    const fetch = () => new Promise(() => {});
+    let err;
+    try {
+      await call({ action: 'admin_query', args: { query: 'x' }, token: TOKEN, fetch });
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeDefined();
+    expect(err.status).toBe(504);
+    expect(err.message).toBe('upstream timeout');
+  }, 20000);
+});

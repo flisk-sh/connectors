@@ -14,11 +14,13 @@ const bad = (message) => Object.assign(new Error(message), { status: 400 });
 // Read-only: the words "mutation" and "subscription" are refused by the gateway for every read, and this query uses neither.
 export const DISCOVER_QUERY = 'query DiscoverStore { stores { nodes { id name } } priceChannels { nodes { id name currencyCode countryCodes } } }';
 
-// One MCP tools/call. A refused token is 401 (the gateway refreshes once, then asks for a reconnect); anything else upstream is 502,
+// One MCP tools/call. A refused token is 401 (the gateway refreshes once, then asks for a reconnect); a Thor that never answers
+// within the MCP deadline is 504 (the gateway passes it through); anything else upstream is 502,
 // including a tool that answers isError (Thor rejected the call), which carries Thor's own message.
 async function mcp(fetchImpl, token, tool, args) {
   const out = await runTool(desc, fetchImpl, token, tool, args);
   if (out.status === 401) throw Object.assign(new Error('upstream rejected the token'), { status: 401 });
+  if (out.status === 504) throw Object.assign(new Error('upstream timeout'), { status: 504 });
   if (out.status !== 200) throw Object.assign(new Error(out.error || `upstream HTTP ${out.status}`), { status: 502 });
   const failure = toolFailure(out.result);
   if (failure !== null) throw Object.assign(new Error(failure), { status: 502 });
