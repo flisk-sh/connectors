@@ -167,7 +167,13 @@ Write and spend actions go through pending and approval first, then the same ada
 A capability whose `http` is `GET https://...` (an absolute URL, with `{param}` placeholders) on a `kind: "none"`
 connector runs without an adapter. The gateway fills each placeholder from `args` (URL-encoded, a missing one is
 400), sends one GET with `redirect: 'manual'`, and returns the JSON (or `{"text": ...}` for a non-JSON body). An
-upstream status other than 2xx is a 502. No other args are sent. Writes never take this path.
+upstream status other than 2xx is a 502 (except 400, 404, 422 and 429, which pass through). No other args are sent. Writes never take this path.
+
+Time limits (upstream.js, gateway.js): the generic GET gives the upstream 10 seconds for the whole answer, headers and body.
+The MCP run (one `initialize`, `notifications/initialized` and `tools/call`, used by OAuth MCP tools and the thor adapter)
+shares one 12-second deadline. Past either limit the caller gets `504 {"error": "upstream", "message": "upstream timeout"}`
+with `no-store`, and nothing hangs, even when the upstream or the fetch ignores the abort signal. Adapters set their own
+limits (for example `AbortSignal.timeout`). The MCP limit is `RUN_TOOL_TIMEOUT_MS` and the GET limit is `HTTP_TIMEOUT_MS`.
 
 A kind `none` connector with no adapter must write its GET as an absolute https URL. A relative path such as `GET /api/x` is refused by `validate.mjs`, because the generic transport would answer 501 "not wired yet".
 
@@ -247,6 +253,7 @@ before `bun test` on a fresh checkout. `bun test` alone fails until they exist.
   expiry, tampered args, the three MCP tools, and refresh on 401 and on expiry.
 - `test/embed.test.js` covers the `/embed` headers, the origin allow-list in the page script, and the body-token route.
 - `test/index.test.js`, `test/vault.test.js`, `test/app-token.test.js` and `test/catalog.test.js` cover the core.
+- `test/upstream-deadline.test.js` covers the time limits: a silent MCP upstream and a silent GET upstream are 504 in bounded time.
 - `test/transport.test.js` covers the generic GET transport and the weather adapter through the gateway. `test/adapters/weather.test.js` covers the weather adapter alone.
 
 ## GitHub App webhook (ADR 0102)

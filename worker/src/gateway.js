@@ -10,7 +10,7 @@
 
 import { encodeUtf8, bytesToB64url } from './base64url.js';
 import { ConnectionError, accessToken } from './oauth.js';
-import { runTool, toolFailure } from './upstream.js';
+import { runTool, toolFailure, withDeadline } from './upstream.js';
 import { listConnections } from './connections.js';
 import { publicCapabilities } from './catalog.js';
 import { json, NO_STORE, SIGN_IN } from './http.js';
@@ -238,18 +238,21 @@ async function runHttp(ctx, desc, cap, input) {
   if (filled.invalid) return { status: 400, body: { error: 'args', message: `${filled.invalid} is not valid text` } };
   const bad = enumError(cap, merged);
   if (bad) return { status: 400, body: { error: 'args', message: bad } };
+  const signal = AbortSignal.timeout(HTTP_TIMEOUT_MS);
+  const timedOut = { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
   let r;
   try {
-    r = await ctx.deps.fetch(filled.url, {
-      method: 'GET',
-      headers: { accept: 'application/json' },
-      redirect: 'manual',
-      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
-    });
+    r = await withDeadline(
+      signal,
+      ctx.deps.fetch(filled.url, {
+        method: 'GET',
+        headers: { accept: 'application/json' },
+        redirect: 'manual',
+        signal,
+      }),
+    );
   } catch (e) {
-    if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) {
-      return { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
-    }
+    if (signal.aborted) return timedOut;
     return { status: 502, body: { error: 'upstream', message: 'upstream unreachable' } };
   }
   if (!r.ok) {
@@ -266,9 +269,10 @@ async function runHttp(ctx, desc, cap, input) {
   }
   let text;
   try {
-    text = (await r.text()).slice(0, HTTP_RESULT_LIMIT);
+    text = (await withDeadline(signal, r.text())).slice(0, HTTP_RESULT_LIMIT);
   } catch {
-    // The body stream failed mid-read (a reset, a timeout): an upstream problem, answered as a 502 and never a thrown error.
+    // The body stream stalled past the deadline: a 504. Any other mid-read failure (a reset) is an upstream problem, a 502. Never a thrown error.
+    if (signal.aborted) return timedOut;
     return { status: 502, body: { error: 'upstream', message: 'upstream body unreadable' } };
   }
   let data;
@@ -293,6 +297,7 @@ async function execute(ctx, desc, cap, login, input) {
   if (transport === 'http') return runHttp(ctx, desc, cap, input);
   if (transport === 'mcp') {
     const out = await readUpstream(ctx, desc, cap, login, input);
+    if (out.status === 504) return { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
     if (out.error) return { status: 502, body: { error: 'upstream', message: out.error } };
     const failure = toolFailure(out.result);
     if (failure !== null) return { status: 502, body: { error: 'upstream', message: failure } };
