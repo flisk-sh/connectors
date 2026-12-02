@@ -10,6 +10,11 @@ compatibility_date = "2026-11-01"
 [vars]
 PUBLIC_ORIGIN = "https://connectors.flisk.si"
 
+# maps.flisk.si for the maps connector (ADR 0107). A Worker on the same zone cannot fetch it publicly, so the binding is the route.
+[[services]]
+binding = "MAPS"
+service = "flisk-maps"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "flisk-connectors"

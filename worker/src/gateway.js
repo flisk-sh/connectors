@@ -75,11 +75,14 @@ export function transportOf(desc, cap) {
 // Kinds whose adapter or MCP call carries the user's own token from the vault.
 const usesUserToken = (desc) => desc.kind === 'oauth' || desc.kind === 'user-key';
 
-// The platform keys an adapter may see: only the names the connector lists in platformEnv.
+// The platform keys an adapter may see: only the names the connector lists in platformEnv. A name may also be a
+// service binding (an object with fetch, e.g. MAPS for flisk-maps, ADR 0107); those are passed as they are.
 export function platformEnvOf(desc, env) {
   const out = {};
   for (const name of Array.isArray(desc.platformEnv) ? desc.platformEnv : []) {
-    if (typeof name === 'string' && env && typeof env[name] === 'string') out[name] = env[name];
+    if (typeof name !== 'string' || !env) continue;
+    const v = env[name];
+    if (typeof v === 'string' || (v && typeof v.fetch === 'function')) out[name] = v;
   }
   return out;
 }
