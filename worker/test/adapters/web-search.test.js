@@ -288,6 +288,18 @@ describe('read (a public page or feed, with the private-address guard)', () => {
     });
   });
 
+  test('numeric and named character references in a page are decoded, nbsp included', async () => {
+    const fetch = async () => html('<html><body><p>Hello &amp; &lt;world&gt; &#1055;&#1088;&#1080;&#1074;&#1110;&#1090;. It&#8217;s &#39;ok&#39;&nbsp;now &#x41;</p></body></html>');
+    const out = await call({ action: 'read', args: { url: 'https://example.com/entities' }, env: {}, fetch });
+    expect(out.text).toBe('Hello & world Привіт. It\u2019s \'ok\' now A');
+  });
+
+  test('numeric references in feed titles are decoded too, and &amp;lt; is decoded once only', async () => {
+    const body = '<rss><channel><item><title>Ціна &#8217;сьогодні&#8217; &amp;lt;x&amp;gt;</title><link>https://news.example/9</link></item></channel></rss>';
+    const out = await call({ action: 'read', args: { url: 'https://news.example/feed2' }, env: {}, fetch: async () => new Response(body, { status: 200 }) });
+    expect(out.items).toEqual([{ title: 'Ціна \u2019сьогодні\u2019 &lt;x&gt;', link: 'https://news.example/9' }]);
+  });
+
   test('a feed comes back as its titles with links', async () => {
     const body = '<rss><channel><item><title>First &amp; story</title><link>https://news.example/1</link></item>'
       + '<item><title>Second</title><link>https://news.example/2</link></item></channel></rss>';
