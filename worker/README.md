@@ -14,6 +14,7 @@ Every route is listed below. "App token" means `Authorization: App <fa1 token>` 
 
 | Route | Auth | What it does |
 | --- | --- | --- |
+| `GET /api/connections` | App token, `read`; guest allowed (kind `none` only) | Lists connectors with this user's status (`connected`, `needs_reconnect`, `not_connected`, `available`, `not_wired`, `not_available`). `not_wired` is a platform connector with no adapter: every action answers 501 (see Adapters). `not_available` is a connector whose enable flag is not `'true'` (google-drive: `GDRIVE_ENABLED`), or a platform connector whose `platformEnv` names are not all set to a value (github-app before `GITHUB_APP_ID` and `GITHUB_APP_KEY` are set); the enable flag's connect start and callback answer 503 `not_enabled` too. |
 | `GET /api/connections` | App token, `read`; guest allowed (kind `none` only) | Lists connectors with this user's status (`connected`, `needs_reconnect`, `not_connected`, `available`, `not_wired`, `not_available`). `not_wired` is a platform connector with no adapter: every action answers 501 (see Adapters). `not_available` is a connector whose enable flag is not `'true'` (google-drive: `GDRIVE_ENABLED`); its connect start and callback answer 503 `unavailable` too (the same error code the gateway uses for adapter gates). |
 | `POST /api/call` | App token, scope by the action's `access` (`read`, `write` or `spend`); guest reads of kind `none` only | Body `{connector, action, args}`. Read answers 200 now; write or spend answers 202 with a pending id. |
 | `POST /api/pending/<id>/approve` | App token, `approve`, same login | Runs a pending call once. Expired (more than 10 minutes) or used: 410. |
@@ -172,7 +173,7 @@ A capability whose `http` is `GET https://...` (an absolute URL, with `{param}` 
 connector runs without an adapter. The gateway fills each placeholder from `args` (URL-encoded, a missing one is
 400), refuses a URL longer than 8192 characters with a 400 args error before any fetch, sends one GET with
 `redirect: 'manual'`, and returns the JSON (or `{"text": ...}` for a non-JSON body). An
-upstream status other than 2xx is a 502 (except 400, 404, 422 and 429, which pass through). No other args are sent. Writes never take this path.
+upstream status other than 2xx is a 502 (except 400, 404, 422 and 429, which pass through). A pass-through 400 or 422 is the caller's bad input, so its body is `{"error": "args", "message": "upstream HTTP 400"}` (the upstream status and message, labelled args); a pass-through 404 or 429 keeps `"error": "upstream"`. No other args are sent. Writes never take this path.
 
 Time limits (upstream.js, gateway.js): the generic GET gives the upstream 10 seconds for the whole answer, headers and body.
 The MCP run (one `initialize`, `notifications/initialized` and `tools/call`, used by OAuth MCP tools and the thor adapter)
