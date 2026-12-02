@@ -100,8 +100,8 @@ describe('fleet_pods ledger for gateway-created pods (ADR 0110, step 2)', () => 
       const res = await h.post('/api/call', { connector: 'fleet-computers', action: 'pod_stop', args: { id: 'pod-7' } }, { auth: await appAuth(['write']), env: FLEET_ENV });
       const { pending } = await res.json();
       const approved = await h.post(`/api/pending/${pending.id}/approve`, {}, { auth: await appAuth(['approve']), env: FLEET_ENV });
-      // Only a 200 is a success for the caller (502 for 404 and 410, as before); the row is forgotten either way.
-      expect(approved.status).toBe(status === 200 ? 200 : 502);
+      // 200, 404 and 410 all mean the pod is stopped (404 and 410: already gone), so the caller gets a success; the row is forgotten either way.
+      expect(approved.status).toBe(200);
       expect(ledger(h)).toEqual([]);
     });
   }
