@@ -254,7 +254,13 @@ async function runHttp(ctx, desc, cap, input) {
     if (PASS_THROUGH_STATUS.has(r.status)) return { status: r.status, body: { error: 'upstream', message } };
     return { status: 502, body: { error: 'upstream', message } };
   }
-  const text = (await r.text()).slice(0, HTTP_RESULT_LIMIT);
+  let text;
+  try {
+    text = (await r.text()).slice(0, HTTP_RESULT_LIMIT);
+  } catch {
+    // The body stream failed mid-read (a reset, a timeout): an upstream problem, answered as a 502 and never a thrown error.
+    return { status: 502, body: { error: 'upstream', message: 'upstream body unreadable' } };
+  }
   let data;
   try {
     data = JSON.parse(text);

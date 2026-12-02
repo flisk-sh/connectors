@@ -120,6 +120,20 @@ describe('the generic GET transport', () => {
     expect((await ok.json()).result.data).toEqual({ text: 'plain words' });
   });
 
+  test('an upstream body that errors while it is read is a 502 upstream with no-store, not a thrown error', async () => {
+    const broken = () =>
+      new ReadableStream({
+        start(c) {
+          setTimeout(() => c.error(new Error('reset by peer')), 50);
+        },
+      });
+    const h = harness({ catalog: catalog(), fetch: async () => new Response(broken(), { status: 200 }) });
+    const res = await h.post('/api/call', { connector: 'probe', action: 'lookup', args: { item: '1', q: 'a' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(502);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(await res.json()).toEqual({ error: 'upstream', message: 'upstream body unreadable' });
+  });
+
   test('the transport is chosen only for kind none, a read, an absolute GET', () => {
     const cat = catalog();
     const desc = cat.get('probe');
