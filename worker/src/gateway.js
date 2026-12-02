@@ -163,6 +163,18 @@ export function fillUrl(template, args) {
   return missing ? { missing } : { url };
 }
 
+// A catalog capability may list the values a parameter takes in "enums" ({param: [values]}). A value outside its list is the
+// caller's mistake, so it is a 400 args error before any fetch. Returns the message, or null when every listed value is allowed.
+export function enumError(cap, input) {
+  if (!isPlainObject(cap.enums)) return null;
+  for (const [key, values] of Object.entries(cap.enums)) {
+    const v = input[key];
+    if (v === undefined || v === null) continue;
+    if (!Array.isArray(values) || typeof v !== 'string' || !values.includes(v)) return `${key} must be one of ${values.join(', ')}`;
+  }
+  return null;
+}
+
 // The generic GET transport: kind none, a read, the catalog's own URL. Redirects are refused.
 // A capability may declare "defaults": {param: value} for its placeholders. A parameter the caller leaves out (or sends
 // empty) takes its default; a value the caller sends always wins.
@@ -179,6 +191,8 @@ async function runHttp(ctx, desc, cap, input) {
   const template = httpUrlOf(cap);
   const filled = fillUrl(template, withDefaults(cap, input));
   if (filled.missing) return { status: 400, body: { error: 'args', message: `missing ${filled.missing}` } };
+  const bad = enumError(cap, input);
+  if (bad) return { status: 400, body: { error: 'args', message: bad } };
   let r;
   try {
     r = await ctx.deps.fetch(filled.url, { method: 'GET', headers: { accept: 'application/json' }, redirect: 'manual' });

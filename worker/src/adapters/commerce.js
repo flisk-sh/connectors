@@ -1,7 +1,7 @@
 // Thor commerce through login.flisk.si (ADR 0106): reads and cart writes with the visitor's storefront grant (kind user-key, sealed in the vault).
 // The gateway passes the grant as `token`. It is sent only to login.flisk.si/commerce, never returned, logged or put in an error.
 // Thor computes every price; login fills in the store. Shared reader: worker/src/thor-commerce.js.
-import { BAD_REQUEST, grantSource, idOk } from '../thor-commerce.js';
+import { BAD_REQUEST, grantSource, idOk, THOR_QUANTITY_MAX } from '../thor-commerce.js';
 
 export const COMMERCE_BASE = 'https://login.flisk.si/commerce';
 const bad = (message) => Object.assign(new Error(message), { status: 400 });
@@ -28,6 +28,18 @@ function settle(out) {
 export const UNCONFIRMED = 'thor_write_api_unconfirmed';
 const STUBS = new Set(['product_publish', 'product_update']);
 const unconfirmed = () => Object.assign(new Error(UNCONFIRMED), { status: 501, body: { error: UNCONFIRMED } });
+
+// The line a person reads before approving a cart write (stored on the pending record). Pure: it checks the args the way the call
+// does and throws 400 for bad args, so a request Thor would refuse is never parked for approval. Other actions use the catalog's template.
+export function approvalSummary(action, args) {
+  if (action !== 'cart_add_line') return null;
+  const input = args && typeof args === 'object' ? args : {};
+  const q = input.quantity;
+  if (!idOk(input.cartId) || !idOk(input.variantId) || !Number.isSafeInteger(q) || q < 1 || q > THOR_QUANTITY_MAX) {
+    throw bad(BAD_REQUEST);
+  }
+  return `Add ${q} of variant ${input.variantId} to cart ${input.cartId}`;
+}
 
 export async function call({ action, args, token, fetch: fetchImpl }) {
   if (STUBS.has(action)) throw unconfirmed();

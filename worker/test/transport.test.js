@@ -171,6 +171,42 @@ describe('ranker, a kind none read with a relative catalog path, through the gat
   });
 });
 
+describe('ranker, a period outside the catalog list is a 400 args error, not an upstream 502', () => {
+  test('trending with period hourly is refused before the fetch', async () => {
+    const calls = [];
+    const h = harness({
+      catalog: createCatalog(CATALOG),
+      fetch: async (url) => (calls.push(String(url)), json([])),
+    });
+    const res = await h.post('/api/call', { connector: 'ranker', action: 'trending', args: { period: 'hourly' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'args', message: 'period must be one of daily, weekly, monthly, yearly' });
+    expect(calls).toEqual([]);
+  });
+
+  test('search_products with an invalid period is refused before the fetch', async () => {
+    const calls = [];
+    const h = harness({
+      catalog: createCatalog(CATALOG),
+      fetch: async (url) => (calls.push(String(url)), json({})),
+    });
+    const res = await h.post('/api/call', { connector: 'ranker', action: 'search_products', args: { q: 'crm', period: 'hourly' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(400);
+    expect(calls).toEqual([]);
+  });
+
+  test('a listed period still reaches the ranker', async () => {
+    const calls = [];
+    const h = harness({
+      catalog: createCatalog(CATALOG),
+      fetch: async (url) => (calls.push(String(url)), json([])),
+    });
+    const res = await h.post('/api/call', { connector: 'ranker', action: 'trending', args: { period: 'yearly' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(200);
+    expect(calls).toEqual(['https://ranker.flisk.si/api/trending?period=yearly']);
+  });
+});
+
 describe('the 501 when neither an adapter nor an mcpTool exists', () => {
   test('a platform connector without an adapter still answers 501', async () => {
     const h = harness({ catalog: createCatalog(CATALOG), fetch: async () => json({}) });
