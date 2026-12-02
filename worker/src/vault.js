@@ -138,7 +138,7 @@ export async function markNeedsReconnect(db, login, connector, error, now) {
 export async function revokeAll(db, login, now) {
   const res = await db
     .prepare(
-      "UPDATE grants SET grant_enc = NULL, status = 'revoked', revoked_at = ?, updated = ? WHERE login = ?",
+      "UPDATE grants SET grant_enc = NULL, status = 'revoked', revoked_at = ?, updated = ? WHERE login = ? AND status != 'revoked'",
     )
     .bind(isoOf(now), isoOf(now), login)
     .run();
