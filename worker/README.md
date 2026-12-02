@@ -98,7 +98,7 @@ A caller sees this through the gateway:
 - `POST /api/call`: 202 with a pending id, like any write.
 - `POST /api/pending/<id>/approve`: 501 `{"error": "not_wired", "message": "thor_write_api_unconfirmed"}`. The pending row is marked `failed`.
 
-The adapter answers 501 and the gateway passes that status through as 501 `not_wired`, with the adapter message. Other adapter errors (not 400, 401 or 501) answer 502 `upstream`. ADR 0106 predates this pass-through.
+The adapter answers 501 and the gateway passes that status through as 501 `not_wired`, with the adapter message. An adapter that is gated off answers 503 (for example "Google Drive is not enabled yet") and the gateway passes it through as 503 `unavailable`, so it does not read as an upstream outage. Other adapter errors (not 400, 401, 501 or 503) answer 502 `upstream`. ADR 0106 predates this pass-through.
 
 ## App token (fa1)
 
