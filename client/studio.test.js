@@ -20,6 +20,10 @@ describe('Studio phrase parser (ported from chat web/src/studio-commands.js)', (
     expect(parseStudioCommand('read the text from this photo')).toEqual({ cmd: 'ocr' });
   });
 
+  test.each(['write a story about crop circles', 'how do I crop a photo', 'explain how to crop an image'])('non-photo "%s" with "crop" is left to the chat', (t) => {
+    expect(parseStudioCommand(t)).toBeNull();
+  });
+
   test.each(['what is the weather', 'build me a shop', 'write a story about a crop circle in a very long sentence that goes on and on and on and on and on and on', '', null])('%p is left to the chat', (t) => {
     expect(parseStudioCommand(t)).toBeNull();
   });

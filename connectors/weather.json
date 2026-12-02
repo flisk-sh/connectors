@@ -27,7 +27,7 @@
         "latitude": "-90 to 90",
         "longitude": "-180 to 180",
         "units": "c (default) or f",
-        "days": "1 to 7, default 7"
+        "days": "1 to 7, default 7 (omitted or null). A number outside 1 to 7 is clamped: 0 gives 1, 99 gives 7"
       }
     }
   ]

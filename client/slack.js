@@ -9,7 +9,7 @@ const POST = /^(?:post|send)\b/i;
 const SEARCH = /^(?:search|check)\s+slack\b/i;
 const CHANNEL = /^#?([a-z0-9_-]+)$/i;
 const DEFAULT_CHANNEL = 'general';
-const MAX_INPUT = 120;
+const MAX_INPUT = 200; // matches client/README.md and chat's parseConnectorCommand, so a long post never falls through to the model
 
 function channelOf(tail) {
   if (!tail) return DEFAULT_CHANNEL;
