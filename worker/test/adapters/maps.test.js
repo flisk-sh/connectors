@@ -156,7 +156,7 @@ describe('day_out', () => {
     const s = stub({ [DAYOUT]: () => json(dayoutBody) });
     const out = await call({
       action: 'day_out',
-      args: { near: 'Breda', date: SOON, kids: [3, 7], km: 25, want: ['Swimming', 'golf'], indoor: true },
+      args: { near: 'Breda', date: SOON, kids: [3, 7], km: 25, want: ['Swimming'], indoor: true },
       env,
       fetch: s.fetch,
     });
@@ -370,5 +370,50 @@ describe('documented string lengths are refused, not truncated', () => {
     await expect(call({ action: 'find_place', args: { q: 'P'.repeat(200) }, env, fetch: s.fetch })).resolves.toMatchObject({ places: [] });
     await expect(call({ action: 'directions', args: { from: 'L'.repeat(120), to: 'B'.repeat(120) }, env, fetch: s.fetch })).resolves.toMatchObject({ from: 'L'.repeat(120) });
     await expect(call({ action: 'day_out', args: { near: 'B'.repeat(100) }, env, fetch: s.fetch })).resolves.toMatchObject({ near: 'Breda' });
+  });
+});
+
+describe('day_out refuses what it cannot send, never silently cuts or coerces it', () => {
+  const none = () => stub({});
+
+  test('more than 12 kids is a 400, not a silent cut to 12', async () => {
+    const s = none();
+    await expect(call({ action: 'day_out', args: { near: 'Breda', kids: Array(13).fill(3) }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    expect(() => cleanDayOut({ near: 'Breda', kids: '3,3,3,3,3,3,3,3,3,3,3,3,3' })).toThrow(/kids/);
+    expect(s.seen.length).toBe(0);
+  });
+
+  test('exactly 12 kids is accepted', () => {
+    expect(cleanDayOut({ near: 'Breda', kids: Array(12).fill(3) }).kids.length).toBe(12);
+  });
+
+  test('an unknown want value is a 400, not a query with no interest', async () => {
+    const s = none();
+    await expect(call({ action: 'day_out', args: { near: 'Breda', want: 'bogus' }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    expect(() => cleanDayOut({ near: 'Breda', want: ['swimming', 'golf'] })).toThrow(/want must be among/);
+    expect(s.seen.length).toBe(0);
+  });
+
+  test('an empty want still means all interests', () => {
+    expect(cleanDayOut({ near: 'Breda', want: '' }).want).toEqual([]);
+    expect(cleanDayOut({ near: 'Breda', want: [] }).want).toEqual([]);
+  });
+
+  test('kids as a JSON list of numeric strings is accepted as ages', () => {
+    expect(cleanDayOut({ near: 'Breda', kids: ['3', '7'] })).toMatchObject({ kids: [3, 7] });
+    expect(() => cleanDayOut({ near: 'Breda', kids: ['3', 'x'] })).toThrow(/kids must be ages/);
+  });
+
+  test('adults null or boolean is a 400, the way km is refused', () => {
+    expect(() => cleanDayOut({ near: 'Breda', adults: null })).toThrow(/adults/);
+    expect(() => cleanDayOut({ near: 'Breda', adults: true })).toThrow(/adults/);
+    expect(() => cleanDayOut({ near: 'Breda', adults: false })).toThrow(/adults/);
+    expect(cleanDayOut({ near: 'Breda', adults: '3' }).adults).toBe(3);
+    expect(cleanDayOut({ near: 'Breda' }).adults).toBe(2);
+  });
+
+  test('a calendar-impossible date gets its own message, not the 60-day one', () => {
+    expect(() => cleanDayOut({ near: 'Breda', date: '2026-02-30' })).toThrow(/not a real calendar date/);
+    expect(() => cleanDayOut({ near: 'Breda', date: '2026-13-01' })).toThrow(/not a real calendar date/);
   });
 });
