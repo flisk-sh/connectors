@@ -177,6 +177,20 @@ describe('get_pull_request', () => {
     expect(out.checks).toBeNull();
   });
 
+  test('a cut never splits an emoji: body and title are cut by code point, not UTF-16 unit', async () => {
+    const s = stub({
+      'GET /repos/a/b/pulls/3': () => ({ body: { ...pull, title: 'T'.repeat(199) + '😀tail', body: 'a'.repeat(999) + '😀tail', head: {} } }),
+    });
+    const out = await call({ action: 'get_pull_request', args: { repo: 'a/b', number: 3 }, token: TOKEN, fetch: s.fetch });
+    const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+    expect(lone.test(out.body)).toBe(false);
+    expect(lone.test(out.title)).toBe(false);
+    expect(out.body).toBe('a'.repeat(999) + '😀');
+    expect(out.bodyTruncated).toBe(true);
+    expect(out.title).toBe('T'.repeat(199) + '😀');
+    expect(JSON.stringify(out)).not.toMatch(/\\ud[89a-f][0-9a-f]{2}(?!\\udc)/i);
+  });
+
   test('upstream 404 says the repository was not found (plain Error, gateway 502)', async () => {
     const s = stub({ 'GET /repos/a/b/pulls/9': () => ({ status: 404 }) });
     const err = await call({ action: 'get_pull_request', args: { repo: 'a/b', number: 9 }, token: TOKEN, fetch: s.fetch }).catch((e) => e);
