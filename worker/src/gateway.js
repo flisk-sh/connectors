@@ -194,7 +194,16 @@ async function checkWriteOf(ctx, desc, cap, login, input, { refused = null } = {
   const adapter = adapterOf(desc.name);
   if (!adapter || typeof adapter.checkWrite !== 'function') return null;
   const needsToken = usesUserToken(desc) && cap.needsToken !== false;
-  const held = needsToken ? await userToken(ctx, desc, login, refused ? { rejected: refused } : {}) : null;
+  let held = null;
+  try {
+    held = needsToken ? await userToken(ctx, desc, login, refused ? { rejected: refused } : {}) : null;
+  } catch (err) {
+    // A connection with no usable token (e.g. a refused grant with no refresh token) answers 409 here, the same as the call would.
+    // The token endpoint's timeout is the 504 runAdapter gives. Anything else is a real failure and is not swallowed.
+    if (err instanceof ConnectionError) return refusedBody(err.reason);
+    if (err && err.status === 504) return { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
+    throw err;
+  }
   const token = held ? held.access : null;
   try {
     await adapter.checkWrite({ action: cap.id, args: input, env: platformEnvOf(desc, ctx.env), fetch: ctx.deps.fetch, token, login, connector: desc.name });

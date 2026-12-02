@@ -28,6 +28,14 @@ export function connectorEnabled(desc, env) {
   return !(Array.isArray(desc?.platformEnv) ? desc.platformEnv : []).some((name) => /_ENABLED$/.test(name) && env?.[name] !== 'true');
 }
 
+// A platform connector needs every platformEnv name set to a non-empty value (github-app: GITHUB_APP_ID and GITHUB_APP_KEY,
+// until the App is registered). Without them its adapter has no key to call with, so /api/connections does not say it is available.
+// A connector that is not a platform connector has nothing to check here.
+export function platformConfigured(desc, env) {
+  if (desc?.kind !== 'platform') return true;
+  return (Array.isArray(desc.platformEnv) ? desc.platformEnv : []).every((name) => typeof env?.[name] === 'string' && env[name] !== '');
+}
+
 export function createCatalog(source) {
   const byName = new Map(Object.entries(source || {}));
 
