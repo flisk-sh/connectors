@@ -67,7 +67,7 @@ async function driveGet(fetchImpl, token, params) {
 async function searchFiles(args, { fetch: fetchImpl, token }) {
   const query = text(args.query, 'query');
   const q = `fullText contains '${escapeQ(query)}' and trashed = false`;
-  const j = await driveGet(fetchImpl, token, new URLSearchParams({ q, fields: FIELDS, pageSize: '10' }));
+  const j = await driveGet(fetchImpl, token, new URLSearchParams({ q, fields: FIELDS, pageSize: '10', orderBy: 'modifiedTime desc' }));
   const files = Array.isArray(j.files) ? j.files : [];
   return { files: files.map(toFile) };
 }

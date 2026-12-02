@@ -38,6 +38,8 @@ describe('search_files', () => {
     const params = new URL(url).searchParams;
     expect(params.get('q')).toBe("fullText contains 'O\\'Brien \\\\ notes' and trashed = false");
     expect(params.get('pageSize')).toBe('10');
+    // The catalog promises newest first, so Drive must be asked to sort by modified time, newest first.
+    expect(params.get('orderBy')).toBe('modifiedTime desc');
     expect(init.method).toBe('GET');
     expect(init.redirect).toBe('manual');
     expect(init.headers.authorization).toBe(`Bearer ${token}`);
