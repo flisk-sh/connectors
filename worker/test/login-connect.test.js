@@ -1,0 +1,156 @@
+// Acceptance: the commerce storefront is connected through login.flisk.si (ADR 0106, the login-brokered connect), then its
+// reads run through the gateway with the stored grant and its cart writes wait for an approval with a readable summary.
+import { describe, expect, test } from 'bun:test';
+import { createCatalog } from '../src/catalog.js';
+import { CATALOG } from '../src/catalog.generated.js';
+import { COMMERCE_BASE } from '../src/adapters/commerce.js';
+import { isLoginBrokered } from '../src/login-connect.js';
+import { appAuth, harness, URL_BASE } from './support.js';
+
+const NAME = 'commerce';
+const GRANT = 't1.grant_SECRET_value_123';
+const FIELD = 'flisk_commerce_storefront_grant';
+const money = (c) => ({ centAmount: c, currencyCode: 'EUR', fractionDigits: 2 });
+const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+// A stubbed login proxy: every Thor operation answers the same ProductGrid data, and the calls are recorded.
+function proxy() {
+  const calls = [];
+  const fetch = async (url, init) => {
+    calls.push({ url: String(url), init });
+    return reply({ data: { products: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } });
+  };
+  return { fetch, calls };
+}
+
+const harnessFor = (fetch) => harness({ catalog: createCatalog(CATALOG), fetch });
+
+async function startConnect(h, { ret = 'https://chat.flisk.si/', scopes = ['manage'], login = 'alice' } = {}) {
+  const { token } = await import('./support.js');
+  const form = new URLSearchParams({ t: await token({ scopes, login }), return: ret });
+  return h.send(new Request(`${URL_BASE}/connect/${NAME}/start`, { method: 'POST', body: form }));
+}
+
+function doneRequest(state, cookie, grant) {
+  const form = new FormData();
+  if (grant !== undefined) form.set(FIELD, grant);
+  form.set('flisk_token', 'login-token-not-checked-here');
+  return new Request(`${URL_BASE}/connect/${NAME}/done?s=${state}`, { method: 'POST', body: form, headers: cookie ? { cookie } : {} });
+}
+
+describe('login-brokered connect for commerce', () => {
+  test('commerce is login-brokered; the OAuth connectors are not', () => {
+    expect(isLoginBrokered(CATALOG.commerce)).toBe(true);
+    expect(isLoginBrokered(CATALOG.linear)).toBe(false);
+    expect(isLoginBrokered({ kind: 'user-key', auth: 'login.flisk.si' })).toBe(false);
+  });
+
+  test('start sends the visitor to login with connect=commerce-storefront and a done return on this origin, and sets a SameSite=None state cookie', async () => {
+    const h = harnessFor(proxy().fetch);
+    const start = await startConnect(h);
+    expect(start.status).toBe(302);
+    const loc = new URL(start.headers.get('location'));
+    expect(loc.origin).toBe('https://login.flisk.si');
+    expect(loc.pathname).toBe('/start');
+    expect(loc.searchParams.get('connect')).toBe('commerce-storefront');
+    const ret = new URL(loc.searchParams.get('return'));
+    expect(`${ret.origin}${ret.pathname}`).toBe(`${URL_BASE}/connect/${NAME}/done`);
+    expect(ret.searchParams.get('s').length).toBeGreaterThan(20);
+    const setCookie = start.headers.get('set-cookie');
+    expect(setCookie.startsWith(`__Host-cx_${NAME}=`)).toBe(true);
+    for (const flag of ['HttpOnly', 'Secure', 'SameSite=None', 'Path=/', 'Max-Age=600']) expect(setCookie).toContain(flag);
+  });
+
+  test('start needs the manage scope and a safe return URL', async () => {
+    const h = harnessFor(proxy().fetch);
+    expect((await startConnect(h, { scopes: ['read'] })).status).toBe(403);
+    for (const bad of ['https://evil.example/x', 'http://chat.flisk.si/x', 'https://u:p@chat.flisk.si/']) {
+      expect((await startConnect(h, { ret: bad })).status).toBe(400);
+    }
+  });
+
+  test('done stores the grant under the starter login, and a read then runs with it through the gateway', async () => {
+    const p = proxy();
+    const h = harnessFor(p.fetch);
+    const start = await startConnect(h);
+    const state = new URL(new URL(start.headers.get('location')).searchParams.get('return')).searchParams.get('s');
+    const cookie = start.headers.get('set-cookie').split(';')[0];
+
+    const done = await h.send(doneRequest(state, cookie, GRANT));
+    expect(done.status).toBe(303);
+    expect(done.headers.get('location')).toBe('https://chat.flisk.si/?connected=commerce');
+    expect(done.headers.get('set-cookie')).toContain('Max-Age=0');
+    const answer = await done.text();
+    expect(answer).not.toContain(GRANT);
+
+    const alice = await h.get('/api/connections', { auth: await appAuth(['read']) });
+    expect((await alice.json()).connections.find((c) => c.name === NAME).status).toBe('connected');
+    const bob = await h.get('/api/connections', { auth: await appAuth(['read'], { login: 'bob' }) });
+    expect((await bob.json()).connections.find((c) => c.name === NAME).status).toBe('not_connected');
+
+    const call = await h.post('/api/call', { connector: NAME, action: 'products_list', args: {} }, { auth: await appAuth(['read']) });
+    expect(call.status).toBe(200);
+    expect((await call.json()).result.untrusted).toBe(true);
+    expect(p.calls[0].url).toBe(`${COMMERCE_BASE}/storefront/graphql`);
+    expect(p.calls[0].init.headers.authorization).toBe(`Bearer ${GRANT}`);
+  });
+
+  test('done refuses a wrong state, a missing state cookie and a missing cookie, and stores nothing', async () => {
+    const h = harnessFor(proxy().fetch);
+    const start = await startConnect(h);
+    const state = new URL(new URL(start.headers.get('location')).searchParams.get('return')).searchParams.get('s');
+    const cookie = start.headers.get('set-cookie').split(';')[0];
+    expect((await h.send(doneRequest('wrong-state', cookie, GRANT))).status).toBe(400);
+    expect((await h.send(doneRequest(state, undefined, GRANT))).status).toBe(400);
+    const conns = await h.get('/api/connections', { auth: await appAuth(['read']) });
+    expect((await conns.json()).connections.find((c) => c.name === NAME).status).toBe('not_connected');
+  });
+
+  test('done with no t1 grant sends the visitor back with connect_error and stores nothing', async () => {
+    const h = harnessFor(proxy().fetch);
+    const start = await startConnect(h);
+    const state = new URL(new URL(start.headers.get('location')).searchParams.get('return')).searchParams.get('s');
+    const cookie = start.headers.get('set-cookie').split(';')[0];
+    const res = await h.send(doneRequest(state, cookie, 'not-a-grant'));
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe('https://chat.flisk.si/?connect_error=commerce');
+    const conns = await h.get('/api/connections', { auth: await appAuth(['read']) });
+    expect((await conns.json()).connections.find((c) => c.name === NAME).status).toBe('not_connected');
+  });
+
+  test('done is not offered for a connector that is not login-brokered', async () => {
+    const h = harnessFor(proxy().fetch);
+    const res = await h.send(new Request(`${URL_BASE}/connect/linear/done?s=x`, { method: 'POST', body: new FormData() }));
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('a cart write waits for an approval that says what it does', () => {
+  test('cart_add_line answers 202 with a readable summary built from its args', async () => {
+    const p = proxy();
+    const h = harnessFor(p.fetch);
+    const res = await h.post(
+      '/api/call',
+      { connector: NAME, action: 'cart_add_line', args: { cartId: 'cart-1', variantId: 'v1', quantity: 2 } },
+      { auth: await appAuth(['read', 'write']) },
+    );
+    expect(res.status).toBe(202);
+    const body = await res.json();
+    expect(body.pending.summary).toBe('Add 2 of variant v1 to cart cart-1');
+    expect(p.calls.length).toBe(0);
+  });
+
+  test('a missing arg shows as ? in the summary, and cart_create has its own line', async () => {
+    const h = harnessFor(proxy().fetch);
+    const res = await h.post('/api/call', { connector: NAME, action: 'cart_create', args: {} }, { auth: await appAuth(['read', 'write']) });
+    expect((await res.json()).pending.summary).toBe("Create a new empty cart on the shop's Thor store");
+    const line = await h.post('/api/call', { connector: NAME, action: 'cart_add_line', args: { cartId: 'c' } }, { auth: await appAuth(['read', 'write']) });
+    expect((await line.json()).pending.summary).toBe('Add ? of variant ? to cart c');
+  });
+
+  test('a read with no grant is refused 409 and is not a pending write', async () => {
+    const h = harnessFor(proxy().fetch);
+    const res = await h.post('/api/call', { connector: NAME, action: 'products_list', args: {} }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(409);
+  });
+});

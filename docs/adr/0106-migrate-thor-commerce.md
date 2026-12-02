@@ -68,3 +68,26 @@ Tests to add (connectors repo)
 - Gateway: `cart_add_line` refused without the shop approval; `thor-storefront` needs no vault row; a renewed grant replaces the stored one.
 - Parity: `thor-documents` match the pinned reference commit.
 - Chat: a grep test that chat contains no `api.thorcommerce.io`, `/storefront/graphql` or `connector_grants`; shop render tests use gateway fixtures.
+
+## Progress (connectors)
+
+Done on `claude/connectors-commerce-connect-0106`:
+
+- Connect for commerce. `POST /connect/commerce/start` (form t manage, return) sends the visitor to login's `/start?connect=commerce-storefront` with a `done` return on connectors.flisk.si and a sealed state cookie (SameSite=None, 600 s). `POST /connect/commerce/done?s=<state>` takes login's form field `flisk_commerce_storefront_grant` (must start with `t1.`), checks the state, and stores the grant in the vault under the starter's login (kind user-key: the stored `access` is the grant). Code: `worker/src/login-connect.js`, routed from `worker/src/index.js`; the OAuth connect in `worker/src/oauth.js` is unchanged except that its start checks moved into `connectStartForm`. Tests: `worker/test/login-connect.test.js`.
+- Writes. `cart_create` and `cart_add_line` are access `write`, so the gateway parks them as pending. The 202 answer now carries `pending.summary`, built from the capability's `summary` template with the args (`worker/src/gateway.js`, `summaryOf`). `validate.mjs` now refuses a commerce publish or update that is not access `write`, and a commerce write with no summary template.
+- No product publish or update capability exists in this connector. Thor products are read only here, and the shop's publish in chat writes a shop row, not a Thor product. So the rule is in place for when one is added; it is not a new capability.
+
+Open, outside this repo:
+
+- Login must allow the return URL `https://connectors.flisk.si/connect/commerce/done` and post the grant in the field above. The field name is our assumption and must be agreed with login. Login's token check is not done here: the identity is the starter's app token (sealed in the state cookie), and the grant is opaque (only login can open it).
+- Renewed grants: login's commerce proxy does not return a renewed grant today. If it starts to, the vault must replace the stored grant in place (no code path does this yet).
+- Shop-owner publish approval is not wired. The approval that lets a buyer's cart write run has no capability to hang on; decide the shape (a `publish` pending action per shop store) in a follow-up ADR.
+- Register the connect return and the grant field with login before `CONNECTORS_GATEWAY` turns on for commerce.
+
+## What chat deletes afterwards
+
+Only after migration steps 3 to 7 have run for a week with no gateway errors:
+
+- `src/connector-grants.js` (the `connector_grants` store; `commerce` is refused there today, so no storefront rows exist). Drop the D1 table `connector_grants` in a later migration. Keep the `thor` rows until the admin-connector ADR moves them.
+- The `publicThorSource` and `thorSource` fallbacks in `src/shop-source.js` (and `src/shop-route.js` source choice) once the gateway path serves every shop read. The rendering and the `moneyText` tests move with them.
+- Everything in the "Deleted from chat at the end" list above still applies.

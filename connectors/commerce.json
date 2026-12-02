@@ -4,7 +4,7 @@
   "origin": "https://login.flisk.si/commerce",
   "auth": "login.flisk.si",
   "connect": "commerce-storefront",
-  "note": "Thor commerce, one storefront grant per shop, held in the vault (ADR 0106). Login.flisk.si keeps the grant sealed and calls login.flisk.si/commerce/storefront/graphql server to server; the adapter is worker/src/adapters/commerce.js and the shared reader is worker/src/thor-commerce.js. Thor computes every price; nothing here takes or returns a price we calculated. Checkout is Thor hosted: cart_create and cart_add_line return the cart's checkoutUrl and the buyer pays there. There is no pay or create-order action. The phrases in voice are the shop's commands; the model reads them (the phrase parser in client/commerce.js is for apps that want a fixed command). No key is held in this repo. kind user-key, not oauth: the grant comes from login's connect flow, which has no OAuth endpoints of its own to put in this file. Writes (cart_create, cart_add_line) are refused without an approved pending action, which the gateway's approve route gives; the shop-owner publish approval of ADR 0106 is not wired yet.",
+  "note": "Thor commerce, one storefront grant per shop, held in the vault (ADR 0106). Login.flisk.si keeps the grant sealed and calls login.flisk.si/commerce/storefront/graphql server to server; the adapter is worker/src/adapters/commerce.js and the shared reader is worker/src/thor-commerce.js. Thor computes every price; nothing here takes or returns a price we calculated. Checkout is Thor hosted: cart_create and cart_add_line return the cart's checkoutUrl and the buyer pays there. There is no pay or create-order action. The phrases in voice are the shop's commands; the model reads them (the phrase parser in client/commerce.js is for apps that want a fixed command). No key is held in this repo. kind user-key, not oauth: the grant comes from login's connect flow, which has no OAuth endpoints of its own to put in this file. Writes (cart_create, cart_add_line) are refused without an approved pending action, which the gateway's approve route gives; each pending write carries a readable summary (the capability's summary template) for the approver. The shop-owner publish approval of ADR 0106 is not wired yet (connectors has no publish capability; see docs/adr/0106).",
   "capabilities": [
     {
       "id": "products_list",
@@ -54,7 +54,8 @@
       "input": {
         "operation": "CartCreate",
         "marketId": "optional market id"
-      }
+      },
+      "summary": "Create a new empty cart on the shop's Thor store"
     },
     {
       "id": "cart_add_line",
@@ -68,7 +69,8 @@
         "cartId": "cart id from cart_create",
         "variantId": "product variant id",
         "quantity": "whole number, 1 to 10000"
-      }
+      },
+      "summary": "Add {quantity} of variant {variantId} to cart {cartId}"
     }
   ],
   "voice": [

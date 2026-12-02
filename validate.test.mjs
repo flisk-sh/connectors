@@ -84,3 +84,13 @@ test('every connector file in the catalog is valid', async () => {
     assert.deepEqual(problems(file, m), [], file);
   }
 });
+
+const commerce = (cap) => ({ ...good, service: 'commerce', kind: 'user-key', auth: 'login.flisk.si', connect: 'commerce-storefront', capabilities: [{ ...good.capabilities[0], ...cap }] });
+test('a commerce publish or update that is not access write is refused', () => {
+  assert.equal(problems('commerce.json', commerce({ id: 'product_publish', access: 'read', http: 'POST /storefront/graphql', graphql: true, input: { operation: 'ProductGrid' } })).length, 1);
+  assert.deepEqual(problems('commerce.json', commerce({ id: 'product_publish', access: 'write', summary: 'Publish {id}', http: 'POST /storefront/graphql', graphql: true, input: { operation: 'ProductGrid' } })), []);
+});
+test('a commerce write needs a summary template for the approver', () => {
+  assert.deepEqual(problems('commerce.json', commerce({ id: 'cart_create', access: 'write', summary: 'Create a cart', http: 'POST /storefront/graphql', graphql: true, input: { operation: 'CartCreate' } })), []);
+  assert.equal(problems('commerce.json', commerce({ id: 'cart_create', access: 'write', http: 'POST /storefront/graphql', graphql: true, input: { operation: 'CartCreate' } })).length, 1);
+});

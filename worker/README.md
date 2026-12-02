@@ -15,6 +15,7 @@ GraphQL shape.
 | `POST /api/revoke-all` | App token, `manage` | Revokes every grant of this login. |
 | `POST /mcp` | App token, `read` | JSON-RPC MCP server with exactly three tools: `list_connections`, `describe`, `call`. |
 | `POST /connect/<name>/start` | form `t` (App token, `manage`) and `return` | Top-level navigation. Answers 302 to the provider's authorize page (PKCE S256). |
+| `POST /connect/<name>/done` | `s` (state, in the URL) and login's form field `flisk_<connect>_grant` | Login-brokered connectors only (kind `user-key`, auth `login.flisk.si`, e.g. `commerce`). Login posts the grant back; answers 303 to the return URL. |
 | `GET /oauth/<name>/callback` | provider redirect | Checks the state, exchanges the code (no client secret), stores the grant, answers 303 to `return?connected=<name>`. |
 | `GET /oauth/<name>-client.json` | none | The public OAuth client metadata. Its `client_id` is its own URL. |
 

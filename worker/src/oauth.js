@@ -14,7 +14,7 @@ import { loadGrant, markNeedsReconnect, openAt, saveGrant, sealAt, claimRefresh 
 export const PENDING_SECONDS = 600;
 export const REFRESH_MARGIN_SECONDS = 60;
 export const cookieName = (name) => `__Host-cx_${name}`;
-const pendingInfo = (name) => `pending:${name}`;
+export const pendingInfo = (name) => `pending:${name}`;
 
 // Raised when a connector has no usable grant. reason: "not_connected" | "needs_reconnect".
 export class ConnectionError extends Error {
@@ -119,22 +119,32 @@ function refreshCall(desc, fetchImpl, refresh) {
   return tokenCall(desc, fetchImpl, body);
 }
 
-// POST /connect/<name>/start (form fields t and return). Top-level navigation: answers 302 to the provider.
-export async function startConnect(req, ctx, desc) {
+// The form every connect start posts (fields t and return): a manage token of a signed-in person, and a safe return URL.
+// Returns { claims, ret } or { response } with the refusal. Shared by the OAuth and the login-brokered connect.
+export async function connectStartForm(req, ctx) {
   const { env, deps } = ctx;
   const form = await req.formData().catch(() => null);
-  if (!form) return json(400, { error: 'form' });
+  if (!form) return { response: json(400, { error: 'form' }) };
   let claims;
   try {
     claims = await verifyAppToken(String(form.get('t') || ''), { secrets: appSecrets(env), now: deps.now() });
   } catch (err) {
-    if (err instanceof AppTokenError) return json(401, { error: 'unauthorized', reason: err.reason });
+    if (err instanceof AppTokenError) return { response: json(401, { error: 'unauthorized', reason: err.reason }) };
     throw err;
   }
-  if (claims.anon) return json(403, { error: 'sign in' });
-  if (!claims.scopes.includes('manage')) return json(403, { error: 'scope' });
+  if (claims.anon) return { response: json(403, { error: 'sign in' }) };
+  if (!claims.scopes.includes('manage')) return { response: json(403, { error: 'scope' }) };
   const ret = safeReturnUrl(form.get('return'));
-  if (!ret) return json(400, { error: 'return' });
+  if (!ret) return { response: json(400, { error: 'return' }) };
+  return { claims, ret };
+}
+
+// POST /connect/<name>/start (form fields t and return). Top-level navigation: answers 302 to the provider.
+export async function startConnect(req, ctx, desc) {
+  const { env, deps } = ctx;
+  const started = await connectStartForm(req, ctx);
+  if (started.response) return started.response;
+  const { claims, ret } = started;
 
   const now = deps.now();
   const { verifier, challenge } = await pkce();
@@ -154,7 +164,7 @@ export async function startConnect(req, ctx, desc) {
   return new Response(null, { status: 302, headers });
 }
 
-function cookieValue(req, name) {
+export function cookieValue(req, name) {
   const header = req.headers.get('cookie') || '';
   for (const part of header.split(';')) {
     const i = part.indexOf('=');

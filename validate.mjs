@@ -50,6 +50,10 @@ export function problems(file, m) {
     }
     if (m.service === 'commerce') {
       if (/pay|order/i.test(c.id || '')) out.push(`${c.id}: commerce has no pay or order action (checkout is Thor hosted)`);
+      // A product publish or update changes the owner's store, so it always waits for the approver (ADR 0005, ADR 0106).
+      if (/publish|update/i.test(c.id || '') && c.access !== 'write') out.push(`${c.id}: a publish or update on commerce must be access write (it waits for an approval)`);
+      // Every write names a readable summary, so the approver sees what will be done.
+      if (c.access === 'write' && typeof c.summary !== 'string') out.push(`${c.id}: a write on commerce needs a summary template for the approver`);
       for (const k of Object.keys(c.input || {})) if (/price|amount|total/i.test(k)) out.push(`${c.id}: input ${k} looks like a price; Thor computes every price`);
     }
   }

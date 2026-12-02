@@ -6,7 +6,9 @@
 //   POST /api/pending/<id>/approve           approve     run a pending call once
 //   POST /api/revoke-all                     manage      revoke every grant of this user
 //   POST /mcp                                read        JSON-RPC MCP server (list_connections, describe, call)
-//   POST /connect/<name>/start               form t (manage) + return: top-level navigation to the provider
+//   POST /connect/<name>/start               form t (manage) + return: top-level navigation to the provider (oauth),
+//                                            or to login.flisk.si for a login-brokered user-key connector (ADR 0106)
+//   POST /connect/<name>/done?s=<state>      login's form post with the grant of a login-brokered connector
 //   GET  /oauth/<name>/callback              provider return: stores the grant, 303 to return
 //   GET  /oauth/<name>-client.json           public OAuth client metadata
 //   GET  /embed                              "My connections" widget page (iframe, no cookies)
@@ -20,6 +22,7 @@ import { appSecrets, authenticate, isBrowserCall, json } from './http.js';
 import { approvePending, handleMcp, runCall } from './gateway.js';
 import { callback, clientDocument, startConnect } from './oauth.js';
 import { embedConnections, embedResponse } from './embed.js';
+import { isLoginBrokered, loginConnectDone, startLoginConnect } from './login-connect.js';
 
 export { json, appSecrets };
 
@@ -91,10 +94,24 @@ export async function handle(req, env, deps = {}) {
     const start = pathname.match(/^\/connect\/([a-z0-9-]+)\/start$/);
     if (start) {
       if (req.method !== 'POST') return methodNotAllowed();
-      const desc = connectorOf(d.catalog, start[1]);
-      if (!desc) return json(404, { error: 'not_found' });
+      const desc = d.catalog.get(start[1]);
+      if (desc && isLoginBrokered(desc)) {
+        vaultKey(env);
+        return startLoginConnect(req, ctx, desc);
+      }
+      const oauth = connectorOf(d.catalog, start[1]);
+      if (!oauth) return json(404, { error: 'not_found' });
       vaultKey(env);
-      return startConnect(req, ctx, desc);
+      return startConnect(req, ctx, oauth);
+    }
+
+    const done = pathname.match(/^\/connect\/([a-z0-9-]+)\/done$/);
+    if (done) {
+      if (req.method !== 'POST') return methodNotAllowed();
+      const desc = d.catalog.get(done[1]);
+      if (!desc || !isLoginBrokered(desc)) return json(404, { error: 'not_found' });
+      vaultKey(env);
+      return loginConnectDone(req, ctx, desc);
     }
 
     const back = pathname.match(/^\/oauth\/([a-z0-9-]+)\/callback$/);
