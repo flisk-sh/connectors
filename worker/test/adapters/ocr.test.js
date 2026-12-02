@@ -25,6 +25,13 @@ describe('PDF text', () => {
     });
   });
 
+  test('a large negative TJ kerning number between strings is a word space', async () => {
+    const pdf = makePdf('BT /F1 12 Tf 72 720 Td [(Hello) -250 (World)] TJ ET');
+    expect(await read([{ name: 'tex.pdf', data: b64(pdf) }])).toEqual({
+      results: [{ name: 'tex.pdf', isPdf: true, text: 'Hello World' }],
+    });
+  });
+
   test('inflates FlateDecode streams and decodes UTF-16BE hex strings', async () => {
     const pdf = makePdf('BT (Flate line one) Tj T* <FEFF00480069> Tj ET', { flate: true });
     const out = await read([{ name: 'a.pdf', data: b64(pdf) }]);
