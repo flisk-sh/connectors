@@ -228,6 +228,12 @@ async function runHttp(ctx, desc, cap, input) {
   return { status: 200, body: { result: wrap(desc.name, data) } };
 }
 
+// True when the connector's adapter marks the action internal-only (INTERNAL_ONLY): the gateway never runs or parks it.
+export function internalOnly(connector, action) {
+  const adapter = adapterOf(connector);
+  return !!adapter && adapter.INTERNAL_ONLY instanceof Set && adapter.INTERNAL_ONLY.has(action);
+}
+
 // Runs one action now through its transport. Returns {status, body}; may throw ConnectionError.
 async function execute(ctx, desc, cap, login, input) {
   const transport = transportOf(desc, cap);
@@ -296,6 +302,8 @@ export async function runCall(ctx, claims, connector, action, args) {
   vaultKey(env); // a missing VAULT_KEY is 503 for every call, never an empty key
   // Neither an adapter nor an mcpTool (nor a generic GET): the action is not wired yet.
   if (!transportOf(desc, cap)) return { status: 501, body: { error: 'not wired yet' } };
+  // Internal-only actions (e.g. the App's own writes) never run or park for a caller: nothing a requester approves can check them.
+  if (internalOnly(connector, action)) return { status: 403, body: { error: 'internal_only' } };
 
   const limited = rateLimitFor(ctx, claims, connector);
   if (limited) return limited;
@@ -372,6 +380,11 @@ export async function approvePending(ctx, claims, id) {
     .run();
   const changed = claimed && claimed.meta ? claimed.meta.changes : (claimed && claimed.changes) || 0;
   if (changed !== 1) return { status: 410, body: { error: 'expired_or_used' } };
+  // A row parked before an action became internal-only is refused here, and never reaches the adapter.
+  if (internalOnly(row.connector, row.action)) {
+    await db.prepare("UPDATE pending SET status = 'failed' WHERE id = ?").bind(id).run();
+    return { status: 403, body: { error: 'internal_only' } };
+  }
 
   if ((await sha256Hex(row.args_json)) !== row.args_hash) {
     await db.prepare("UPDATE pending SET status = 'failed' WHERE id = ?").bind(id).run();

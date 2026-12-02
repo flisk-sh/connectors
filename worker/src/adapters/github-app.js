@@ -132,6 +132,9 @@ function target(input) {
 // that names the installation. So they run only on an internal path (internal: true, set by the review pipeline in the
 // worker, never by the gateway). The gateway passes the caller's args and nothing else, so a caller cannot set it.
 const REVIEW_READS = new Set(['get_pr_diff', 'get_collaborator_permission']);
+// The two writes also post with the App's own key, for any installation and repo the caller names. Approval by the requester is
+// no check on that, so they are internal too: the gateway refuses them before parking (INTERNAL_ONLY is read by gateway.js).
+export const INTERNAL_ONLY = new Set([...REVIEW_READS, 'post_pr_review', 'post_pr_comment']);
 
 // The checks of the two write actions, shared by the call path and approvalSummary so a bad request is refused 400 before
 // anything is parked for approval (ADR 0110).
