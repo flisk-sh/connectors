@@ -62,6 +62,14 @@ describe('the commerce reads', () => {
     await expect(call({ action: 'product_get', args: { id: 'gone' }, token: GRANT, fetch: p.fetch })).rejects.toMatchObject({ status: 502, message: 'This product is no longer available.' });
   });
 
+  test('collections lists Thor\'s categories through ProductGrid, with no spec needed', async () => {
+    const p = proxy(() => reply({ data: { products: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }, categories: { nodes: [{ id: 'c1', name: 'Candles' }, { id: 'c2', name: 'Rugs' }] } } }));
+    const out = await call({ action: 'collections', args: {}, token: GRANT, fetch: p.fetch });
+    expect(out).toEqual([{ id: 'c1', name: 'Candles' }, { id: 'c2', name: 'Rugs' }]);
+    expect(p.calls.length).toBe(1);
+    expect(p.calls[0].body.operation).toBe('ProductGrid');
+  });
+
   test('a read with a malformed id is refused 400 before any request', async () => {
     const p = proxy(() => reply({}));
     await expect(call({ action: 'product_get', args: {}, token: GRANT, fetch: p.fetch })).rejects.toMatchObject({ status: 400 });

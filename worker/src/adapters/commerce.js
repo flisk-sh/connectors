@@ -11,6 +11,7 @@ const ACTIONS = {
   products_list: (src, input) => src.products({ search: input.search, categoryId: input.categoryId, after: input.after }),
   product_get: (src, input) => src.product(input.id),
   product_price: (src, input) => src.price(input.id),
+  collections: (src) => src.categoryList(),
   cart_create: (src) => src.cartCreate(),
   cart_add_line: (src, input) => src.cartAddLine({ cartId: input.cartId, variantId: input.variantId, quantity: input.quantity }),
 };

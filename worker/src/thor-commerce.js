@@ -230,6 +230,8 @@ function sourceOver(call, { checkout, redact = (s) => String(s) } = {}) {
       if (c.error) return c;
       return spec.map((x) => ({ ...x, categoryId: c.find((k) => k.name.toLowerCase() === x.name.toLowerCase())?.id || null }));
     },
+    // Thor's categories as { id, name } with no spec (the login grant has no shop spec), for the commerce adapter's collections action.
+    categoryList: () => categories(),
     // A page of products. Either a categoryId, or a collection slug that maps through spec to a Thor category by name.
     products: async ({ collection, categoryId, after, search, spec = [] } = {}) => {
       const vars = {};
