@@ -121,6 +121,14 @@ describe('the store checks and failures', () => {
     await expect(call({ action: 'cart_create', args: store, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
     expect(s.calls.length).toBe(0);
   });
+
+  test('a falsy non-string search is refused 400 before any request, like the other filters', async () => {
+    const s = anonymous(() => reply({ data: grid }));
+    for (const search of [false, 0, null]) {
+      await expect(call({ action: 'products_list', args: { ...store, search }, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    }
+    expect(s.calls.length).toBe(0);
+  });
 });
 
 describe('through the gateway', () => {

@@ -38,5 +38,6 @@ export async function call({ action, args, fetch: fetchImpl }) {
   if (input.collection !== undefined && (typeof input.collection !== 'string' || input.collection.length > 120)) throw bad('collection must be a slug of up to 120 characters');
   if (input.categoryId !== undefined && !idOk(input.categoryId)) throw bad('categoryId is not valid');
   if (input.after !== undefined && !cursorOk(input.after)) throw bad('after is not a valid cursor');
+  if (input.search !== undefined && typeof input.search !== 'string') throw bad('search must be text');
   return settle(await run(publicSource({ fetchImpl, pre }), input));
 }
