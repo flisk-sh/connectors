@@ -15,6 +15,8 @@ export const THOR_HOST = 'https://api.thorcommerce.io';
 export const CHECKOUT_HOST = 'thorcommerce.io';
 export const PROTECTED_NOTICE = 'This store is protected; connecting protected stores is not available yet.';
 export const BAD_REQUEST = 'That request is not valid.';
+// The most units one cart line may ask for (the capability's quantity range is 1 to this).
+export const THOR_QUANTITY_MAX = 10000;
 
 // An id is any non-empty string of up to 200 characters and a cursor one of up to 500, with no control characters. Thor's ids and
 // cursors are opaque (base64 with '=', JSON, '|'), so their characters are not judged here.
@@ -160,7 +162,7 @@ const VARIABLES = {
   ProductPrice: (v) => (idOk(v.id) ? { id: v.id } : null),
   CartCreate: () => ({}),
   CartAddLine: (v) =>
-    idOk(v.cartId) && idOk(v.variantId) && Number.isSafeInteger(v.quantity) && v.quantity >= 1 && v.quantity <= 10000
+    idOk(v.cartId) && idOk(v.variantId) && Number.isSafeInteger(v.quantity) && v.quantity >= 1 && v.quantity <= THOR_QUANTITY_MAX
       ? { cartId: v.cartId, variantId: v.variantId, quantity: v.quantity }
       : null,
 };
