@@ -436,7 +436,8 @@ async function execute(ctx, desc, cap, login, input) {
     if (out.status === 504) return { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
     if (out.error) return { status: 502, body: { error: 'upstream', message: out.error } };
     const failure = toolFailure(out.result);
-    if (failure !== null) return { status: 502, body: { error: 'upstream', message: failure } };
+    // The tool's own failure text is provider-controlled: the caller gets a fixed message, never the text.
+    if (failure !== null) return { status: 502, body: { error: 'upstream', message: 'upstream tool reported an error' } };
     return { status: 200, body: { result: wrap(desc.name, out.result) } };
   }
   return { status: 501, body: { error: 'not wired yet' } };
@@ -453,7 +454,15 @@ const guestMayRun = (desc, cap) => cap.access === 'read' && (desc.kind === 'none
 // Args are the caller's own text, so each value is cut short; a missing value shows as "?". Null when the capability has no template.
 // Cuts are by code point (Array.from), never by UTF-16 unit, so an emoji on the cut is not left as a lone surrogate.
 // Controls (C0, DEL, C1), bidi overrides and isolates, line separators and zero-width characters: shown as spaces in an approval line.
-const UNSAFE_SUMMARY_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2028\u2029\u2060\u2066-\u2069\ufeff]/g;
+const UNSAFE_SUMMARY_CHARS = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2028\u2029\u2060-\u206f\ufe00-\ufe0f\ufeff\ufff9-\ufffb\u{e0000}-\u{e007f}]/gu;
+// Line breaks (LF, CR, CRLF, VT, FF, NEL, U+2028, U+2029) are shown as a visible marker (⏎), not a space, so a
+// multi-line arg still reads as several lines to the approver.
+const LINE_BREAKS = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/g;
+const LINE_BREAK_MARK = '\u23ce';
+// One approval-line text: line breaks become the marker first (before the controls become spaces), then the rest.
+function visibleLine(text) {
+  return text.replace(LINE_BREAKS, LINE_BREAK_MARK).replace(UNSAFE_SUMMARY_CHARS, ' ');
+}
 
 export function summaryOf(cap, input) {
   if (typeof cap.summary !== 'string' || !cap.summary) return null;
@@ -462,7 +471,7 @@ export function summaryOf(cap, input) {
     // Control characters become spaces, so an arg cannot break the approval line in two.
     return v === undefined || v === null || typeof v === 'object'
       ? '?'
-      : Array.from(String(v).replace(UNSAFE_SUMMARY_CHARS, ' ')).slice(0, 80).join('');
+      : Array.from(visibleLine(String(v))).slice(0, 80).join('');
   });
   return Array.from(line).slice(0, 300).join('');
 }
@@ -587,7 +596,7 @@ function adapterSummaryOf(connector, action, input) {
   if (typeof line !== 'string' || !line) return null;
   // Unsafe characters (controls, bidi overrides, zero-width) become spaces first, then the line is cut by code points so an emoji
   // straddling the 500-character line is not split into a lone surrogate.
-  return Array.from(line.replace(UNSAFE_SUMMARY_CHARS, ' ')).slice(0, 500).join('');
+  return Array.from(visibleLine(line)).slice(0, 500).join('');
 }
 
 // The adapter's normalized args for a write, or the args unchanged when the adapter has no normalizeArgs.
@@ -600,7 +609,8 @@ function normalizedArgsOf(connector, action, input) {
 // POST /api/pending/<id>/approve: runs the stored call once. Expired (>10 min) or used: 410.
 export async function approvePending(ctx, claims, id) {
   const { db, catalog, deps } = ctx;
-  const row = await db.prepare('SELECT * FROM pending WHERE id = ? AND login = ?').bind(id, claims.login).first();
+  // A row belongs to the app that parked it: another app's approve token (same login) finds nothing.
+  const row = await db.prepare('SELECT * FROM pending WHERE id = ? AND login = ? AND app = ?').bind(id, claims.login, claims.app).first();
   if (!row) return { status: 404, body: { error: 'not_found' } };
   const now = deps.now();
   if (row.status !== 'waiting' || now - row.created > PENDING_TTL_SECONDS) {
@@ -611,8 +621,8 @@ export async function approvePending(ctx, claims, id) {
   }
   // Single use: only the caller that flips waiting -> running runs the call.
   const claimed = await db
-    .prepare("UPDATE pending SET status = 'running' WHERE id = ? AND login = ? AND status = 'waiting'")
-    .bind(id, claims.login)
+    .prepare("UPDATE pending SET status = 'running' WHERE id = ? AND login = ? AND app = ? AND status = 'waiting'")
+    .bind(id, claims.login, claims.app)
     .run();
   const changed = claimed && claimed.meta ? claimed.meta.changes : (claimed && claimed.changes) || 0;
   if (changed !== 1) return { status: 410, body: { error: 'expired_or_used' } };

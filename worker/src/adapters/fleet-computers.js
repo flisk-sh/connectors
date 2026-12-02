@@ -202,13 +202,16 @@ async function podCreate(ctx, input, login) {
 
 // The line a person reads before approving a write or spend (stored on the pending record, ADR 0110).
 // Pure: it checks the args the way the call does and throws 400 for bad args, so a bad request is never parked for approval.
-// Control, bidi-override, line-separator and zero-width characters become spaces, so the approval line is one plain line
-// that shows what will run (a CR or a U+202E could otherwise hide or reorder the command the approver reads).
+// Control, bidi-override and zero-width characters become spaces, so the approval line is one plain line
+// that shows what will run (a U+202E could otherwise hide or reorder the command the approver reads).
 const UNSAFE_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2028\u2029\u2060\u2066-\u2069\ufeff]/g;
+// A line break is shown as a visible marker, never a space: "ls\nRM -rf /" must not read as one command when the shell runs two.
+const LINE_BREAKS = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/g;
+const LINE_BREAK_MARK = '\u23ce';
 
 export function approvalSummary(action, args) {
   const line = approvalLine(action, args);
-  return typeof line === 'string' ? line.replace(UNSAFE_CHARS, ' ') : line;
+  return typeof line === 'string' ? line.replace(LINE_BREAKS, LINE_BREAK_MARK).replace(UNSAFE_CHARS, ' ') : line;
 }
 
 // The first 200 code points of a command shown in an approval line, with a note when it is cut.

@@ -21,11 +21,11 @@ function toolsCallAnswers(answer) {
 }
 
 describe('a token echoed in upstream error text is redacted before runTool returns', () => {
-  test('a JSON-RPC error message that carries the bearer token is scrubbed', async () => {
+  test('a JSON-RPC error message that carries the bearer token never reaches the caller', async () => {
     const fetch = toolsCallAnswers((body) => json({ jsonrpc: '2.0', id: body.id, error: { code: -32000, message: `bad bearer ${TOKEN}` } }));
     const out = await runTool(MCP_DESC, fetch, TOKEN, 'list', {}, { timeoutMs: 5000 });
     expect(out.status).toBe(502);
-    expect(out.error).toBe('bad bearer [redacted]');
+    expect(out.error).toBe('upstream error');
     expect(JSON.stringify(out)).not.toContain(TOKEN);
   });
 

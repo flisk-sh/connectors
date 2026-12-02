@@ -167,6 +167,15 @@ describe('the GraphQL operation name is pinned by the catalog, not chosen by the
     expect(s.tools).toEqual([{ name: 'query_graphql', arguments: { operation: 'AdminQuery', project: 'shop-a', query: '{ x }' } }]);
   });
 
+  test('admin_query: variables must be a plain object; anything else is refused 400 and nothing upstream runs', async () => {
+    for (const variables of ['str', 42, null, [1, 2], true]) {
+      const s = mcp({ query_graphql: () => asText({ ok: true }) });
+      const args = { project: 'shop-a', query: '{ x }', variables };
+      await expect(call({ action: 'admin_query', args, token: TOKEN, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+      expect(s.tools.length).toBe(0);
+    }
+  });
+
   test('projects_list: a caller operation is refused, and the pinned ListProjects is sent', async () => {
     const s = mcp({ list_projects: () => asText([]) });
     await expect(call({ action: 'projects_list', args: { operation: 'DescribeSchema' }, token: TOKEN, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });

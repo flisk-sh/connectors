@@ -18,6 +18,9 @@ export function adminQueryArgs(input) {
     if (!ADMIN_QUERY_KEYS.has(key)) throw bad(`admin_query takes project, query and variables; ${key} is not one of them`);
   }
   if (input.query !== undefined && typeof input.query !== 'string') throw bad('query must be a GraphQL document string');
+  if (input.variables !== undefined && (typeof input.variables !== 'object' || input.variables === null || Array.isArray(input.variables))) {
+    throw bad('variables must be an object');
+  }
   const out = { operation: 'AdminQuery', project: input.project, query: input.query };
   if (input.variables !== undefined) out.variables = input.variables;
   return out;

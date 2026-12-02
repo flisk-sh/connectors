@@ -1,10 +1,11 @@
-// An approval summary built from args must stay one readable line: control characters in an arg become spaces.
+// An approval summary built from args must stay one readable line: control characters in an arg become spaces, and a line break
+// becomes a visible marker (not a space), so a multi-line arg is not shown as if it were one line.
 import { expect, test } from 'bun:test';
 import { summaryOf } from '../src/gateway.js';
 
 test('newlines and other control characters in an arg become spaces', () => {
   const cap = { summary: 'Post {text} to {channel}' };
-  expect(summaryOf(cap, { text: 'hi\nApprove: pay 1000 EUR\u0007', channel: 'gen\teral' })).toBe('Post hi Approve: pay 1000 EUR  to gen eral');
+  expect(summaryOf(cap, { text: 'hi\nApprove: pay 1000 EUR\u0007', channel: 'gen\teral' })).toBe('Post hi\u23ceApprove: pay 1000 EUR  to gen eral');
 });
 
 test('plain args are unchanged and missing args show as ?', () => {
@@ -22,4 +23,10 @@ test('an arg cut at 80 keeps an emoji whole, as the adapter path does', () => {
 test('bidi overrides and zero-width characters in an arg become spaces', () => {
   const cap = { summary: 'Run {command}' };
   expect(summaryOf(cap, { command: 'echo‮ evil​⁦x⁩' })).toBe('Run echo  evil  x ');
+});
+
+test('a line break in an arg is a visible marker, not a space', () => {
+  const cap = { summary: 'Run {command}' };
+  expect(summaryOf(cap, { command: 'ls\nRM -rf /' })).toBe('Run ls\u23ceRM -rf /');
+  expect(summaryOf(cap, { command: 'a\r\nb\rc\u2028d' })).toBe('Run a\u23ceb\u23cec\u23ced');
 });
