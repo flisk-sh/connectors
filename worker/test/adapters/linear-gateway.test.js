@@ -60,4 +60,23 @@ describe('linear through the gateway', () => {
     expect(body.result).toMatchObject({ untrusted: true, source: 'linear', data: { identifier: 'ENG-12', team: 'ENG' } });
     expect(log).toEqual([{ op: 'GetIssue', auth: `Bearer ${GRANT.access}` }]);
   });
+
+  test('a write parks with a readable approval line the approver sees', async () => {
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: linearFetch([]) });
+    await saveGrant(h.db, ENV, 'alice', 'linear', GRANT, NOW);
+    const res = await h.post('/api/call', { connector: 'linear', action: 'create_issue', args: { title: 'Fix login' } }, { auth: await appAuth(['write']) });
+    expect(res.status).toBe(202);
+    const { pending } = await res.json();
+    expect(pending.summary).toBe('Create a Linear issue titled "Fix login" in your Linear team');
+  });
+
+  test('a bad write is refused 400 at the request, never parked for approval', async () => {
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: linearFetch([]) });
+    await saveGrant(h.db, ENV, 'alice', 'linear', GRANT, NOW);
+    const auth = await appAuth(['write']);
+    const empty = await h.post('/api/call', { connector: 'linear', action: 'create_issue', args: {} }, { auth });
+    expect(empty.status).toBe(400);
+    const badKey = await h.post('/api/call', { connector: 'linear', action: 'close_issue', args: { key: 'not-a-key' } }, { auth });
+    expect(badKey.status).toBe(400);
+  });
 });

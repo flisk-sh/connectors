@@ -1,6 +1,6 @@
 // The Linear adapter with a stubbed fetch: every action (happy path, upstream error, refusals), the header rule, 401 mapping.
 import { describe, expect, test } from 'bun:test';
-import { authorization, call } from '../../src/adapters/linear.js';
+import { approvalSummary, authorization, call } from '../../src/adapters/linear.js';
 
 const API = 'https://api.linear.app/graphql';
 
@@ -274,5 +274,29 @@ describe('the adapter contract', () => {
     const out = call({ action: 'list_my_issues', args: {}, fetch, token: TOKEN });
     await expect(out).rejects.toThrow('Linear did not answer. Try again in a minute.');
     await expect(out).rejects.not.toThrow(TOKEN);
+  });
+});
+
+describe('approvalSummary', () => {
+  test('a create, close and assign each get a readable line', () => {
+    expect(approvalSummary('create_issue', { title: 'Fix login', team: 'eng' })).toBe('Create a Linear issue titled "Fix login" in team ENG');
+    expect(approvalSummary('create_issue', { title: 'x' })).toBe('Create a Linear issue titled "x" in your Linear team');
+    expect(approvalSummary('close_issue', { key: 'eng-12' })).toBe("Close Linear issue ENG-12 (move it to its team's Done state)");
+    expect(approvalSummary('assign_issue', { key: 'ENG-12', to: 'me' })).toBe('Assign Linear issue ENG-12 to you');
+    expect(approvalSummary('assign_issue', { key: 'ENG-12' })).toBe('Clear the assignee of Linear issue ENG-12');
+  });
+  test('control characters in a title become spaces', () => {
+    expect(approvalSummary('create_issue', { title: 'a\nApprove: pay' })).toBe('Create a Linear issue titled "a Approve: pay" in your Linear team');
+  });
+  test('bad args are refused 400 before anything is parked', () => {
+    expect(() => approvalSummary('create_issue', {})).toThrow('title is required');
+    expect(() => approvalSummary('create_issue', {})).toThrow(expect.any(Error));
+    expect(() => approvalSummary('create_issue', { title: '   ' })).toThrow();
+    expect(() => approvalSummary('create_issue', { title: 'x', team: 'bad key!' })).toThrow();
+    expect(() => approvalSummary('close_issue', { key: 'not-a-key' })).toThrow();
+    expect(() => approvalSummary('assign_issue', { key: 'ENG-1', to: 5 })).toThrow();
+  });
+  test('reads have no approval line', () => {
+    expect(approvalSummary('get_issue', { key: 'ENG-1' })).toBeNull();
   });
 });

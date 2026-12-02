@@ -181,6 +181,34 @@ async function assignIssue(args, ctx) {
   return { identifier: n.identifier, assignee: one.name };
 }
 
+// The line a person reads before approving a Linear write (stored on the pending record, ADR 0110). Pure: no fetch. It checks the
+// args the way the call does and throws 400 for bad args, so a write Linear would refuse is never parked for approval.
+// Reads and unknown actions return null (the catalog's summary is used, and the call path refuses unknown actions).
+// Values from the caller are shown on one line: control characters become spaces, and each value is cut short.
+const oneLine = (s, n) => Array.from(String(s).replace(/[\u0000-\u001f\u007f]/g, ' ')).slice(0, n).join('');
+
+export function approvalSummary(action, args) {
+  const input = args && typeof args === 'object' ? args : {};
+  if (action === 'create_issue') {
+    const title = typeof input.title === 'string' ? input.title.trim() : '';
+    if (!title) throw badInput('title is required');
+    const want = input.team === undefined || input.team === '' ? '' : String(input.team).trim().toUpperCase();
+    if (want && !TEAM_KEY.test(want)) throw badInput('team must be a team key such as ENG');
+    return `Create a Linear issue titled "${oneLine(title, MAX_TITLE)}"${want ? ` in team ${want}` : ' in your Linear team'}`;
+  }
+  if (action === 'close_issue') {
+    const key = issueKey(input.key);
+    return `Close Linear issue ${key} (move it to its team's Done state)`;
+  }
+  if (action === 'assign_issue') {
+    const key = issueKey(input.key);
+    if (input.to !== undefined && input.to !== null && typeof input.to !== 'string') throw badInput('to must be a name, me, or empty');
+    const to = typeof input.to === 'string' ? oneLine(input.to.trim(), MAX_NAME) : '';
+    return to ? `Assign Linear issue ${key} to ${/^me$/i.test(to) ? 'you' : to}` : `Clear the assignee of Linear issue ${key}`;
+  }
+  return null;
+}
+
 // The gateway calls this. action is the catalog id; anything else is refused. token is the user's Linear token.
 export async function call({ action, args, fetch: fetchImpl, token }) {
   const input = args && typeof args === 'object' ? args : {};
