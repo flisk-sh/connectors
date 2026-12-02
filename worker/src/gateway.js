@@ -31,7 +31,8 @@ const HTTP_TIMEOUT_MS = 10000;
 
 // Keyless public connectors (ADR 0107): their calls are rate limited per client IP and per app. Value: the env prefix
 // of the limits, e.g. MAPS_RATE_PER_IP_PER_MIN and MAPS_RATE_PER_APP_PER_MIN. A non-numeric or <= 0 value uses the default.
-export const RATE_LIMITED = Object.freeze({ maps: 'MAPS', ranker: 'RANKER' });
+// thor-storefront is anonymous too (ADR 0106): each read is a call to Thor's public API, so a guest is limited like maps.
+export const RATE_LIMITED = Object.freeze({ maps: 'MAPS', ranker: 'RANKER', 'thor-storefront': 'THOR_STOREFRONT' });
 export const RATE_DEFAULTS = Object.freeze({ perIpPerMin: 30, perAppPerMin: 120 });
 // One limiter per isolate. The counts are not shared between isolates, and not stored anywhere else.
 const limiter = createLimiter();
