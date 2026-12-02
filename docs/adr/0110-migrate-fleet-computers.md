@@ -35,7 +35,7 @@ Catalog: `connectors/fleet-computers.json`. Every action has `returnsSecret: fal
 | `pod_stop` | write | `DELETE /v1/pods/{id}` |
 | `pod_list` | read | `GET /v1/pods` |
 | `connections` | read | `GET /v1/connections` (names and whether connected, no keys) |
-| `providers` | read | `GET /v1/prices` (public; ids, names and prices) |
+| `providers` | read | `GET /v1/prices` (public: `public: true` in the catalog, so a guest may run it with no sign-in; ids, names and prices) |
 
 Not a catalog action: `PUT /v1/connections/{provider}`. The key is write-only, so it is a connect step in the generic connect flow (`/connect/fleet-computers`), not a model-callable action. The key goes through connectors to fleet and is not stored there.
 

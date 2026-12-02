@@ -6,6 +6,9 @@
 
 const DEFAULT_URL = 'https://fleet.flisk.si';
 const MAX_CONTENT_BYTES = 256 * 1024; // fleet moves at most 256 KB per call (chat's FILE_PART_CHARS keeps parts under it)
+// The gateway's byte cap on a call's args, per action (above its 64 KB default). JSON writes a quote, newline or control character
+// in up to 6 bytes, so a 256 KB content can take 6x that in args; the content itself is still refused over 256 KB (approvalSummary).
+export const MAX_ARGS_BYTES = { pod_write_file: 6 * MAX_CONTENT_BYTES + 4 * 1024 };
 const RUN_TIMEOUT_SECONDS = 60; // sent as "timeout" on pod_run; fleet stops the command then
 // Bound on every call to fleet: above the 60 s pod_run timeout, so a slow command is answered by fleet, not cut off here.
 export const FLEET_TIMEOUT_MS = 90_000;
@@ -274,6 +277,8 @@ export async function call({ action, args, env, fetch, login, db }) {
       const res = await fleetRaw(ctx, ROUTES.pod_stop[0], pod(ROUTES.pod_stop[1]), undefined, login);
       // Forgetting the row is best effort: if it fails, the cron calls pod_stop again later and fleet answers 404.
       if (ctx.db && STOPPED.has(res.status)) await forgetPod(ctx, podId(input.id)).catch(() => null);
+      // 404 and 410 mean the pod was already gone: the stop the caller asked for has happened, so it is a success, not a 502.
+      if (res.status === 404 || res.status === 410) return { stopped: podId(input.id), alreadyStopped: true };
       return answer(res);
     }
     case 'pod_list': {

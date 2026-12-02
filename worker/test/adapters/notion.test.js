@@ -86,6 +86,16 @@ describe('create-page', () => {
     });
   });
 
+  test('a null parentPageId is treated as absent: the first shared page is the parent', async () => {
+    const s = stub({
+      '/search': () => ({ results: [{ id: PAGE_ID, object: 'page' }] }),
+      '/pages': () => ({ id: 'new3', url: null }),
+    });
+    const out = await call({ action: 'create-page', args: { title: 'Notes', parentPageId: null }, env, fetch: s.fetch, token });
+    expect(out.id).toBe('new3');
+    expect(s.calls[1].body.parent).toEqual({ page_id: PAGE_ID });
+  });
+
   test('without a parent, the first page shared with the integration is the parent', async () => {
     const s = stub({
       '/search': () => ({ results: [{ id: PAGE_ID, object: 'page' }] }),
@@ -218,9 +228,15 @@ describe('approvalSummary for create-page', () => {
   });
 
   test('a parentPageId that is not a Notion id throws 400', () => {
-    for (const parentPageId of ['nope', null, 12345]) {
+    for (const parentPageId of ['nope', 12345]) {
       expect(statusOf(() => approvalSummary('create-page', { title: 'x', parentPageId }))).toBe(400);
     }
+  });
+
+  test('a null parentPageId is treated as absent, the same as omitting it', () => {
+    expect(approvalSummary('create-page', { title: 'Notes', parentPageId: null })).toBe(
+      'Create a Notion page titled "Notes" under the first page shared with the Flisk integration',
+    );
   });
 
   test('a control character in the title cannot break the approval line', () => {

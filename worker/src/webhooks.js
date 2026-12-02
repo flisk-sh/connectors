@@ -4,14 +4,24 @@
 // github-app adapter (action handle_webhook). The adapter gets platformEnv only: the webhook secret never reaches it.
 import { adapterOf, platformEnvOf } from './gateway.js';
 import { verifySignature } from './adapters/github-app.js';
-import { json } from './http.js';
+import { json, readCappedText } from './http.js';
+
+// GitHub sends webhook payloads up to about 25 MB. The cap sits above that, so a real delivery is never refused, while an
+// unsigned or hostile body is never buffered whole. Read with a content-length check and a bounded stream (see http.js).
+export const GITHUB_WEBHOOK_MAX_BYTES = 26 * 1024 * 1024;
 
 export async function githubAppWebhook(req, ctx) {
   const { env, deps } = ctx;
   if (!env || env.GITHUB_APP_ENABLED !== '1') return json(404, { error: 'not_found' });
   if (req.method !== 'POST') return json(405, { error: 'method' });
 
-  const body = await req.text();
+  let body;
+  try {
+    body = await readCappedText(req, GITHUB_WEBHOOK_MAX_BYTES);
+  } catch {
+    return json(400, { error: 'bad_input' });
+  }
+  if (body === null) return json(413, { error: 'too_large' });
   if (!(await verifySignature(env.GITHUB_APP_WEBHOOK_SECRET, body, req.headers.get('x-hub-signature-256')))) {
     return json(401, { error: 'bad_signature' });
   }
