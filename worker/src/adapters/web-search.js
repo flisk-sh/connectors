@@ -22,6 +22,9 @@ const CACHE_ORIGIN = 'https://search.connectors.flisk.si/v6'; // v6: chat's v5 e
 const FRESH_SECONDS = 600; // recency-sensitive questions: 10 minutes
 const STABLE_SECONDS = 86400; // plain facts: a day
 
+// An unpaired UTF-16 surrogate: a string holding one cannot be URL-encoded.
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
 const badInput = (message) => Object.assign(new Error(message), { status: 400 });
 const upstream = (message) => Object.assign(new Error(message), { status: 502 });
 
@@ -433,6 +436,8 @@ export async function lookup(args, { fetch }) {
 export async function mentions(args, { fetch }) {
   const name = typeof args.name === 'string' ? args.name.trim() : '';
   if (name.length < 3 || name.length > 120) throw badInput('name must be 3 to 120 characters');
+  // A lone UTF-16 surrogate cannot be URL-encoded (encodeURIComponent throws URIError): the caller's bad input, a 400.
+  if (LONE_SURROGATE.test(name)) throw badInput('name is not valid text');
   const low = name.toLowerCase();
   const has = (...f) => f.some((x) => String(x ?? '').toLowerCase().includes(low));
   const q = encodeURIComponent(name);
