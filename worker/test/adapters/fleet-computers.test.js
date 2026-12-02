@@ -333,3 +333,28 @@ describe('an upstream that never answers', () => {
     await expect(run('pod_list', {}, ENV, fetch)).rejects.toThrow('fetch failed');
   });
 });
+
+// A lone UTF-16 surrogate is not text: fleet answers it with "illegal UTF-16 sequence" (a 502 with engine text), so it is a 400 before any fetch.
+describe('lone UTF-16 surrogates are refused as 400 before any fetch', () => {
+  const LONE = '\ud800';
+  const cases = [
+    ['pod_read_file', { id: 'p1', path: `a${LONE}b` }],
+    ['pod_run', { id: 'p1', command: `ls ${LONE}` }],
+    ['pod_share', { id: `pod${LONE}`, port: 80 }],
+    ['pod_stop', { id: `pod${LONE}` }],
+    ['pod_list', { status: `up${LONE}` }],
+  ];
+  for (const [action, args] of cases) {
+    test(`${action} with a lone surrogate answers 400 and makes no fleet call`, async () => {
+      const s = stub();
+      await expect(run(action, args, ENV, s.fetch)).rejects.toMatchObject({ status: 400 });
+      expect(s.calls.length).toBe(0);
+    });
+  }
+
+  test('a valid surrogate pair (an emoji) in a path is still accepted', async () => {
+    const s = stub(() => json({ content: 'ok' }));
+    expect(await run('pod_read_file', { id: 'p1', path: 'a😀b' }, ENV, s.fetch)).toEqual({ content: 'ok' });
+    expect(s.calls.length).toBe(1);
+  });
+});
