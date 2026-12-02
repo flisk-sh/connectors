@@ -40,15 +40,35 @@ const comment = (over = {}) => ({
 });
 const hook = (env, fetch, payload, event = 'issue_comment') => handleWebhook({ event, payload, env, fetchImpl: fetch });
 
+describe('review-bot reads are not callable by a gateway caller', () => {
+  // The gateway runs an adapter call with the caller's args; it never sets internal. A signed-in user with the read
+  // scope naming another repo's installation must get no token and no diff.
+  test('get_pr_diff and get_collaborator_permission from the gateway path are refused 501 before any GitHub request', async () => {
+    const env = await appEnv();
+    const s = stub({ ...tokenOk, 'GET /repos/flisk-sh/private-repo/pulls/1': () => ({ text: 'secret diff' }) });
+    const callerArgs = { installation: 77, repo: 'flisk-sh/private-repo', number: 1 };
+    await expect(call({ action: 'get_pr_diff', args: callerArgs, env, fetch: s.fetch })).rejects.toMatchObject({ status: 501 });
+    await expect(call({ action: 'get_collaborator_permission', args: { installation: 77, repo: 'flisk-sh/private-repo', login: 'alice' }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 501 });
+    await expect(call({ internal: false, action: 'get_pr_diff', args: callerArgs, env, fetch: s.fetch })).rejects.toMatchObject({ status: 501 });
+    expect(s.calls.length).toBe(0);
+  });
+
+  test('the internal review path still reads the diff', async () => {
+    const env = await appEnv();
+    const s = stub({ ...tokenOk, 'GET /repos/a/b/pulls/3': () => ({ text: 'diff ok' }) });
+    expect(await call({ internal: true, action: 'get_pr_diff', args: { installation: 77, repo: 'a/b', number: 3 }, env, fetch: s.fetch })).toEqual({ diff: 'diff ok', truncated: false });
+  });
+});
+
 describe('get_pr_diff', () => {
   test('reads the diff as the App and says when it was cut', async () => {
     const env = await appEnv();
     const s = stub({ ...tokenOk, 'GET /repos/a/b/pulls/3': () => ({ text: 'diff --git a b\n+ok\n' }) });
-    expect(await call({ action: 'get_pr_diff', args: { installation: 77, repo: 'a/b', number: 3 }, env, fetch: s.fetch })).toEqual({ diff: 'diff --git a b\n+ok\n', truncated: false });
+    expect(await call({ internal: true, action: 'get_pr_diff', args: { installation: 77, repo: 'a/b', number: 3 }, env, fetch: s.fetch })).toEqual({ diff: 'diff --git a b\n+ok\n', truncated: false });
     expect(s.calls[1].init.headers.accept).toBe('application/vnd.github.v3.diff');
     const big = 'x'.repeat(200_001);
     const s2 = stub({ ...tokenOk, 'GET /repos/a/b/pulls/3': () => ({ text: big }) });
-    const out = await call({ action: 'get_pr_diff', args: { installation: 77, repo: 'a/b', number: 3 }, env, fetch: s2.fetch });
+    const out = await call({ internal: true, action: 'get_pr_diff', args: { installation: 77, repo: 'a/b', number: 3 }, env, fetch: s2.fetch });
     expect(out.diff.length).toBe(200_000);
     expect(out.truncated).toBe(true);
   });
@@ -56,9 +76,9 @@ describe('get_pr_diff', () => {
   test('an upstream refusal is an error; bad input is refused before any request', async () => {
     const env = await appEnv();
     const s = stub({ ...tokenOk, 'GET /repos/a/b/pulls/3': () => ({ status: 404 }) });
-    await expect(call({ action: 'get_pr_diff', args: { installation: 77, repo: 'a/b', number: 3 }, env, fetch: s.fetch })).rejects.toThrow(/answered 404/);
+    await expect(call({ internal: true, action: 'get_pr_diff', args: { installation: 77, repo: 'a/b', number: 3 }, env, fetch: s.fetch })).rejects.toThrow(/answered 404/);
     const none = stub({});
-    await expect(call({ action: 'get_pr_diff', args: { installation: 77, repo: '../x', number: 3 }, env, fetch: none.fetch })).rejects.toMatchObject({ status: 400 });
+    await expect(call({ internal: true, action: 'get_pr_diff', args: { installation: 77, repo: '../x', number: 3 }, env, fetch: none.fetch })).rejects.toMatchObject({ status: 400 });
     expect(none.calls.length).toBe(0);
   });
 });
@@ -67,20 +87,20 @@ describe('get_collaborator_permission', () => {
   test('returns the permission GitHub reports', async () => {
     const env = await appEnv();
     const s = stub({ ...tokenOk, 'GET /repos/a/b/collaborators/alice/permission': () => ({ body: { permission: 'write' } }) });
-    expect(await call({ action: 'get_collaborator_permission', args: { installation: 77, repo: 'a/b', login: 'alice' }, env, fetch: s.fetch })).toEqual({ permission: 'write' });
+    expect(await call({ internal: true, action: 'get_collaborator_permission', args: { installation: 77, repo: 'a/b', login: 'alice' }, env, fetch: s.fetch })).toEqual({ permission: 'write' });
   });
 
   test('404 from GitHub means not a collaborator: permission none, not an error', async () => {
     const env = await appEnv();
     const s = stub({ ...tokenOk, 'GET /repos/a/b/collaborators/eve/permission': () => ({ status: 404 }) });
-    expect(await call({ action: 'get_collaborator_permission', args: { installation: 77, repo: 'a/b', login: 'eve' }, env, fetch: s.fetch })).toEqual({ permission: 'none' });
+    expect(await call({ internal: true, action: 'get_collaborator_permission', args: { installation: 77, repo: 'a/b', login: 'eve' }, env, fetch: s.fetch })).toEqual({ permission: 'none' });
   });
 
   test('a login that is not a GitHub login is refused before any request', async () => {
     const env = await appEnv();
     const s = stub({});
     for (const login of ['../x', '-dash', 'a'.repeat(40), '', undefined]) {
-      await expect(call({ action: 'get_collaborator_permission', args: { installation: 77, repo: 'a/b', login }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+      await expect(call({ internal: true, action: 'get_collaborator_permission', args: { installation: 77, repo: 'a/b', login }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
     }
     expect(s.calls.length).toBe(0);
   });

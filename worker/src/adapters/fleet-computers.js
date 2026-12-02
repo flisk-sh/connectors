@@ -127,8 +127,12 @@ export function approvalSummary(action, args) {
       const link = b.public ? 'a public link may be added later' : 'no public link';
       return `Start a sandbox computer with ${b.cpu} vCPU and ${b.ram} GB RAM on ${where}; ${link}. Cost: the provider bills it while it runs; stop it with pod_stop. Prices: the providers action.`;
     }
-    case 'pod_run':
-      return `Run a shell command in pod ${podId(input.id)} (it stops after 60 seconds): ${text(input.command, 'command', 8000).slice(0, 200)}`;
+    case 'pod_run': {
+      const command = text(input.command, 'command', 8000);
+      const shown = command.slice(0, 200);
+      const cut = command.length > 200 ? ` [truncated: ${command.length} characters in all, first 200 shown]` : '';
+      return `Run a shell command in pod ${podId(input.id)} (it stops after 60 seconds): ${shown}${cut}`;
+    }
     case 'pod_write_file': {
       const id = podId(input.id);
       const path = text(input.path, 'path', 512);

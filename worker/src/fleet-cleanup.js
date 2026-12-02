@@ -2,7 +2,7 @@
 // direct call from this Worker, as the owner of the row: no gateway, no pending path, since a cron run is not a model action.
 // The route and the header names come from the fleet-computers adapter; the base URL and the secret are the adapter's too.
 // A row is deleted when fleet answers 200, 404 or 410 (already gone counts as stopped). Any other answer, or a failed call,
-// keeps the row for the next run. Nothing is logged, and the secret is never returned.
+// keeps the row and records retry_at, which moves it behind the rows not yet tried. Nothing is logged, and the secret is never returned.
 import { ROUTES } from './adapters/fleet-computers.js';
 
 const DEFAULT_URL = 'https://fleet.flisk.si'; // the adapter's default; FLEET_URL is an https override there
@@ -31,10 +31,14 @@ async function stopPod(env, fetchImpl, row) {
   return res.status;
 }
 
-// Stops the due rows (until before now, oldest first, at most DUE_PER_RUN per run). Returns how many were due and stopped.
+// Stops the due rows (until before now, at most DUE_PER_RUN per run). Rows are taken in order of their last try (retry_at, or until
+// when never tried), so a row that keeps failing goes to the back and cannot starve the due rows behind it.
+// Returns how many were due and stopped.
 export async function cleanFleetPods(env, fetchImpl = fetch, now = new Date().toISOString()) {
   if (!env || !env.DB || !env.FLEET_SERVICE_SECRET) return { due: 0, stopped: 0 };
-  const { results = [] } = await env.DB.prepare('SELECT id, login FROM fleet_pods WHERE until < ? ORDER BY until LIMIT ?')
+  const { results = [] } = await env.DB.prepare(
+    'SELECT id, login FROM fleet_pods WHERE until < ? ORDER BY COALESCE(retry_at, until) LIMIT ?',
+  )
     .bind(now, DUE_PER_RUN)
     .all();
   let stopped = 0;
@@ -48,6 +52,8 @@ export async function cleanFleetPods(env, fetchImpl = fetch, now = new Date().to
     if (DONE.has(status)) {
       await env.DB.prepare('DELETE FROM fleet_pods WHERE id = ?').bind(row.id).run();
       stopped++;
+    } else {
+      await env.DB.prepare('UPDATE fleet_pods SET retry_at = ? WHERE id = ?').bind(now, row.id).run();
     }
   }
   return { due: results.length, stopped };
