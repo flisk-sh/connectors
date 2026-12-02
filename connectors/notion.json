@@ -13,7 +13,7 @@
     "redirect": "https://connectors.flisk.si/oauth/notion/callback"
   },
   "platformEnv": ["NOTION_ENABLED"],
-  "note": "provider app not registered yet. Migrated from chat (ADR 0104). Off until NOTION_ENABLED is 'true' in the Worker env (default off). The adapter is worker/src/adapters/notion.js and makes every call; the http fields describe the Notion API for readers and are not used for routing. Notion's token exchange uses a client secret, which the gateway does not send yet: this is an open question for the gateway, not solved here. The Notion-Version header is pinned in the adapter. Phrases: client/notion.js (save to notion, search notion for, create a notion page titled). The client secret is never stored here.",
+  "note": "provider app not registered yet. Migrated from chat (ADR 0104). Off until NOTION_ENABLED is 'true' in the Worker env (default off): both the connect start (POST /connect/notion/start, 503 until then) and /api/call are refused. The adapter is worker/src/adapters/notion.js and makes every call; the http fields describe the Notion API for readers and are not used for routing. Notion's token exchange uses a client secret, which the gateway does not send yet: this is an open question for the gateway, not solved here. The Notion-Version header is pinned in the adapter. Phrases: client/notion.js (save to notion, search notion for, create a notion page titled). The client secret is never stored here.",
   "voice": ["save to notion", "search notion for", "create a notion page titled"],
   "capabilities": [
     {
