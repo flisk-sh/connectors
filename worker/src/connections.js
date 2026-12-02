@@ -32,7 +32,7 @@ export async function listConnections(db, login, catalog, { anon = false, env } 
       name,
       kind: desc.kind,
       title: desc.title || desc.service || name,
-      status: statusOf(desc.kind, rows.get(name), hasAdapter(name), connectorEnabled(name, env)),
+      status: statusOf(desc.kind, rows.get(name), hasAdapter(name), connectorEnabled(desc, env)),
       // Same set as describe: a returnsSecret action is never exposed, so it is not counted.
       actions: publicCapabilities(desc).filter((c) => c.returnsSecret !== true).length,
     };
