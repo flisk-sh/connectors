@@ -51,6 +51,8 @@ export function problems(file, m) {
         if (!new RegExp(`\\{${k}\\}`).test(c.http || '')) out.push(`${c.id}: default ${k} is not a {${k}} placeholder of its http URL`);
       }
     }
+    // needsToken: false marks a capability that makes no upstream call, so the gateway runs it with no vault token.
+    if (c.needsToken !== undefined && typeof c.needsToken !== 'boolean') out.push(`${c.id}: needsToken must be true or false`);
     if (!ACCESS.includes(c.access)) out.push(`${c.id}: access must be read, write or spend`);
     if (c.access === 'read' && !/^GET /.test(c.http || '') && !(c.graphql === true && /^POST /.test(c.http || '')) && !(c.postRead === true && /^POST \//.test(c.http || ''))) out.push(`${c.id}: a read action must use GET (a GraphQL read may POST when it says graphql: true; a provider search that is a POST says postRead: true and has an adapter)`);
     if (c.postRead !== undefined && (c.postRead !== true || c.access !== 'read' || m.kind !== 'oauth' || !/^POST \//.test(c.http || ''))) out.push(`${c.id}: postRead is only true on a read POST path of a kind oauth connector`);
