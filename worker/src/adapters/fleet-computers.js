@@ -129,8 +129,10 @@ export function approvalSummary(action, args) {
     }
     case 'pod_run': {
       const command = text(input.command, 'command', 8000);
-      const shown = command.slice(0, 200);
-      const cut = command.length > 200 ? ` [truncated: ${command.length} characters in all, first 200 shown]` : '';
+      // Cut by code points, not UTF-16 units, so an emoji is never split into a lone surrogate.
+      const chars = Array.from(command);
+      const shown = chars.slice(0, 200).join('');
+      const cut = chars.length > 200 ? ` [truncated: ${chars.length} characters in all, first 200 shown]` : '';
       return `Run a shell command in pod ${podId(input.id)} (it stops after 60 seconds): ${shown}${cut}`;
     }
     case 'pod_write_file': {
