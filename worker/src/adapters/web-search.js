@@ -233,7 +233,12 @@ async function cachePut(cache, q, results) {
 async function searchLocal(q, { fetch, cache }) {
   const names = Object.keys(SOURCES);
   const failed = [];
-  const timed = (url, init = {}) => fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(SOURCE_TIMEOUT_MS) });
+  // Every source gets our User-Agent: Wikipedia, GitHub and StackExchange answer 403 to a request with none (a source may still set its own).
+  const timed = (url, init = {}) => {
+    const headers = new Headers({ 'user-agent': UA });
+    new Headers(init.headers).forEach((v, k) => headers.set(k, v));
+    return fetch(url, { ...init, headers, redirect: 'manual', signal: AbortSignal.timeout(SOURCE_TIMEOUT_MS) });
+  };
   // A blocked or rate-limited source (429, 403...) answers without throwing: count that as a failure too.
   const get = (n) => async (url, init) => {
     const r = await timed(url, init);

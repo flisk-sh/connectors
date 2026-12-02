@@ -124,6 +124,27 @@ describe('the store checks and failures', () => {
 });
 
 describe('through the gateway', () => {
+  test('a shop search for ordinary text that contains subscription or mutation is answered 200, not refused', async () => {
+    const s = anonymous(() => reply({ data: grid }));
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: s.fetch });
+    for (const search of ['subscription box', 'mutation testing kit']) {
+      const res = await h.post('/api/call', { connector: 'thor-storefront', action: 'products_list', args: { ...store, search } }, { auth: await appAuth(['read']) });
+      expect(res.status).toBe(200);
+    }
+    expect(s.calls).toHaveLength(2);
+    expect(s.calls[0].body.variables.query).toBe('"subscription box"');
+    expect(s.calls[0].body.query).toBe(THOR_DOCUMENTS.ProductGrid);
+  });
+
+  test('a document that contains mutation on a read action is still refused 400 and never sent', async () => {
+    const s = anonymous(() => reply({ data: grid }));
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: s.fetch });
+    const res = await h.post('/api/call', { connector: 'thor-storefront', action: 'products_list', args: { ...store, query: 'mutation { x }' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('mutation_refused');
+    expect(s.calls).toHaveLength(0);
+  });
+
   test('a public read needs no vault row and answers with the untrusted wrapper', async () => {
     const s = anonymous(() => reply({ data: grid }));
     const h = harness({ catalog: createCatalog(CATALOG), fetch: s.fetch });
