@@ -210,6 +210,10 @@ async function checkWriteOf(ctx, desc, cap, login, input, { refused = null } = {
 // refused: the token of the attempt upstream rejected (oauth retries once, with a token read behind that one).
 async function runAdapter(ctx, desc, cap, login, input, { refused = null } = {}) {
   const adapter = adapterOf(desc.name);
+  // A connector that is not enabled yet (its adapter's gate) answers 503 before any connection is checked or token refreshed:
+  // the person must not be told to connect a connector that cannot be connected.
+  const disabled = adapterDisabledReason(desc.name, ctx.env);
+  if (disabled) return { status: 503, body: { error: 'unavailable', message: disabled } };
   const needsToken = usesUserToken(desc) && cap.needsToken !== false;
   let held = null;
   try {
