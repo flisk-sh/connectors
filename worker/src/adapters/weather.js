@@ -76,8 +76,9 @@ export async function findPlace(args, { fetch: fetchImpl, env }) {
   const name = typeof args.name === 'string' ? args.name.trim() : '';
   if (!name || name.length > 120) throw badInput('name must be 1 to 120 characters');
   if (!wellFormed(name)) throw badInput('name is not valid text');
-  const minPop = args.minPopulation === undefined ? 0 : Number(args.minPopulation);
-  if (!Number.isFinite(minPop) || minPop < 0) throw badInput('minPopulation must be a number, 0 or more');
+  // Only a number or a numeric string counts: Number(true) is 1 and Number([]) is 0, so those would be read as a value nobody sent.
+  const minPop = args.minPopulation === undefined || args.minPopulation === null ? 0 : numArg(args.minPopulation);
+  if (minPop === null || minPop < 0) throw badInput('minPopulation must be a number, 0 or more');
 
   const cyr = /\p{Script=Cyrillic}/u.test(name);
   const lang = cyr ? 'uk' : 'en';
@@ -120,8 +121,9 @@ export async function forecast(args, { fetch: fetchImpl, env }) {
   if (lat === null || lat < -90 || lat > 90) throw badInput('latitude must be between -90 and 90');
   if (lon === null || lon < -180 || lon > 180) throw badInput('longitude must be between -180 and 180');
   // An omitted or null units takes the documented default (c), like the gateway's withDefaults does for HTTP capabilities.
-  const units = args.units === undefined || args.units === null ? 'c' : String(args.units);
-  if (units !== 'c' && units !== 'f') throw badInput('units must be c or f');
+  // Only a string counts: String(['f']) is 'f', so an array would otherwise pass as fahrenheit.
+  const units = args.units === undefined || args.units === null ? 'c' : args.units;
+  if (typeof units !== 'string' || (units !== 'c' && units !== 'f')) throw badInput('units must be c or f');
   const days = args.days === undefined ? 7 : numArg(args.days);
   if (days === null) throw badInput('days must be a number from 1 to 7');
   const n = Math.min(7, Math.max(1, Math.round(days)));

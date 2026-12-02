@@ -129,6 +129,16 @@ describe('find_place', () => {
     await expect(call({ action: 'find_place', args: { name: 'x'.repeat(121) }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
     expect(s.urls.length).toBe(0);
   });
+
+  test('a minPopulation that is not a number or a numeric string is refused 400, never read as 1 or 0', async () => {
+    const s = stub({ [GEO]: () => ({ results: [kyiv] }) });
+    for (const minPopulation of [true, false, [], {}, '', 'abc']) {
+      await expect(call({ action: 'find_place', args: { name: 'Kyiv', minPopulation }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    }
+    expect(s.urls.length).toBe(0);
+    const ok = await call({ action: 'find_place', args: { name: 'Kyiv', minPopulation: '100000' }, env, fetch: stub({ [GEO]: () => ({ results: [kyiv] }) }).fetch });
+    expect(ok.name).toBe('Київ');
+  });
 });
 
 describe('forecast', () => {
@@ -202,6 +212,14 @@ describe('forecast', () => {
     await call({ action: 'forecast', args, env, fetch: s.fetch });
     await call({ action: 'forecast', args, env, fetch: s.fetch });
     expect(s.urls.length).toBe(1);
+  });
+
+  test('units that is not a string is refused 400, never coerced (["f"] is not f)', async () => {
+    const s = stub({});
+    for (const units of [['f'], ['c'], true, 1, {}, 'F ']) {
+      await expect(call({ action: 'forecast', args: { latitude: 1, longitude: 1, units }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    }
+    expect(s.urls.length).toBe(0);
   });
 
   test('bad coordinates, units or days are refused 400 before any fetch', async () => {
