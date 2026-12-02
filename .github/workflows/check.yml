@@ -19,7 +19,14 @@ jobs:
           node-version: 22
       - run: node validate.mjs
       - run: node --test validate.test.mjs
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: flisk-sh/chat
+          path: chat
+          persist-credentials: false
       - run: node check-chat-copy.mjs
+        env:
+          CHAT_STUDIO_JSON: chat/capabilities/studio.json
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.5

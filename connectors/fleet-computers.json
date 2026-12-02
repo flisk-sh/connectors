@@ -100,6 +100,7 @@
       "title": "Providers and prices",
       "does": "Lists the sandbox providers fleet can use, with their names and prices. Public, no account needed.",
       "access": "read",
+      "public": true,
       "http": "GET /v1/prices",
       "input": {}
     }

@@ -16,9 +16,13 @@ for (const [file, url] of COPIES) {
   else console.log(`${file}: matches`);
 }
 
-// Studio: chat's copy is a file in a sibling checkout (or CHAT_STUDIO_JSON). Its ids, origin and links must match the gateway's.
+// Studio: chat's copy is a file in a sibling checkout (or CHAT_STUDIO_JSON). Its origin and links must match the gateway's.
+// In CI the copy must be there (check.yml checks chat out); a missing copy there is a failure, not a silent pass.
 const chatStudio = process.env.CHAT_STUDIO_JSON || new URL('../chat/capabilities/studio.json', import.meta.url).pathname;
-if (!existsSync(chatStudio)) console.log(`studio.json: no chat copy at ${chatStudio}, nothing to compare`);
+if (!existsSync(chatStudio)) {
+  if (process.env.CI) { console.error(`studio.json: no chat copy at ${chatStudio}; check.yml must check out flisk-sh/chat`); bad++; }
+  else console.log(`studio.json: no chat copy at ${chatStudio}, nothing to compare`);
+}
 else {
   const problems = studioCopyProblems(JSON.parse(readFileSync(chatStudio, 'utf8')), JSON.parse(readFileSync(new URL('connectors/studio.json', import.meta.url), 'utf8')));
   for (const p of problems) console.error(`studio.json: ${p}`);

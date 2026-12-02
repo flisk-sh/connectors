@@ -13,7 +13,7 @@ import { ConnectionError, readToken } from './oauth.js';
 import { runTool, toolFailure, withDeadline } from './upstream.js';
 import { listConnections } from './connections.js';
 import { publicCapabilities } from './catalog.js';
-import { json, NO_STORE, SIGN_IN, readCappedText, readJsonBody } from './http.js';
+import { json, MAX_REQUEST_BYTES, NO_STORE, SIGN_IN, readCappedText, readJsonBody } from './http.js';
 import { loadGrant, markNeedsReconnect, vaultKey } from './vault.js';
 import { ADAPTERS } from './adapters.generated.js';
 import { createLimiter, parseLimit } from './rate-limit.js';
@@ -99,11 +99,22 @@ export function argsTooDeep(value, max = ARGS_MAX_DEPTH) {
   return false;
 }
 
-// True when the args are nested too deep or serialize to more than ARGS_MAX_BYTES. The depth test runs first, so the
-// serialization (which recurses) only ever sees args within the depth limit.
-export function argsTooLarge(value) {
-  if (argsTooDeep(value)) return true;
-  return encodeUtf8(JSON.stringify(value)).byteLength > ARGS_MAX_BYTES;
+// The byte cap on one call's args for this connector action. An adapter may raise it for an action that carries more
+// content (its MAX_ARGS_BYTES map, action -> bytes); otherwise it is ARGS_MAX_BYTES. The adapter still enforces its own content limit.
+export function argsByteCap(connector, action) {
+  const adapter = adapterOf(connector);
+  const caps = adapter && adapter.MAX_ARGS_BYTES;
+  if (caps && typeof caps === 'object' && Object.hasOwn(caps, action)) {
+    const cap = caps[action];
+    if (Number.isSafeInteger(cap) && cap > ARGS_MAX_BYTES) return cap;
+  }
+  return ARGS_MAX_BYTES;
+}
+
+// True when the args serialize to more than cap bytes. Runs only after argsTooDeep, so the serialization (which recurses) only
+// ever sees args within the depth limit.
+export function argsOverBytes(value, cap = ARGS_MAX_BYTES) {
+  return encodeUtf8(JSON.stringify(value)).byteLength > cap;
 }
 
 // The adapter registered for a connector name, or null. Only own keys count.
@@ -183,7 +194,16 @@ async function checkWriteOf(ctx, desc, cap, login, input, { refused = null } = {
   const adapter = adapterOf(desc.name);
   if (!adapter || typeof adapter.checkWrite !== 'function') return null;
   const needsToken = usesUserToken(desc) && cap.needsToken !== false;
-  const held = needsToken ? await userToken(ctx, desc, login, refused ? { rejected: refused } : {}) : null;
+  let held = null;
+  try {
+    held = needsToken ? await userToken(ctx, desc, login, refused ? { rejected: refused } : {}) : null;
+  } catch (err) {
+    // A connection with no usable token (e.g. a refused grant with no refresh token) answers 409 here, the same as the call would.
+    // The token endpoint's timeout is the 504 runAdapter gives. Anything else is a real failure and is not swallowed.
+    if (err instanceof ConnectionError) return refusedBody(err.reason);
+    if (err && err.status === 504) return { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
+    throw err;
+  }
   const token = held ? held.access : null;
   try {
     await adapter.checkWrite({ action: cap.id, args: input, env: platformEnvOf(desc, ctx.env), fetch: ctx.deps.fetch, token, login, connector: desc.name });
@@ -350,6 +370,8 @@ async function runHttp(ctx, desc, cap, input) {
       const headers = retryAfter ? { 'retry-after': retryAfter } : undefined;
       return { status: 429, body: { error: 'upstream', message }, headers };
     }
+    // A 400 or 422 is the caller's own bad input, so it is labelled args (as the gateway labels its own refusals), with the upstream message.
+    if (r.status === 400 || r.status === 422) return { status: r.status, body: { error: 'args', message } };
     if (PASS_THROUGH_STATUS.has(r.status)) return { status: r.status, body: { error: 'upstream', message } };
     return { status: 502, body: { error: 'upstream', message } };
   }
@@ -404,8 +426,10 @@ async function execute(ctx, desc, cap, login, input) {
 
 const refusedBody = (reason) => ({ status: 409, body: { error: reason } });
 
-// A guest may run only a read of a kind none connector (no sign-in, no vault, no platform key).
-const guestMayRun = (desc, cap) => desc.kind === 'none' && cap.access === 'read';
+// A guest may run only a read of a kind none connector (no sign-in, no vault, no platform key), or a read the catalog marks
+// public: true (a platform read with no account needed, e.g. fleet-computers providers, the public price list). validate.mjs keeps
+// public to platform reads.
+const guestMayRun = (desc, cap) => cap.access === 'read' && (desc.kind === 'none' || cap.public === true);
 
 // A readable line for the person who approves a write or spend: the capability's summary template with {name} filled from the args.
 // Args are the caller's own text, so each value is cut short; a missing value shows as "?". Null when the capability has no template.
@@ -459,7 +483,9 @@ export async function runCall(ctx, claims, connector, action, args) {
 
   const input = args === undefined || args === null ? {} : args;
   if (!isPlainObject(input)) return { status: 400, body: { error: 'args' } };
-  if (argsTooLarge(input)) return { status: 400, body: { error: 'args', message: `args nested deeper than ${ARGS_MAX_DEPTH} levels or larger than 64 KB` } };
+  if (argsTooDeep(input)) return { status: 400, body: { error: 'args', message: `args nested deeper than ${ARGS_MAX_DEPTH} levels` } };
+  const argsCap = argsByteCap(desc.name, cap.id);
+  if (argsOverBytes(input, argsCap)) return { status: 400, body: { error: 'args', message: `args larger than ${argsCap / 1024} KB (the limit for ${action})` } };
 
   vaultKey(env); // a missing VAULT_KEY is 503 for every call, never an empty key
   // Neither an adapter nor an mcpTool (nor a generic GET): the action is not wired yet.
