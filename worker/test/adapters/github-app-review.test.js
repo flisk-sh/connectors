@@ -73,6 +73,27 @@ describe('get_pr_diff', () => {
     expect(out.truncated).toBe(true);
   });
 
+  test('the cut counts characters, so an emoji is never split into a lone surrogate', async () => {
+    const env = await appEnv();
+    // 'a' then 199999 'a' and one emoji (U+1F600) then 'b': 200001 characters, 200002 UTF-16 units.
+    // A cut in UTF-16 units to 200000 would end on a lone high surrogate. The cut must keep 200000 characters, ending in the emoji.
+    const text = 'a'.repeat(199_999) + '\u{1F600}' + 'b';
+    const s = stub({ ...tokenOk, 'GET /repos/a/b/pulls/3': () => ({ text }) });
+    const out = await call({ internal: true, action: 'get_pr_diff', args: { installation: 77, repo: 'a/b', number: 3 }, env, fetch: s.fetch });
+    expect(Array.from(out.diff).length).toBe(200_000);
+    expect(out.diff.endsWith('\u{1F600}')).toBe(true);
+    const last = out.diff.charCodeAt(out.diff.length - 1);
+    expect(last >= 0xd800 && last <= 0xdbff).toBe(false);
+    expect(out.truncated).toBe(true);
+  });
+
+  test('the reported emoji diff under the character limit comes back whole and untruncated', async () => {
+    const env = await appEnv();
+    const text = 'a' + '\u{1F600}'.repeat(100_000);
+    const s = stub({ ...tokenOk, 'GET /repos/a/b/pulls/3': () => ({ text }) });
+    expect(await call({ internal: true, action: 'get_pr_diff', args: { installation: 77, repo: 'a/b', number: 3 }, env, fetch: s.fetch })).toEqual({ diff: text, truncated: false });
+  });
+
   test('an upstream refusal is an error; bad input is refused before any request', async () => {
     const env = await appEnv();
     const s = stub({ ...tokenOk, 'GET /repos/a/b/pulls/3': () => ({ status: 404 }) });
