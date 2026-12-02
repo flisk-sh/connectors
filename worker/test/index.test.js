@@ -61,7 +61,8 @@ describe('GET /api/connections', () => {
     expect(by.thor).toMatchObject({ kind: 'oauth', status: 'connected' });
     expect(by.linear).toMatchObject({ kind: 'user-key', status: 'connected' });
     expect(by.maps).toMatchObject({ kind: 'none', status: 'available' });
-    expect(by.fleet).toMatchObject({ kind: 'platform', status: 'available' });
+    // fleet has no adapter in this fixture (production's fleet-computers has one), so it is not wired.
+    expect(by.fleet).toMatchObject({ kind: 'platform', status: 'not_wired' });
     expect(by.pasted).toMatchObject({ kind: 'user-key', status: 'not_connected' });
   });
 
