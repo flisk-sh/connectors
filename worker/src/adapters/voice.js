@@ -50,10 +50,34 @@ export async function openSocket(url, fetchImpl = fetch) {
   return ws;
 }
 
+// How long the connection (the upgrade) may take before the ask gives up as a 504; a hung upgrade must not hold the caller.
+export const OPEN_MS = 10000;
+const closeQuietly = (sock) => { try { sock.close(); } catch {} };
+const timeoutError = () => Object.assign(new Error('the voice service did not connect in time'), { status: 504 });
+
 // One ask on its own connection. Resolves with all the mp3 bytes once the turn ends (or the socket closes, or the
 // time runs out); rejects when no audio came. Binary frames are: 2-byte header length, the header, then mp3 bytes.
-export async function askOnce(words, lang, open, totalMs) {
-  const sock = await open(`${WSS}?TrustedClientToken=${TRUSTED_TOKEN}&Sec-MS-GEC=${await secMsGec()}&Sec-MS-GEC-Version=2-143.0.3650.96&ConnectionId=${uuid()}`);
+// The connect is bounded by openMs and the whole ask by totalMs, both counted from the start of the ask.
+export async function askOnce(words, lang, open, totalMs, openMs = OPEN_MS) {
+  const started = Date.now();
+  const url = `${WSS}?TrustedClientToken=${TRUSTED_TOKEN}&Sec-MS-GEC=${await secMsGec()}&Sec-MS-GEC-Version=2-143.0.3650.96&ConnectionId=${uuid()}`;
+  let gaveUp = false;
+  let bound;
+  const limit = new Promise((_, no) => {
+    bound = setTimeout(() => { gaveUp = true; no(timeoutError()); }, Math.min(openMs, totalMs));
+  });
+  const opening = Promise.resolve().then(() => open(url));
+  // A connection that arrives after the caller gave up is closed, not leaked.
+  opening.then((s) => { if (gaveUp && s) closeQuietly(s); }, () => {});
+  let sock;
+  try {
+    sock = await Promise.race([opening, limit]);
+  } catch (err) {
+    clearTimeout(bound);
+    throw err;
+  }
+  clearTimeout(bound);
+  const left = Math.max(0, totalMs - (Date.now() - started));
   return new Promise((resolve, reject) => {
     const chunks = [];
     let chain = Promise.resolve();
@@ -72,7 +96,7 @@ export async function askOnce(words, lang, open, totalMs) {
     };
     // Frames still being read finish first, then the answer is final.
     const end = () => { chain.then(finish, finish); };
-    const timer = setTimeout(end, totalMs);
+    const timer = setTimeout(end, left);
     sock.addEventListener('message', (e) => {
       if (typeof e.data === 'string') {
         if (e.data.includes('Path:turn.end')) end();
@@ -95,7 +119,7 @@ export async function askOnce(words, lang, open, totalMs) {
 
 // Hedged (ADR 0111, chat's speakStream): when no answer has come 'hedgeMs' after the first ask, a second ask goes out on a
 // new connection; when the first ask fails, the second goes out at once. The first answer that comes back wins.
-export function speakBytes(text, lang = '', { open, hedgeMs = 800, totalMs = 60000 } = {}) {
+export function speakBytes(text, lang = '', { open, hedgeMs = 800, totalMs = 60000, openMs = OPEN_MS } = {}) {
   const words = String(text || '').trim();
   if (!words) return Promise.reject(new Error('nothing to say'));
   return new Promise((resolve, reject) => {
@@ -107,7 +131,7 @@ export function speakBytes(text, lang = '', { open, hedgeMs = 800, totalMs = 600
     const settle = () => { done = true; clearTimeout(hedge); };
     const start = () => {
       started++;
-      askOnce(words, lang, open, totalMs).then(
+      askOnce(words, lang, open, totalMs, openMs).then(
         (bytes) => { if (!done) { settle(); resolve(bytes); } },
         (err) => {
           last = err;

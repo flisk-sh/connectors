@@ -103,6 +103,19 @@ describe('speakBytes (the hedged ask)', () => {
     expect(opened).toHaveLength(2);
   });
 
+  test('a connect that never completes gives up as a 504 on both asks, and does not hang the caller', async () => {
+    const hang = () => new Promise(() => {});
+    await expect(speakBytes('hi', '', { open: hang, hedgeMs: 5, openMs: 30, totalMs: 60000 })).rejects.toMatchObject({ status: 504 });
+  });
+
+  test('a connect that arrives after the caller gave up is closed, not leaked', async () => {
+    const late = socket('audio');
+    const open = () => new Promise((ok) => setTimeout(() => ok(late), 60));
+    await expect(speakBytes('hi', '', { open, hedgeMs: 0, openMs: 20, totalMs: 60000 })).rejects.toMatchObject({ status: 504 });
+    await new Promise((r) => setTimeout(r, 150));
+    expect(late.closed).toBe(true);
+  });
+
   test('upstream errors on every ask reject with the last error, and no audio rejects', async () => {
     await expect(speakBytes('hi', '', { open: opener(['fail', 'fail']).open, hedgeMs: 20 })).rejects.toThrow('refused');
     await expect(speakBytes('hi', '', { open: opener(['silent', 'silent']).open, hedgeMs: 0, totalMs: 20 })).rejects.toThrow('sent no audio');
