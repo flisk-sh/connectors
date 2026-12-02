@@ -67,11 +67,11 @@ describe('fleet-computers through the gateway', () => {
     expect(log).toEqual([{ method: 'GET', path: '/v1/pods', auth: 'Bearer fleet-secret-for-gateway-tests', onBehalfOf: 'alice' }]);
   });
 
-  test('a read with no FLEET_SERVICE_SECRET is 502 and makes no call', async () => {
+  test('a read with no FLEET_SERVICE_SECRET is 503 unavailable and makes no call', async () => {
     const log = [];
     const h = harness({ catalog: createCatalog(CATALOG), fetch: fleetFetch(log) });
     const res = await h.post('/api/call', { connector: 'fleet-computers', action: 'pod_list', args: {} }, { auth: await appAuth(['read']), env: ENV });
-    expect(res.status).toBe(502);
+    expect(res.status).toBe(503);
     expect(log.length).toBe(0);
   });
 });
