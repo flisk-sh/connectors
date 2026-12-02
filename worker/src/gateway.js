@@ -364,7 +364,19 @@ export function internalOnly(connector, action) {
 }
 
 // Runs one action now through its transport. Returns {status, body}; may throw ConnectionError.
+// An upstream that does not answer in time (a 504 thrown while the token is refreshed, or by a transport) is a 504 for the caller.
 async function execute(ctx, desc, cap, login, input) {
+  try {
+    return await runTransport(ctx, desc, cap, login, input);
+  } catch (err) {
+    if (!(err instanceof ConnectionError) && err && err.status === 504) {
+      return { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
+    }
+    throw err;
+  }
+}
+
+async function runTransport(ctx, desc, cap, login, input) {
   const transport = transportOf(desc, cap);
   if (transport === 'adapter') return runAdapter(ctx, desc, cap, login, input);
   if (transport === 'http') return runHttp(ctx, desc, cap, input);

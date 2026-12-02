@@ -4,6 +4,8 @@
 // The gateway answers spend and write actions with a pending id, so this adapter runs them only after a person approved them.
 // The fetch is the gateway's, so tests stub it. Redirects are refused. The secret is never returned or logged.
 
+import { withDeadline } from '../upstream.js';
+
 const DEFAULT_URL = 'https://fleet.flisk.si';
 const MAX_CONTENT_BYTES = 256 * 1024; // fleet moves at most 256 KB per call (chat's FILE_PART_CHARS keeps parts under it)
 const RUN_TIMEOUT_SECONDS = 60; // sent as "timeout" on pod_run; fleet stops the command then
@@ -62,24 +64,29 @@ function num(v, name, lo, hi, fallback) {
 async function fleetRaw(ctx, method, path, body, login) {
   const secret = ctx.env.FLEET_SERVICE_SECRET;
   if (!secret) throw unavailable('fleet is not configured');
+  const signal = AbortSignal.timeout(ctx.timeoutMs ?? FLEET_TIMEOUT_MS);
   let res;
   try {
-    res = await ctx.fetch(`${base(ctx.env)}${path}`, {
-      method,
-      signal: AbortSignal.timeout(FLEET_TIMEOUT_MS),
-      headers: {
-        authorization: `Bearer ${secret}`,
-        'x-on-behalf-of': login,
-        'content-type': 'application/json',
-        accept: 'application/json',
-        'user-agent': 'flisk-connectors',
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      redirect: 'manual',
-    });
+    // withDeadline: the bound holds even when the fetch behind it ignores the signal.
+    res = await withDeadline(
+      signal,
+      ctx.fetch(`${base(ctx.env)}${path}`, {
+        method,
+        signal,
+        headers: {
+          authorization: `Bearer ${secret}`,
+          'x-on-behalf-of': login,
+          'content-type': 'application/json',
+          accept: 'application/json',
+          'user-agent': 'flisk-connectors',
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        redirect: 'manual',
+      }),
+    );
   } catch (err) {
     // The bound ran out: fleet is slow or hung. A 504 tells the caller it was a timeout, not a bad answer.
-    if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+    if (signal.aborted || (err && (err.name === 'TimeoutError' || err.name === 'AbortError'))) {
       throw Object.assign(new Error('fleet did not answer in time'), { status: 504 });
     }
     throw err;
@@ -245,9 +252,10 @@ async function podShare(ctx, input, login) {
 }
 
 // db is the D1 binding (the gateway passes env.DB). Without it no ledger row is written, as in the unit tests.
-export async function call({ action, args, env, fetch, login, db }) {
+// timeoutMs bounds each call to fleet (tests pass a short one; production keeps FLEET_TIMEOUT_MS).
+export async function call({ action, args, env, fetch, login, db, timeoutMs = FLEET_TIMEOUT_MS }) {
   const input = args && typeof args === 'object' ? args : {};
-  const ctx = { env: env || {}, fetch, db };
+  const ctx = { env: env || {}, fetch, db, timeoutMs };
   const pod = (route) => route.replace('{id}', () => encodeURIComponent(podId(input.id)));
 
   switch (action) {

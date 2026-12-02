@@ -10,6 +10,7 @@ import { bytesToB64url, encodeUtf8 } from './base64url.js';
 import { AppTokenError, timingSafeEqual, verifyAppToken } from './app-token.js';
 import { NO_STORE, appSecrets, json } from './http.js';
 import { loadGrant, markNeedsReconnect, openAt, saveGrant, sealAt, claimRefresh } from './vault.js';
+import { withDeadline } from './upstream.js';
 
 export const PENDING_SECONDS = 600;
 export const REFRESH_MARGIN_SECONDS = 60;
@@ -77,22 +78,39 @@ export function safeReturnUrl(raw) {
   return u.href;
 }
 
+// The token endpoint gets this long for the answer and its body. Past it the caller gets a 504 (a timeout, not a refused grant).
+export const TOKEN_TIMEOUT_MS = 10000;
+const tokenTimeout = () => Object.assign(new Error('token endpoint did not answer in time'), { status: 504 });
+
 // Token endpoint call. Public client: only the PKCE verifier (or the refresh token) is sent, never a secret.
-async function tokenCall(desc, fetchImpl, body) {
+// Throws {status: 504} when the endpoint does not answer in time; null for any other failure.
+async function tokenCall(desc, fetchImpl, body, timeoutMs = TOKEN_TIMEOUT_MS) {
+  const signal = AbortSignal.timeout(timeoutMs);
   // Workers fetch has no redirect:'error'; 'manual' leaves a redirect as a non-ok answer.
   let r;
   try {
-    r = await fetchImpl(desc.oauth.token, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
-      body,
-      redirect: 'manual',
-    });
+    r = await withDeadline(
+      signal,
+      fetchImpl(desc.oauth.token, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+        body,
+        redirect: 'manual',
+        signal,
+      }),
+    );
   } catch {
+    if (signal.aborted) throw tokenTimeout();
     return null;
   }
   if (!r.ok) return null;
-  const t = await r.json().catch(() => null);
+  let t;
+  try {
+    t = await withDeadline(signal, r.json());
+  } catch {
+    if (signal.aborted) throw tokenTimeout();
+    t = null;
+  }
   if (typeof t?.access_token !== 'string' || !t.access_token) return null;
   return {
     access_token: t.access_token,
@@ -105,7 +123,7 @@ async function tokenCall(desc, fetchImpl, body) {
 // The stored expiry: an epoch-seconds number when the provider said how long the token lives, else null.
 const expiryOf = (now, tokens) => (tokens.expires_in == null ? null : now + tokens.expires_in);
 
-export function exchangeCode(desc, { fetchImpl, code, verifier }) {
+export function exchangeCode(desc, { fetchImpl, code, verifier, timeoutMs }) {
   const body = new URLSearchParams({
     grant_type: 'authorization_code',
     code,
@@ -114,7 +132,7 @@ export function exchangeCode(desc, { fetchImpl, code, verifier }) {
     code_verifier: verifier,
   });
   if (desc.oauth.resource) body.set('resource', desc.oauth.resource);
-  return tokenCall(desc, fetchImpl, body);
+  return tokenCall(desc, fetchImpl, body, timeoutMs);
 }
 
 function refreshCall(desc, fetchImpl, refresh) {
@@ -227,7 +245,13 @@ export async function callback(req, ctx, desc) {
   const code = url.searchParams.get('code');
   if (!code) return json(400, { error: 'code' });
 
-  const tokens = await exchangeCode(desc, { fetchImpl: deps.fetch, code, verifier: pending.verifier });
+  let tokens;
+  try {
+    tokens = await exchangeCode(desc, { fetchImpl: deps.fetch, code, verifier: pending.verifier });
+  } catch (err) {
+    if (err && err.status === 504) return json(504, { error: 'token_exchange', message: 'upstream timeout' });
+    throw err;
+  }
   if (!tokens) return json(502, { error: 'token_exchange' });
   await saveGrant(
     db,
