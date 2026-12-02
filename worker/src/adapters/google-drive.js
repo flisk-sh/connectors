@@ -106,7 +106,7 @@ async function driveGet(fetchImpl, token, params) {
 async function searchFiles(args, { fetch: fetchImpl, token }) {
   const query = text(args.query, 'query');
   const q = `fullText contains '${escapeQ(query)}' and trashed = false`;
-  const j = await driveGet(fetchImpl, token, new URLSearchParams({ q, fields: FIELDS, pageSize: '10' }));
+  const j = await driveGet(fetchImpl, token, new URLSearchParams({ q, fields: FIELDS, pageSize: '10', orderBy: 'modifiedTime desc' }));
   const files = Array.isArray(j.files) ? j.files : [];
   return { files: files.slice(0, MAX_FILES).map(toFile) };
 }
@@ -122,9 +122,15 @@ async function openFile(args, { fetch: fetchImpl, token }) {
 // Makes no call: the fixed My Drive URL.
 const openDrive = () => ({ url: MY_DRIVE });
 
+// The reason the gateway must refuse this adapter's calls now (503 at call time, never parked for approval), or null when they can run.
+export function disabledReason(env) {
+  return !env || env.GDRIVE_ENABLED !== 'true' ? 'Google Drive is not enabled yet' : null;
+}
+
 // The gateway calls this. action is the catalog id; anything else is refused.
 export async function call({ action, args, env, fetch: fetchImpl, token }) {
-  if (!env || env.GDRIVE_ENABLED !== 'true') throw fail(503, 'Google Drive is not enabled yet');
+  const reason = disabledReason(env);
+  if (reason) throw fail(503, reason);
   const input = args && typeof args === 'object' ? args : {};
   const ctx = { fetch: fetchImpl, token };
   if (action === 'search_files') return searchFiles(input, ctx);

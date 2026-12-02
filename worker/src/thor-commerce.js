@@ -15,6 +15,8 @@ export const THOR_HOST = 'https://api.thorcommerce.io';
 export const CHECKOUT_HOST = 'thorcommerce.io';
 export const PROTECTED_NOTICE = 'This store is protected; connecting protected stores is not available yet.';
 export const BAD_REQUEST = 'That request is not valid.';
+// The sentence for a product Thor answers as null (it is not in the store): a 404 not_found, never an upstream outage.
+export const NOT_FOUND = 'This product is no longer available.';
 // The most units one cart line may ask for (the capability's quantity range is 1 to this).
 export const THOR_QUANTITY_MAX = 10000;
 
@@ -38,12 +40,17 @@ const https = (u) => {
 export function moneyText(m) {
   if (!m || !Number.isSafeInteger(m.centAmount) || typeof m.currencyCode !== 'string') return '';
   if (!Number.isInteger(m.fractionDigits) || m.fractionDigits < 0 || m.fractionDigits > 20) return '';
+  // Built from the integer digits, not a float division: a float loses the last digit above 2^53 / 2 (about 4.5e15 cents).
   const digits = m.fractionDigits;
-  const amount = m.centAmount / 10 ** digits;
+  const cents = BigInt(m.centAmount);
+  const magnitude = (cents < 0n ? -cents : cents).toString().padStart(digits + 1, '0');
+  const whole = magnitude.slice(0, magnitude.length - digits);
+  const fraction = magnitude.slice(magnitude.length - digits);
+  const amount = `${cents < 0n ? '-' : ''}${whole}${digits ? `.${fraction}` : ''}`;
   try {
     return new Intl.NumberFormat('en', { style: 'currency', currency: m.currencyCode, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(amount);
   } catch {
-    return `${amount.toFixed(digits)} ${clip(m.currencyCode, 8)}`;
+    return `${amount} ${clip(m.currencyCode, 8)}`;
   }
 }
 
@@ -212,7 +219,8 @@ function sourceOver(call, { checkout, redact = (s) => String(s) } = {}) {
     const r = await call(operation, { id });
     if (r.error) return r;
     const p = productOf(r.data?.product);
-    return p ? { product: p } : { error: 'This product is no longer available.' };
+    // Thor answered a null product: the reader reports that as notFound (the adapters settle it as a 404), not as an upstream error.
+    return p ? { product: p } : { notFound: true };
   };
   const cartAnswer = (out, fail) => {
     // Every error message, each trimmed (a blank one becomes the fallback sentence) and joined with a space, as the reference does.
