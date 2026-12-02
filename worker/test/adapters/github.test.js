@@ -266,6 +266,44 @@ describe('find_item_repo', () => {
     const s = stub({ 'GET /user': () => ({ body: viewer }), 'GET /search/issues': () => ({ status: 502 }) });
     await expect(call({ action: 'find_item_repo', args: { number: 5 }, token: TOKEN, fetch: s.fetch })).rejects.toThrow(/could not answer/);
   });
+
+  test('a number on a later page of hits is found (the search is paged, not only the first 100)', async () => {
+    // 150 hits in total: the number 777 is hit 120, on the second page.
+    const hits = Array.from({ length: 150 }, (_, i) => item('a/b', i === 119 ? 777 : 1000 + i));
+    const s = stub({
+      'GET /user': () => ({ body: viewer }),
+      'GET /search/issues': (u) => {
+        const page = Number(u.searchParams.get('page') || 1);
+        return { body: { total_count: hits.length, items: hits.slice((page - 1) * 100, page * 100) } };
+      },
+    });
+    const out = await call({ action: 'find_item_repo', args: { number: 777 }, token: TOKEN, fetch: s.fetch });
+    expect(out).toEqual({ number: 777, repos: ['a/b'] });
+    expect(s.calls.filter((c) => c.url.pathname === '/search/issues').map((c) => c.url.searchParams.get('page'))).toEqual(['1', '2']);
+  });
+
+  test('when the search has more hits than it reads, the answer says it may be incomplete', async () => {
+    // GitHub reports 1,500 hits; the adapter reads at most 1,000 (ten pages of 100), so zero repos is not proof of no match.
+    const s = stub({
+      'GET /user': () => ({ body: viewer }),
+      'GET /search/issues': () => ({ body: { total_count: 1500, items: Array.from({ length: 100 }, (_, i) => item('a/b', 2000 + i)) } }),
+    });
+    const out = await call({ action: 'find_item_repo', args: { number: 5 }, token: TOKEN, fetch: s.fetch });
+    expect(out).toEqual({ number: 5, repos: [], incomplete: true });
+    expect(s.calls.filter((c) => c.url.pathname === '/search/issues').length).toBe(10);
+  });
+
+  test('a complete search says nothing about incompleteness', async () => {
+    const s = search([item('a/b', 5)]);
+    expect(await call({ action: 'find_item_repo', args: { number: 5 }, token: TOKEN, fetch: s.fetch })).toEqual({ number: 5, repos: ['a/b'] });
+  });
+
+  test('the catalog describes the query: involves, not only authored or assigned, and the cap', () => {
+    const c = CATALOG.capabilities.find((x) => x.id === 'find_item_repo');
+    expect(c.does).toMatch(/involve|commented|mentioned/i);
+    expect(c.does).not.toMatch(/\bown pull requests and issues\b/);
+    expect(c.does).toMatch(/1,000|incomplete/);
+  });
 });
 
 describe('git_credential (internal only)', () => {
