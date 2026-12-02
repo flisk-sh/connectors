@@ -41,7 +41,13 @@ Not a catalog action: `PUT /v1/connections/{provider}`. The key is write-only, s
 
 Adapter: `worker/src/adapters/fleet-computers.js` holds the route table (`fleet.js:7-13`), the `x-on-behalf-of` header, the `cpu: 2, ram: 4, public: true` defaults (`fleet.js:31`), the APP_HOST share-URL rewrite (`fleet.js:34`), the 256 KB per-call check (`loop.js:409`), the 60 s `timeout` on `pod_run`, and the `fleet_pods` ledger (step 2).
 
-Spend rule: `pod_create` is `spend`, so it needs an approved pending action. Decision: the owner's submit of a task with a connected computer is the approval. The gateway records a grant for (app `chat`, connector `fleet-computers`, action `pod_create`, at most N per task, expires with the task). This is an open point for the owner, see Consequences.
+Approval model for `pod_create` (decided, see "Approval model" below): `pod_create` is `spend` and `pod_stop` (and every other pod write) is `write`. Each call is its own pending action under ADR 0005. The owner's submit of a task is not an approval. No standing grant is recorded.
+
+Approval model (decided):
+- Every `pod_create` waits for a person. The gateway answers 202 with a pending id, and fleet is not called until `POST /api/pending/<id>/approve` runs it once. The window is 10 minutes (ADR 0005).
+- Why not a per-task grant: a grant made at submit time lets the model start billed computers the person never saw, and it lets a scheduled or unattended run spend. ADR 0005 says unattended runs cannot spend through the gateway; a grant would undo that. The cost is one approval per computer, which is what a person expects when a computer costs money.
+- The pending record stores an approval line (`pending.summary`, migration `0002_pending_summary.sql`). The adapter's `approvalSummary` writes it for `pod_create` (machine size, provider order, public link, cost note: the provider bills while it runs, stop with `pod_stop`), `pod_run` (the command), `pod_write_file` (path and bytes), `pod_share` (port) and `pod_stop`. It is returned in the 202 body as `pending.summary`, so the app shows it with the args before it asks for the yes. A bad request throws 400 before anything is parked.
+- The cleanup cron in migration step 2 cannot call `pod_stop` through the gateway, since a stop is a write that needs a person. The cron calls fleet directly from inside the connectors worker (same secret, no gateway path), and that call is not a model action. Step 2 must build this; it is not done here.
 
 Secrets: FLEET_SERVICE_SECRET moves from chat's Worker secrets to connectors. User provider keys stay in fleet. The GitHub token is not held here; the github connector writes it into a pod through its own adapter.
 
@@ -70,7 +76,8 @@ Each step ships on its own. Flags mark where live users could break.
 ## Consequences
 
 Risks:
-- Spend without approval: `pod_create` is spend. If the grant in Decision is not built before step 5, a task could start a billed pod unapproved.
+- Spend without approval: resolved. `pod_create` is spend and every call waits for a person (Approval model). No grant exists to build or to expire.
+- The approval line is generated from the args the person sees; the summary is not a price quote. Live prices come from the `providers` action.
 - Extra hop per pod call. Budget against `CALL_MS` (`browserpod.js:10`) and the 60 s `pod_run` timeout.
 - Catalog drift: step 1 builds the catalog from `fleet.js`, not from the old JSON.
 - Double ledger during overlap (step 5).
@@ -86,4 +93,6 @@ Tests to add in connectors:
 - `connections` and `providers` never return keys.
 Chat tests swap the fleet stub for a gateway stub; `test/browserpod.test.js` stays.
 
-Open for the owner: (1) approval model for `pod_create`, (2) whether `browserpod.js` moves, (3) whether fleet accepts a second service caller or must be re-keyed.
+Done in connectors (branch `claude/connectors-fleet-approval-0110`): the adapter, the catalog access levels (`pod_create` spend, pod writes write), the approval line on the pending record, and tests for both. Not done: migration steps 2 to 8 in chat and fleet.
+
+Open for the owner: (2) whether `browserpod.js` moves, (3) whether fleet accepts a second service caller or must be re-keyed. (1) is decided above.

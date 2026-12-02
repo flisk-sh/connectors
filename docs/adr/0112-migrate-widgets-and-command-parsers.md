@@ -68,3 +68,30 @@ Live-user risk: the OAuth redirect URIs and the `linear_tokens` table are not to
 - Deleted from chat at step 8: `src/widgets.js`, `src/capabilities.generated.js` (generated from `capabilities/*.json`; the source moves to connectors), `src/plugin-commerce.js`, `src/plugin-gdrive.js`, `src/plugin-github.js`, `src/plugin-linear.js`, `src/plugin-maps.js`, `src/plugin-notion.js`, `src/plugin-search.js`, `src/plugin-slack.js`, `src/plugin-weather.js`, `web/src/connector-commands.js`, and the `WIDGET_DRAW` block in `src/page.js:697-794`. Also `plugins/catalog.json` "Connectors" group. Chat keeps `Cards.jsx` and `App.jsx`.
 - Before deleting, grep `test/` for imports of these files and move those tests with the code.
 - Tests to add in connectors: `weather` with mocked Open-Meteo, including the 7-day summary string; `dayout` date and age clamp; `web` redirect and private-host cases (IPv4 ranges, IPv6 literals, `.local`); `chart` and `grow` validation; every parser's accept and reject cases copied from the old files; contract test that each catalog action's args match the `clean()` output.
+
+## Progress (connectors PR, claude/connectors-widgets-0112)
+
+Chat is not changed by this step. Steps 2 to 8 above are not started.
+
+Most of the connector side was already on main before this ADR's step 1, so this PR moves only what was missing:
+
+| Piece | Where it lives now | Status |
+|---|---|---|
+| `web` reader (public URL, every redirect hop and private address checked, RSS/Atom or text) | `web-search.read` in `worker/src/adapters/web-search.js` (PR #21) and `connectors/web-search.json`. No separate `web` connector was added, because it would duplicate that guard | Already on main. Not moved again |
+| `weather` (geocode, forecast) | `connectors/weather.json`, `worker/src/adapters/weather.js` (ADR 0109) | Already on main. The weather summary string is in `client/widgets.js` (`weatherSummary`) |
+| `maps` day out (`dayout`) | `maps.day_out` (ADR 0107). Its input rule is `dayoutClean` in `client/maps.js`, re-used by `client/widgets.js` | Already on main |
+| `grow` Citable check | `citable.check` (ADR 0111). The plan's validation is `cleanGrow` in `client/widgets.js` | Validator moved here. The card stays in chat |
+| `search` phrase parser | `client/web-search.js` (`parseSearchCommand`, `searchWords`, `mentionName`, `wantsLookup`) (ADR 0108) | Already on main |
+| `google-drive` phrase parser (`parseGdriveCommand`, from chat `src/plugin-gdrive.js`) | `client/google-drive.js`, tests in `client/google-drive.test.js` | Moved here. The shared word splitter also drops a leading "tell me", which chat did not, so "tell me open my drive" now parses. This is a superset, and the chat copy is still the one in use |
+| `lookup` decisions (`wikiFor`, `related`, `about`, the Wikipedia request URL, and the page filter) | `client/lookup.js`, tests in `client/lookup.test.js`. It uses `searchWords`, `FILLER` and `wordsOf`, which `client/web-search.js` now exports | Moved here. The network `lookup` stays in the adapter (`web-search.lookup`), which already has these rules |
+| Widget input checks (`web`, `weather`, `chart`, `services`, `dayout`, `grow`) and `cleanWidget` | `client/widgets.js`, tests in `client/widgets.test.js` | Moved here. `chart` has no connector, so it is only a check and a card in chat |
+| `services` card from `flisk status --json` (`servicesCard`) | `client/widgets.js` | The pure parse is moved here. The shell command that runs on the computer (`SERVICES_CMD`) and the pod call stay in chat |
+
+Not done, and why:
+
+- **No `worker/src/adapters/widgets-and-command-parsers.js`.** The adapter contract is one adapter per connector name, and the work it held is already in `web-search.js`, `weather.js` and `maps.js`.
+- **No `flisk-services` connector JSON and no adapter.** It is a command on the user's own computer through a pod binding, not a remote capability the connectors Worker can reach. ADR 0112 step 6 keeps it in chat until that binding is approved. There was also no phrase parser for it in chat, so the phrase parser "flisk services" does not exist to move.
+- **No `widgets.js` prompt text.** The model prompts (the `prompt` field of each `WIDGETS` entry in chat `src/widgets.js`) are chat's model instructions and stay in chat with the card renderers.
+- **Commerce, GitHub, Linear, Slack, Notion and maps parsers** were already ported by ADRs 0101 to 0111.
+
+Tests: `bun test ./client` covers the new modules. The `weatherSummary` string is checked byte for byte against chat's text. Nothing calls the network in these tests.

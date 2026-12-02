@@ -75,11 +75,14 @@ export function transportOf(desc, cap) {
 // Kinds whose adapter or MCP call carries the user's own token from the vault.
 const usesUserToken = (desc) => desc.kind === 'oauth' || desc.kind === 'user-key';
 
-// The platform keys an adapter may see: only the names the connector lists in platformEnv.
+// The platform keys an adapter may see: only the names the connector lists in platformEnv. A name may also be a
+// service binding (an object with fetch, e.g. MAPS for flisk-maps, ADR 0107); those are passed as they are.
 export function platformEnvOf(desc, env) {
   const out = {};
   for (const name of Array.isArray(desc.platformEnv) ? desc.platformEnv : []) {
-    if (typeof name === 'string' && env && typeof env[name] === 'string') out[name] = env[name];
+    if (typeof name !== 'string' || !env) continue;
+    const v = env[name];
+    if (typeof v === 'string' || (v && typeof v.fetch === 'function')) out[name] = v;
   }
   return out;
 }
@@ -234,16 +237,32 @@ export async function runCall(ctx, claims, connector, action, args) {
     }
   }
 
-  // write / spend: a pending row; a person approves it once.
+  // write / spend: a pending row; a person approves it once. The adapter's summary (what the person is approving) is stored with it.
+  let summary;
+  try {
+    summary = summaryOf(connector, action, input);
+  } catch (err) {
+    if (err && err.status === 400) return { status: 400, body: { error: 'args', message: String(err.message || '').slice(0, 200) } };
+    throw err;
+  }
   const id = bytesToB64url(crypto.getRandomValues(new Uint8Array(18)));
   const argsJson = canonicalJson(input);
   const argsHash = await sha256Hex(argsJson);
   await db
     .prepare(
-      'INSERT INTO pending (id, login, app, connector, action, args_json, args_hash, created, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO pending (id, login, app, connector, action, args_json, args_hash, created, status, summary) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     )
-    .bind(id, claims.login, claims.app, connector, action, argsJson, argsHash, deps.now(), 'waiting')
+    .bind(id, claims.login, claims.app, connector, action, argsJson, argsHash, deps.now(), 'waiting', summary)
     .run();
+  return { status: 202, body: { pending: { id, connector, action, args: input, summary } } };
+}
+
+// The adapter's approval line for a write or spend, or null. It may throw a 400 for bad args (see approvalSummary in the adapter).
+function summaryOf(connector, action, input) {
+  const adapter = adapterOf(connector);
+  if (!adapter || typeof adapter.approvalSummary !== 'function') return null;
+  const line = adapter.approvalSummary(action, input);
+  return typeof line === 'string' && line ? line.slice(0, 500) : null;
   const summary = summaryOf(cap, input);
   return { status: 202, body: { pending: { id, connector, action, args: input, ...(summary ? { summary } : {}) } } };
 }
