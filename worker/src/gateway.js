@@ -187,6 +187,9 @@ export function withDefaults(cap, input) {
   return out;
 }
 
+// Upstream statuses that are the caller's own input error, passed to the caller unchanged by the generic GET transport.
+const PASS_THROUGH_STATUS = new Set([400, 404, 422]);
+
 async function runHttp(ctx, desc, cap, input) {
   const template = httpUrlOf(cap);
   const filled = fillUrl(template, withDefaults(cap, input));
@@ -199,7 +202,18 @@ async function runHttp(ctx, desc, cap, input) {
   } catch {
     return { status: 502, body: { error: 'upstream', message: 'upstream unreachable' } };
   }
-  if (!r.ok) return { status: 502, body: { error: 'upstream', message: `upstream HTTP ${r.status}` } };
+  if (!r.ok) {
+    // A 400, 404 or 422 means the caller's input was refused upstream, and a 429 is a rate limit: both pass through so the caller
+    // can act on them. Any other upstream failure (5xx, 401, 403, ...) is an upstream problem and stays a 502.
+    const message = `upstream HTTP ${r.status}`;
+    if (r.status === 429) {
+      const retryAfter = r.headers && r.headers.get ? r.headers.get('retry-after') : null;
+      const headers = retryAfter ? { 'retry-after': retryAfter } : undefined;
+      return { status: 429, body: { error: 'upstream', message }, headers };
+    }
+    if (PASS_THROUGH_STATUS.has(r.status)) return { status: r.status, body: { error: 'upstream', message } };
+    return { status: 502, body: { error: 'upstream', message } };
+  }
   const text = (await r.text()).slice(0, HTTP_RESULT_LIMIT);
   let data;
   try {
@@ -234,7 +248,8 @@ export function summaryOf(cap, input) {
   if (typeof cap.summary !== 'string' || !cap.summary) return null;
   const line = cap.summary.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, key) => {
     const v = input[key];
-    return v === undefined || v === null || typeof v === 'object' ? '?' : String(v).slice(0, 80);
+    // Control characters become spaces, so an arg cannot break the approval line in two.
+    return v === undefined || v === null || typeof v === 'object' ? '?' : String(v).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 80);
   });
   return line.slice(0, 300);
 }
