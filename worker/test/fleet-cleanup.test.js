@@ -107,6 +107,26 @@ describe('the answer decides whether the row stays', () => {
     expect(rows(env)).toEqual(Object.keys(kept).sort());
   });
 
+  test('a backlog of kept rows does not block due rows behind it', async () => {
+    const env = freshEnv();
+    // 25 rows sort first and fleet keeps answering 403 for all of them (more than DUE_PER_RUN).
+    const by = {};
+    for (let i = 0; i < 25; i++) {
+      const id = `stuck-${String(i).padStart(2, '0')}`;
+      addRow(env, id, 'alice', '2026-01-01T00:00:00.000Z');
+      by[id] = 403;
+    }
+    addRow(env, 'behind', 'bob', '2026-02-01T00:00:00.000Z');
+    const s = stub(by);
+    expect(await cleanFleetPods(env, s.fetch, NOW)).toEqual({ due: 25, stopped: 0 });
+    // The next hourly run must reach the row behind the backlog.
+    const later = '2026-06-01T01:00:00.000Z';
+    const out = await cleanFleetPods(env, s.fetch, later);
+    expect(out.stopped).toBe(1);
+    expect(s.calls.map((c) => c.url)).toContain(`${BASE}/v1/pods/behind`);
+    expect(rows(env)).toEqual(Object.keys(by).sort());
+  });
+
   test('a network failure keeps its row and does not stop the rest of the run', async () => {
     const env = freshEnv();
     addRow(env, 'boom', 'alice', PAST);
