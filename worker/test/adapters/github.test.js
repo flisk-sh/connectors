@@ -285,3 +285,33 @@ describe('unknown actions', () => {
     await expect(call({ action: 'delete_repo', args: {}, token: TOKEN, fetch: stub({}).fetch })).rejects.toMatchObject({ status: 400 });
   });
 });
+
+// A 200 whose body is not JSON (GitHub answering with an HTML page, say) is no answer: it must not read as "no items".
+describe('a 200 search answer that is not JSON', () => {
+  const badSearch = () => {
+    const calls = [];
+    const fetch = async (url, init = {}) => {
+      const u = new URL(String(url));
+      calls.push(u);
+      if (u.pathname === '/user') return new Response(JSON.stringify(viewer), { status: 200, headers: { 'content-type': 'application/json' } });
+      return new Response('{not json', { status: 200, headers: { 'content-type': 'text/html' } });
+    };
+    return { fetch, calls };
+  };
+
+  test('my_pull_requests throws instead of answering an empty list', async () => {
+    const s = badSearch();
+    const err = await call({ action: 'my_pull_requests', args: {}, token: TOKEN, fetch: s.fetch }).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toMatch(/could not answer just now \(no answer\)/);
+    expect(err.status).toBeUndefined();
+  });
+
+  test('find_item_repo throws instead of answering zero repos', async () => {
+    const s = badSearch();
+    const err = await call({ action: 'find_item_repo', args: { number: 42 }, token: TOKEN, fetch: s.fetch }).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toMatch(/could not answer just now \(no answer\)/);
+    expect(err.status).toBeUndefined();
+  });
+});
