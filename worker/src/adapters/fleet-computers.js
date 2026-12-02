@@ -198,6 +198,15 @@ export function approvalSummary(action, args) {
   return typeof line === 'string' ? line.replace(UNSAFE_CHARS, ' ') : line;
 }
 
+// The first 200 code points of a command shown in an approval line, with a note when it is cut.
+// Cut by code points, not UTF-16 units, so an emoji is never split into a lone surrogate.
+function shownCommand(command) {
+  const chars = Array.from(command);
+  const shown = chars.slice(0, 200).join('');
+  const cut = chars.length > 200 ? ` [truncated: ${chars.length} characters in all, first 200 shown]` : '';
+  return `${shown}${cut}`;
+}
+
 function approvalLine(action, args) {
   const input = args && typeof args === 'object' ? args : {};
   switch (action) {
@@ -209,11 +218,7 @@ function approvalLine(action, args) {
     }
     case 'pod_run': {
       const command = text(input.command, 'command', 8000);
-      // Cut by code points, not UTF-16 units, so an emoji is never split into a lone surrogate.
-      const chars = Array.from(command);
-      const shown = chars.slice(0, 200).join('');
-      const cut = chars.length > 200 ? ` [truncated: ${chars.length} characters in all, first 200 shown]` : '';
-      return `Run a shell command in pod ${podId(input.id)} (it stops after 60 seconds): ${shown}${cut}`;
+      return `Run a shell command in pod ${podId(input.id)} (it stops after 60 seconds): ${shownCommand(command)}`;
     }
     case 'pod_write_file': {
       const id = podId(input.id);
@@ -226,7 +231,11 @@ function approvalLine(action, args) {
     case 'pod_share': {
       const port = input.port;
       if (!Number.isInteger(port) || port < 1 || port > 65535) throw bad('port must be a whole number from 1 to 65535');
-      if (input.startup !== undefined) text(input.startup, 'startup', 2000);
+      if (input.startup !== undefined) {
+        // The startup command runs in the pod once approved, so the approver sees it here.
+        const startup = text(input.startup, 'startup', 2000);
+        return `Give port ${port} of pod ${podId(input.id)} a public link and run this startup command in it: ${shownCommand(startup)}`;
+      }
       return `Give port ${port} of pod ${podId(input.id)} a public link`;
     }
     case 'pod_stop':
