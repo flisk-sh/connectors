@@ -5,7 +5,8 @@ import { call, clearSlackCache } from '../../src/adapters/slack.js';
 import { createCatalog } from '../../src/catalog.js';
 import { CATALOG } from '../../src/catalog.generated.js';
 import { transportOf } from '../../src/gateway.js';
-import { appAuth, harness } from '../support.js';
+import { appAuth, ENV, harness, NOW } from '../support.js';
+import { saveGrant } from '../../src/vault.js';
 
 const API = 'https://slack.com/api';
 const env = { SLACK_ENABLED: 'true' };
@@ -200,6 +201,7 @@ describe('catalog and gateway', () => {
       catalog: createCatalog(CATALOG),
       fetch: async (url) => (calls.push(String(url)), new Response('{}', { status: 200 })),
     });
+    await saveGrant(h.db, ENV, 'alice', 'slack', { access: token, refresh: '', expires: null }, NOW);
     const res = await h.post(
       '/api/call',
       { connector: 'slack', action: 'post_message', args: { channel: '#ops', text: 'hi' } },

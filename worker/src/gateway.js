@@ -105,6 +105,16 @@ async function userToken(ctx, desc, login, opts = {}) {
   return loaded.grant.access;
 }
 
+// The refusal a call would get now for want of a connection, or null when it can run. Same checks as userToken, but it
+// never refreshes a token: a write or spend asks for approval only when the approved run can get past this point.
+async function connectionRefusal(ctx, desc, cap, login) {
+  if (!usesUserToken(desc) || cap.needsToken === false) return null;
+  const loaded = await loadGrant(ctx.db, ctx.env, login, desc.name);
+  if (!loaded || !loaded.grant) return 'not_connected';
+  if (loaded.row.status === 'needs_reconnect') return 'needs_reconnect';
+  return null;
+}
+
 // Runs an upstream MCP read with the connector's token, refreshing once when upstream answers 401.
 async function readUpstream(ctx, desc, cap, login, args) {
   let token = await accessToken(ctx, desc, login);
@@ -339,6 +349,9 @@ export async function runCall(ctx, claims, connector, action, args) {
     if (err && err.status === 400) return { status: 400, body: { error: 'args', message: String(err.message || '').slice(0, 200) } };
     throw err;
   }
+  // Refused up front, the same as a read: nobody is asked to approve a call that cannot run (it would burn the pending row).
+  const refused = await connectionRefusal(ctx, desc, cap, claims.login);
+  if (refused) return refusedBody(refused);
   // The adapter's normalized args are what is stored, hashed and later run, so the approval matches the call.
   const stored = normalizedArgsOf(connector, action, input);
   const id = bytesToB64url(crypto.getRandomValues(new Uint8Array(18)));
