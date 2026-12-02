@@ -182,6 +182,12 @@ describe('day_out', () => {
     expect(cleanDayOut({ near: 'Breda', kids: '3, 7', want: 'swimming,sights' })).toMatchObject({ kids: [3, 7], want: ['swimming', 'sights'] });
   });
 
+  test('a bare scalar kids or want is refused 400, not silently dropped', () => {
+    expect(() => cleanDayOut({ near: 'Breda', kids: 5 })).toThrow(/kids must be ages/);
+    expect(() => cleanDayOut({ near: 'Breda', want: 5 })).toThrow(/want must be a list/);
+    expect(() => cleanDayOut({ near: 'Breda', kids: true })).toThrow(/kids must be ages/);
+  });
+
   test('the base URL may be an https staging override; a plain http one is ignored', async () => {
     const staging = stub({ 'https://staging.example/api/dayout': () => json(dayoutBody) });
     await call({ action: 'day_out', args: { near: 'Breda' }, env: { MAPS_URL: 'https://staging.example' }, fetch: staging.fetch });
@@ -213,6 +219,8 @@ describe('day_out', () => {
       { near: 'Breda', date: SOON.replace(/^\d{4}/, '2099') },
       { near: 'Breda', adults: 99 },
       { near: 'Breda', kids: [3, 18] },
+      { near: 'Breda', kids: 5 },
+      { near: 'Breda', want: 5 },
       { near: 'Breda', km: 7 },
       { near: 'Breda', indoor: 'yes' },
     ];

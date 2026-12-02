@@ -299,7 +299,7 @@ describe('read (a public page or feed, with the private-address guard)', () => {
   test('a private, local or non-web address is refused as a 400 and never fetched', async () => {
     let calls = 0;
     const fetch = async () => { calls++; return html('x'); };
-    for (const url of ['http://127.0.0.1/admin', 'http://localhost:8080/', 'http://10.1.2.3/', 'http://[::1]/', 'ftp://example.com/', 'not a url']) {
+    for (const url of ['http://127.0.0.1/admin', 'http://localhost:8080/', 'http://localhost./', 'http://10.1.2.3/', 'http://[::1]/', 'ftp://example.com/', 'not a url']) {
       await expect(call({ action: 'read', args: { url }, env: {}, fetch })).rejects.toMatchObject({ status: 400 });
     }
     expect(calls).toBe(0);
@@ -341,7 +341,7 @@ describe('read (a public page or feed, with the private-address guard)', () => {
   });
 
   test('isPrivateHost knows loopback, private, link-local and local names', () => {
-    for (const h of ['127.0.0.1', '10.1.2.3', '192.168.0.1', '172.16.0.1', '169.254.1.1', '[::1]', 'localhost', 'intranet.internal']) expect(isPrivateHost(h)).toBe(true);
+    for (const h of ['127.0.0.1', '10.1.2.3', '192.168.0.1', '172.16.0.1', '169.254.1.1', '[::1]', 'localhost', 'localhost.', 'intranet.internal', 'intranet.internal.']) expect(isPrivateHost(h)).toBe(true);
     for (const h of ['8.8.8.8', '172.32.0.1', 'example.com']) expect(isPrivateHost(h)).toBe(false);
   });
 });
