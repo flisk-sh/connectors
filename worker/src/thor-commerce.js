@@ -5,7 +5,6 @@
 // Thor computes every price and total. This file only writes the numbers Thor sent down as text. It never adds,
 // multiplies or taxes, and a money value it cannot read gives '' (no price) rather than a guessed one.
 import { THOR_DOCUMENTS } from './thor-documents.js';
-import { UNSAFE_SUMMARY_CHARS } from './unsafe-chars.js';
 
 export const TIMEOUT_MS = 12000;
 export const MAX_RESPONSE_BYTES = 512 * 1024;
@@ -28,9 +27,10 @@ const NO_CONTROL = /^[^\u0000-\u001f\u007f]+$/;
 const charCount = (v) => Array.from(v).length;
 export const idOk = (v) => typeof v === 'string' && charCount(v) >= 1 && charCount(v) <= 200 && NO_CONTROL.test(v);
 export const cursorOk = (v) => typeof v === 'string' && charCount(v) >= 1 && charCount(v) <= 500 && NO_CONTROL.test(v);
-// Product text is cut to n characters after unsafe characters (controls, bidi, zero-width) become spaces, so a shop owner or upstream cannot
-// make a name read differently from what it says.
-const clip = (s, n) => String(s ?? '').replace(UNSAFE_SUMMARY_CHARS, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+// Upstream text is shown to a person or a model, so the characters gateway.js's approval-line sanitizer removes (C0 and C1 controls,
+// zero-width marks, bidi overrides and isolates, line separators, BOM) become spaces here too: a reversed or spoofed name cannot get through.
+const UNSAFE_TEXT_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2028\u2029\u2060\u2066-\u2069\ufeff]/g;
+const clip = (s, n) => String(s ?? '').replace(UNSAFE_TEXT_CHARS, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 const https = (u) => {
   try {
     const x = new URL(String(u));
@@ -38,6 +38,20 @@ const https = (u) => {
   } catch {
     return '';
   }
+};
+
+// The one sentence a reader answers when Thor's answer has a shape it cannot read. The readers never throw: they catch Unreadable.
+const UNREADABLE = 'The store answer could not be read.';
+class Unreadable extends Error {}
+const unreadable = (e) => {
+  if (e instanceof Unreadable) return { error: UNREADABLE };
+  throw e;
+};
+// A Thor list (a nodes value): absent or null is an empty list; any other non-array is a bad answer.
+const nodesOf = (x) => {
+  if (x === undefined || x === null) return [];
+  if (!Array.isArray(x)) throw new Unreadable();
+  return x;
 };
 
 // Thor's money is { centAmount, currencyCode, fractionDigits }. This writes that number down for a person to read, with fractionDigits
@@ -95,6 +109,8 @@ export async function readCapped(res) {
 }
 
 // ---- reading Thor's objects ----
+// A quantity rule number is forwarded only when it is a safe integer; anything else (an object, a string, a fraction) is null.
+const ruleNumber = (n) => (Number.isSafeInteger(n) ? n : null);
 // A variant can be bought only with a price and availableForSale not false (the reference storefront's canAdd).
 function variantOf(v) {
   if (!v || typeof v.id !== 'string' || !idOk(v.id)) return null;
@@ -107,7 +123,7 @@ function variantOf(v) {
     imageAlt: clip(v.image?.altText, 120),
     priceText,
     available: !!priceText && v.availability?.availableForSale !== false,
-    ...(rule ? { min: rule.minimum, max: rule.maximum ?? null, step: rule.increment } : {}),
+    ...(rule ? { min: ruleNumber(rule.minimum), max: ruleNumber(rule.maximum), step: ruleNumber(rule.increment) } : {}),
   };
 }
 
@@ -115,7 +131,7 @@ function variantOf(v) {
 function productOf(p) {
   if (!p || !idOk(p.id)) return null;
   const hero = variantOf(p.heroVariant);
-  const rest = (p.variants?.nodes || []).map(variantOf).filter(Boolean);
+  const rest = nodesOf(p.variants?.nodes).map(variantOf).filter(Boolean);
   const variants = (hero ? [hero, ...rest.filter((v) => v.id !== hero.id)] : rest).slice(0, 100);
   const first = variants[0];
   return {
@@ -127,7 +143,7 @@ function productOf(p) {
     imageAlt: first?.imageAlt || '',
     priceText: first?.priceText || '',
     variants,
-    categories: (p.categories?.nodes || []).map((c) => ({ id: c.id, name: clip(c.name, 60) })).filter((c) => idOk(c.id)),
+    categories: nodesOf(p.categories?.nodes).map((c) => ({ id: c.id, name: clip(c.name, 60) })).filter((c) => idOk(c.id)),
   };
 }
 
@@ -140,7 +156,7 @@ function cartOf(c, checkout) {
     checkoutUrl: checkout(c.checkoutUrl),
     totalText: moneyText(c.total),
     subtotalText: moneyText(c.subtotal),
-    lines: (c.lineItems?.nodes || []).slice(0, 100).map((l) => ({
+    lines: nodesOf(c.lineItems?.nodes).slice(0, 100).map((l) => ({
       id: clip(l.id, 200),
       productName: clip(l.productName, 160),
       variantName: clip(l.variantName, 120),
@@ -211,28 +227,46 @@ function sourceOver(call, { checkout, redact = (s) => String(s) } = {}) {
     if (cats) return cats;
     const r = await call('ProductGrid', {});
     if (r.error) return r;
-    cats = (r.data?.categories?.nodes || []).filter((c) => idOk(c?.id)).map((c) => ({ id: c.id, name: clip(c.name, 60) }));
+    try {
+      cats = nodesOf(r.data?.categories?.nodes).filter((c) => idOk(c?.id)).map((c) => ({ id: c.id, name: clip(c.name, 60) }));
+    } catch (e) {
+      return unreadable(e);
+    }
     return cats;
   };
   const grid = (r) => {
     const g = r.data?.products;
-    const nodes = (g?.nodes || []).map(productOf).filter(Boolean).slice(0, MAX_PAGE_ITEMS);
-    const end = cursorOk(g?.pageInfo?.endCursor) ? g.pageInfo.endCursor : null;
-    return { products: nodes, pageInfo: { hasNext: g?.pageInfo?.hasNextPage === true && !!end, endCursor: end } };
+    try {
+      const nodes = nodesOf(g?.nodes).map(productOf).filter(Boolean).slice(0, MAX_PAGE_ITEMS);
+      const end = cursorOk(g?.pageInfo?.endCursor) ? g.pageInfo.endCursor : null;
+      return { products: nodes, pageInfo: { hasNext: g?.pageInfo?.hasNextPage === true && !!end, endCursor: end } };
+    } catch (e) {
+      return unreadable(e);
+    }
   };
   const one = async (operation, id) => {
     const r = await call(operation, { id });
     if (r.error) return r;
-    const p = productOf(r.data?.product);
+    let p;
+    try {
+      p = productOf(r.data?.product);
+    } catch (e) {
+      return unreadable(e);
+    }
     // Thor answered a null product: the reader reports that as notFound (the adapters settle it as a 404), not as an upstream error.
     return p ? { product: p } : { notFound: true };
   };
   const cartAnswer = (out, fail) => {
     // Every error message, each trimmed (a blank one becomes the fallback sentence) and joined with a space, as the reference does.
-    if (out?.errors?.length) {
+    if (Array.isArray(out?.errors) && out.errors.length) {
       return { error: clip(redact(out.errors.map((e) => (typeof e?.message === 'string' && e.message.trim()) || fail).join(' ')), 300) };
     }
-    const cart = cartOf(out?.cart, checkout);
+    let cart;
+    try {
+      cart = cartOf(out?.cart, checkout);
+    } catch (e) {
+      return unreadable(e);
+    }
     return cart ? { cart } : { error: fail };
   };
   return {
