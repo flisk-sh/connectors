@@ -300,6 +300,15 @@ describe('mentions (Hacker News, GitHub, npm, Wikipedia)', () => {
     expect(wiki.text).toBe('Flisk.sh is "a tool" & more');
   });
 
+  test('mentions answers a lone surrogate with 400, not a 502 URI error', async () => {
+    // A name with an unpaired UTF-16 surrogate cannot be URL-encoded: it is the caller's bad input, and the JS error text stays out.
+    const fetch = route(answers);
+    const err = await call({ action: 'mentions', args: { name: 'abcdef\ud83e' }, env: {}, fetch }).catch((e) => e);
+    expect(err).toMatchObject({ status: 400, message: 'name is not valid text' });
+    // A valid emoji name is still fine.
+    await expect(call({ action: 'mentions', args: { name: 'abc\u{1F980}' }, env: {}, fetch })).resolves.toBeInstanceOf(Array);
+  });
+
   test('when all four sources fail the answer is a 502', async () => {
     await expect(call({ action: 'mentions', args: { name: 'flisk.sh' }, env: {}, fetch: route({}) })).rejects.toMatchObject({ status: 502 });
   });
