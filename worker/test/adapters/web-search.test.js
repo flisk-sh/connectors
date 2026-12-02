@@ -152,6 +152,20 @@ describe('search through the local fan-out (WEB_SEARCH_BACKEND=local)', () => {
     for (const s of seen) expect(s.ua, s.url).toBeTruthy();
   });
 
+  test('local search drops a lone surrogate left by the 200-character cut, so every source still runs', async () => {
+    const seen = new Set();
+    const base = internet();
+    const fetch = async (url, init) => {
+      seen.add(new URL(String(url)).host);
+      return base(url, init);
+    };
+    const out = await call({ action: 'search', args: { query: 'a'.repeat(199) + '\u{1F980}' }, env: local, fetch });
+    expect(Array.isArray(out.results)).toBe(true);
+    for (const host of ['en.wikipedia.org', 'hn.algolia.com', 'api.github.com', 'api.stackexchange.com', 'export.arxiv.org', 'html.duckduckgo.com']) {
+      expect(seen.has(host), host).toBe(true);
+    }
+  });
+
   test('when every source fails the answer is a 502', async () => {
     const fetch = async () => html('down', 500);
     await expect(call({ action: 'search', args: { query: 'bun release' }, env: local, fetch })).rejects.toMatchObject({ status: 502 });

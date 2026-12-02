@@ -72,7 +72,17 @@ function base(env) {
   return /^https:\/\/[^\s]+$/.test(v) ? v.replace(/\/+$/, '') : SEARCH_URL;
 }
 
-export const cleanQuery = (q) => String(q ?? '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_QUERY);
+// A lone UTF-16 surrogate (half of an emoji) is not text: encodeURIComponent throws on it. The 200-unit cut can leave one,
+// so lone surrogates go before and after the cut.
+const LONE_SURROGATES = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+export const cleanQuery = (q) => String(q ?? '')
+  .replace(LONE_SURROGATES, '')
+  .replace(/[\u0000-\u001f]/g, ' ')
+  .replace(/\s+/g, ' ')
+  .trim()
+  .slice(0, MAX_QUERY)
+  .replace(LONE_SURROGATES, '')
+  .trim();
 
 // Plain text from a snippet that may hold HTML: tags are removed until none are left, entities are decoded in ONE pass
 // (so "&amp;lt;" stays "&lt;"), and any angle bracket that is left is dropped.
