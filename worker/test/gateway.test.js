@@ -5,6 +5,7 @@ import { claimRefresh, saveGrant } from '../src/vault.js';
 import { createLimiter } from '../src/rate-limit.js';
 import { ENV } from './support.js';
 import { createCatalog } from '../src/catalog.js';
+import { exchangeCode } from '../src/oauth.js';
 
 const GRANT = { access: 'access-old', refresh: 'refresh-old', expires: NOW + 3600 };
 
@@ -216,6 +217,33 @@ describe('refresh', () => {
     expect(mcpAuth.at(-1)).toBe('Bearer access-new');
     const row = h.db.raw.query('SELECT refresh_version FROM grants WHERE login = ? AND connector = ?').get('alice', NAME);
     expect(row.refresh_version).toBe(1);
+  });
+
+  test('a grant with no refresh token is used while its access token works, even past the stored expiry', async () => {
+    const up = createUpstream();
+    const h = harness({ fetch: up.fetch });
+    await seeded(h, { access: 'access-1', refresh: '', expires: NOW + 30 });
+    const res = await h.post('/api/call', { connector: NAME, action: 'items_list', args: {} }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(200);
+    expect(up.state.calls.filter((c) => c.url === DESC.oauth.token).length).toBe(0);
+    const row = h.db.raw.query('SELECT status FROM grants WHERE login = ? AND connector = ?').get('alice', NAME);
+    expect(row.status).toBe('ok');
+  });
+
+  test('a grant with no expiry (expires null) is never refreshed before a call', async () => {
+    const up = createUpstream();
+    const h = harness({ fetch: up.fetch });
+    await seeded(h, { access: 'access-1', refresh: 'refresh-1', expires: null });
+    const res = await h.post('/api/call', { connector: NAME, action: 'items_list', args: {} }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(200);
+    expect(up.state.calls.filter((c) => c.url === DESC.oauth.token).length).toBe(0);
+  });
+
+  test('a token response without expires_in is stored as non-expiring (null), not as 3600 seconds', async () => {
+    const fetchImpl = async () => new Response(JSON.stringify({ access_token: 'gho_ok' }), { status: 200 });
+    const tokens = await exchangeCode(DESC, { fetchImpl, code: 'c', verifier: 'v' });
+    expect(tokens.access_token).toBe('gho_ok');
+    expect(tokens.expires_in).toBeNull();
   });
 
   test('a refused refresh marks the connector needs_reconnect (409) and the list says so', async () => {
