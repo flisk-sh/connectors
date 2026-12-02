@@ -72,6 +72,11 @@ function base(env, key, fallback) {
   return /^https:\/\/[^\s]+$/.test(v) ? v.replace(/\/+$/, '') : fallback;
 }
 
+// Place names and countries are upstream text the model reads: control, bidi override, zero-width and BOM characters become
+// spaces (the same set as gateway.js UNSAFE_SUMMARY_CHARS), then the value is cut by code point.
+const UNSAFE_TEXT = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2028\u2029\u2060\u2066-\u2069\ufeff]/g;
+const cleanText = (value, max) => Array.from(String(value || '').replace(UNSAFE_TEXT, ' ')).slice(0, max).join('');
+
 export async function findPlace(args, { fetch: fetchImpl, env }) {
   const name = typeof args.name === 'string' ? args.name.trim() : '';
   if (!name || name.length > 120) throw badInput('name must be 1 to 120 characters');
@@ -114,8 +119,8 @@ export async function findPlace(args, { fetch: fetchImpl, env }) {
   if (!best && failed) throw upstreamDown();
   if (!best || (num(best.population) || 0) < minPop) return null;
   return {
-    name: String(best.name || ''),
-    country: String(best.country || ''),
+    name: cleanText(best.name, 120),
+    country: cleanText(best.country, 60),
     // The region (admin1) tells two places of one name apart ("Bled, Municipality of Bled, Slovenia"). Chat showed it before the port.
     admin1: String(best.admin1 || ''),
     latitude: best.latitude,
