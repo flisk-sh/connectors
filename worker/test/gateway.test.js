@@ -2,6 +2,9 @@
 import { describe, expect, test } from 'bun:test';
 import { DESC, NAME, NOW, appAuth, createUpstream, harness } from './support.js';
 import { claimRefresh, saveGrant } from '../src/vault.js';
+import { createLimiter } from '../src/rate-limit.js';
+import { ENV } from './support.js';
+import { createCatalog } from '../src/catalog.js';
 
 const GRANT = { access: 'access-old', refresh: 'refresh-old', expires: NOW + 3600 };
 
@@ -221,5 +224,68 @@ describe('refresh', () => {
     h.db.raw.run('UPDATE grants SET refresh_version = 5 WHERE login = ? AND connector = ?', ['alice', NAME]);
     expect(await claimRefresh(h.db, 'alice', NAME, 4)).toBe(false);
     expect(await claimRefresh(h.db, 'alice', NAME, 5)).toBe(true);
+  });
+});
+
+describe('rate limit on keyless connectors (ADR 0107)', () => {
+  // maps answers its MCP call with one text block; every other URL goes to the connector upstream stub.
+  const mapsAnswer = () =>
+    new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: 'Lekarna' }] } }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  const fetchWithMaps = (up) => (url, init) => {
+    const u = String(url);
+    if (u.startsWith('https://maps.flisk.si/') || u.startsWith('https://maps.example/')) return Promise.resolve(mapsAnswer());
+    return up.fetch(url, init);
+  };
+  const find = { connector: 'maps', action: 'find_place', args: { q: 'pharmacy Ljubljana' } };
+  // The fixture connector (for the non-listed check) and maps with its real adapter, find_place.
+  const catalog = () =>
+    createCatalog({
+      [NAME]: DESC,
+      maps: {
+        service: 'maps',
+        kind: 'none',
+        auth: 'none',
+        origin: 'https://maps.flisk.si',
+        capabilities: [{ id: 'find_place', title: 'Find a place', does: 'x', access: 'read', http: 'GET /mcp', mcpTool: 'find_place', input: { q: 'x' } }],
+      },
+    });
+
+  test('the 31st maps call from one IP in one minute is 429 with retry-after; another IP and a non-listed connector are unaffected', async () => {
+    const up = createUpstream();
+    const now = NOW * 1000;
+    const h = harness({ fetch: fetchWithMaps(up), catalog: catalog(), rateLimiter: createLimiter({ now: () => now }) });
+    await seeded(h);
+    const auth = await appAuth(['read']);
+    const call = (body, ip) => h.post('/api/call', body, { auth, headers: { 'cf-connecting-ip': ip } });
+
+    for (let i = 0; i < 30; i += 1) {
+      expect((await call(find, '198.51.100.7')).status).toBe(200);
+    }
+    const limited = await call(find, '198.51.100.7');
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({ error: 'rate limited' });
+    expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0);
+
+    expect((await call(find, '198.51.100.8')).status).toBe(200);
+    const items = await call({ connector: NAME, action: 'items_list', args: {} }, '198.51.100.7');
+    expect(items.status).not.toBe(429);
+  });
+
+  test('the per-IP limit comes from MAPS_RATE_PER_IP_PER_MIN; a bad value falls back to the default of 30', async () => {
+    const up = createUpstream();
+    const now = NOW * 1000;
+    const h = harness({ fetch: fetchWithMaps(up), catalog: catalog(), rateLimiter: createLimiter({ now: () => now }) });
+    const auth = await appAuth(['read']);
+    const env = { ...ENV, MAPS_RATE_PER_IP_PER_MIN: '2' };
+    const call = (ip, e = env) => h.post('/api/call', find, { auth, headers: { 'cf-connecting-ip': ip }, env: e });
+    expect((await call('203.0.113.1')).status).toBe(200);
+    expect((await call('203.0.113.1')).status).toBe(200);
+    expect((await call('203.0.113.1')).status).toBe(429);
+
+    const bad = { ...ENV, MAPS_RATE_PER_IP_PER_MIN: 'lots' };
+    for (let i = 0; i < 30; i += 1) expect((await call('203.0.113.2', bad)).status).toBe(200);
+    expect((await call('203.0.113.2', bad)).status).toBe(429);
   });
 });
