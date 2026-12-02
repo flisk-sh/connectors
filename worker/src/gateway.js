@@ -188,6 +188,8 @@ async function runAdapter(ctx, desc, cap, login, input, { force = false } = {}) 
       args: input,
       env: platformEnvOf(desc, ctx.env),
       fetch: ctx.deps.fetch,
+      // The D1 binding, for adapters that keep their own rows (fleet-computers writes the fleet_pods ledger, ADR 0110).
+      db: ctx.db,
       token,
       login,
       connector: desc.name,
@@ -204,6 +206,12 @@ async function runAdapter(ctx, desc, cap, login, input, { force = false } = {}) 
     if (status === 501) return { status: 501, body: { error: 'not_wired', message: String(err.message).slice(0, 200) } };
     if (status === 503) return { status: 503, body: { error: 'unavailable', message: String(err.message).slice(0, 200) } };
     if (status === 504) return { status: 504, body: { error: 'timeout', message: String(err.message).slice(0, 200) } };
+    // An upstream rate limit passes through as a 429 with its retry-after, the same as the generic GET transport does.
+    if (status === 429) {
+      const retryAfter = typeof err.retryAfter === 'string' ? err.retryAfter : '';
+      const headers = retryAfter ? { 'retry-after': retryAfter } : undefined;
+      return { status: 429, body: { error: 'upstream', message: String(err.message).slice(0, 200) }, headers };
+    }
     return { status: 502, body: { error: 'upstream', message: String((err && err.message) || 'adapter failed').slice(0, 200) } };
   }
 }
@@ -377,6 +385,7 @@ const guestMayRun = (desc, cap) => desc.kind === 'none' && cap.access === 'read'
 
 // A readable line for the person who approves a write or spend: the capability's summary template with {name} filled from the args.
 // Args are the caller's own text, so each value is cut short; a missing value shows as "?". Null when the capability has no template.
+// Cuts are by code point (Array.from), never by UTF-16 unit, so an emoji on the cut is not left as a lone surrogate.
 // Controls (C0, DEL, C1), bidi overrides and isolates, line separators and zero-width characters: shown as spaces in an approval line.
 const UNSAFE_SUMMARY_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2028\u2029\u2060\u2066-\u2069\ufeff]/g;
 
@@ -385,9 +394,11 @@ export function summaryOf(cap, input) {
   const line = cap.summary.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, key) => {
     const v = input[key];
     // Control characters become spaces, so an arg cannot break the approval line in two.
-    return v === undefined || v === null || typeof v === 'object' ? '?' : String(v).replace(UNSAFE_SUMMARY_CHARS, ' ').slice(0, 80);
+    return v === undefined || v === null || typeof v === 'object'
+      ? '?'
+      : Array.from(String(v).replace(UNSAFE_SUMMARY_CHARS, ' ')).slice(0, 80).join('');
   });
-  return line.slice(0, 300);
+  return Array.from(line).slice(0, 300).join('');
 }
 
 // A 429 when a RATE_LIMITED connector's call is over its per-IP or per-app limit for this minute; null otherwise.
