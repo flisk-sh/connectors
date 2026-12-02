@@ -192,3 +192,24 @@ describe('scheduled(): the hourly cron', () => {
     expect(rows(env)).toEqual(['pod-b']);
   });
 });
+
+describe('a stalled fleet cannot stall the hourly run', () => {
+  test('each stop carries a timeout signal', async () => {
+    const env = freshEnv();
+    addRow(env, 'pod-a', 'alice', PAST);
+    const s = stub();
+    await cleanFleetPods(env, s.fetch, NOW);
+    expect(s.calls[0].init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  test('a timed-out stop keeps the row and moves on to the next one', async () => {
+    const env = freshEnv();
+    addRow(env, 'slow', 'alice', PAST);
+    addRow(env, 'fast', 'bob', PAST);
+    const timeout = new DOMException('The operation timed out.', 'TimeoutError');
+    const s = stub({ slow: timeout });
+    const out = await cleanFleetPods(env, s.fetch, NOW);
+    expect(out).toEqual({ due: 2, stopped: 1 });
+    expect(rows(env)).toEqual(['slow']);
+  });
+});

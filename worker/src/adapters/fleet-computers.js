@@ -7,6 +7,8 @@
 const DEFAULT_URL = 'https://fleet.flisk.si';
 const MAX_CONTENT_BYTES = 256 * 1024; // fleet moves at most 256 KB per call (chat's FILE_PART_CHARS keeps parts under it)
 const RUN_TIMEOUT_SECONDS = 60; // sent as "timeout" on pod_run; fleet stops the command then
+// Bound on every call to fleet: above the 60 s pod_run timeout, so a slow command is answered by fleet, not cut off here.
+export const FLEET_TIMEOUT_MS = 90_000;
 const MAX_ORDER = 10;
 // Keys and secrets never go back to the caller, even when fleet sends them: fleet() strips them from every answer.
 const SECRET_NAME = /key|token|secret|password/i;
@@ -49,10 +51,10 @@ function text(v, name, max) {
   return v;
 }
 
-// A number from lo to hi, or the default when the caller left it out.
+// A whole number from lo to hi, or the default when the caller left it out. Fractions are refused: cpu and ram are whole vCPUs and GB.
 function num(v, name, lo, hi, fallback) {
   if (v === undefined) return fallback;
-  if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) throw bad(`${name} must be a number from ${lo} to ${hi}`);
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < lo || v > hi) throw bad(`${name} must be a whole number from ${lo} to ${hi}`);
   return v;
 }
 
@@ -60,18 +62,29 @@ function num(v, name, lo, hi, fallback) {
 async function fleetRaw(ctx, method, path, body, login) {
   const secret = ctx.env.FLEET_SERVICE_SECRET;
   if (!secret) throw unavailable('fleet is not configured');
-  return ctx.fetch(`${base(ctx.env)}${path}`, {
-    method,
-    headers: {
-      authorization: `Bearer ${secret}`,
-      'x-on-behalf-of': login,
-      'content-type': 'application/json',
-      accept: 'application/json',
-      'user-agent': 'flisk-connectors',
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    redirect: 'manual',
-  });
+  let res;
+  try {
+    res = await ctx.fetch(`${base(ctx.env)}${path}`, {
+      method,
+      signal: AbortSignal.timeout(FLEET_TIMEOUT_MS),
+      headers: {
+        authorization: `Bearer ${secret}`,
+        'x-on-behalf-of': login,
+        'content-type': 'application/json',
+        accept: 'application/json',
+        'user-agent': 'flisk-connectors',
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      redirect: 'manual',
+    });
+  } catch (err) {
+    // The bound ran out: fleet is slow or hung. A 504 tells the caller it was a timeout, not a bad answer.
+    if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+      throw Object.assign(new Error('fleet did not answer in time'), { status: 504 });
+    }
+    throw err;
+  }
+  return res;
 }
 
 // One call to fleet, as the user. Any answer that is not 2xx is a 502 for the caller: the body is not passed on,
@@ -173,7 +186,16 @@ async function podCreate(ctx, input, login) {
 
 // The line a person reads before approving a write or spend (stored on the pending record, ADR 0110).
 // Pure: it checks the args the way the call does and throws 400 for bad args, so a bad request is never parked for approval.
+// Control, bidi-override, line-separator and zero-width characters become spaces, so the approval line is one plain line
+// that shows what will run (a CR or a U+202E could otherwise hide or reorder the command the approver reads).
+const UNSAFE_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2028\u2029\u2060\u2066-\u2069\ufeff]/g;
+
 export function approvalSummary(action, args) {
+  const line = approvalLine(action, args);
+  return typeof line === 'string' ? line.replace(UNSAFE_CHARS, ' ') : line;
+}
+
+function approvalLine(action, args) {
   const input = args && typeof args === 'object' ? args : {};
   switch (action) {
     case 'pod_create': {
