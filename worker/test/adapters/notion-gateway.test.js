@@ -67,7 +67,7 @@ describe('notion through the gateway', () => {
     const h = harness({ catalog: createCatalog(CATALOG), fetch: notionFetch(log) });
     await saveGrant(h.db, ENV, 'alice', 'notion', GRANT, NOW);
     const res = await h.post('/api/call', { connector: 'notion', action: 'search', args: { query: 'plan' } }, { auth: await appAuth(['read']), env: ENV });
-    expect(res.status).toBe(502);
+    expect(res.status).toBe(503);
     expect(log.length).toBe(0);
   });
 });
