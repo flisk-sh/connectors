@@ -62,7 +62,7 @@ describe('the commerce reads', () => {
     expect((await call({ action: 'product_get', args: { id: 'p1' }, token: GRANT, fetch: p.fetch })).product.name).toBe('Wax *Candle*');
     expect((await call({ action: 'product_price', args: { id: 'p1' }, token: GRANT, fetch: p.fetch })).product.priceText).toBe('€12.50');
     expect(p.calls.map((c) => c.body.operation)).toEqual(['ProductDetail', 'ProductPrice']);
-    await expect(call({ action: 'product_get', args: { id: 'gone' }, token: GRANT, fetch: p.fetch })).rejects.toMatchObject({ status: 502, message: 'This product is no longer available.' });
+    await expect(call({ action: 'product_get', args: { id: 'gone' }, token: GRANT, fetch: p.fetch })).rejects.toMatchObject({ status: 404, message: 'This product is no longer available.' });
   });
 
   test('collections lists Thor\'s categories through ProductGrid, with no spec needed', async () => {
