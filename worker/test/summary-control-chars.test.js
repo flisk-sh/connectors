@@ -10,3 +10,8 @@ test('newlines and other control characters in an arg become spaces', () => {
 test('plain args are unchanged and missing args show as ?', () => {
   expect(summaryOf({ summary: 'Add {quantity} of {variantId}' }, { quantity: 2 })).toBe('Add 2 of ?');
 });
+
+test('bidi overrides and zero-width characters in an arg become spaces', () => {
+  const cap = { summary: 'Run {command}' };
+  expect(summaryOf(cap, { command: 'echo‮ evil​⁦x⁩' })).toBe('Run echo  evil  x ');
+});
