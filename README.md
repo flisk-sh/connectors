@@ -32,6 +32,22 @@ calls a service or enforces approval.
 
 **Status key.** *live*: merged to main and needs no provider app or login grant that is missing. *adapter built, provider app not registered*: the code is in place, but the provider's OAuth app or the login connect does not exist yet, so nothing can connect. *adapter built, PR open*: on a branch or open PR, not on main. *not ported*: still in chat, or not started. Nothing in this table is deployed by this repo.
 
+## Gates: a connector is not "done" because its stub tests pass
+
+Stub tests (level 1) prove the code does what its author expected. They do not prove the connector works. `worker/gates/<name>.gate.mjs` runs the levels after that, and prints PASS, FAIL or NOT RUN for each (NOT RUN is never counted as green). Today only **weather** has one: `cd worker && bun run gate:weather`.
+
+| Level | What it proves |
+|---|---|
+| G0 catalog | the JSON and the adapter list the same capabilities, all read |
+| G1 stub tests | the connector's unit tests ran (more than zero) and pass |
+| G2 contract | the real upstream still answers in the shape the adapter parses |
+| G3 adapter live | the adapter with the real fetch gives right answers (known places, F agrees with C, bad input is 400) |
+| G4 gateway | the real gateway code in front of the real upstream: token, tampered token, unknown action, oversize, rate limit |
+| G5 canary | a deliberately broken adapter fails G3, so the gates can fail |
+| G6 production | connectors.flisk.si is up and refuses a call without a token |
+| G7 prod authed | a signed app call to production returns data (needs `GATE_APP_TOKEN`, never committed) |
+| G8 in chat | chat answers through the gateway (`CONNECTORS_GATEWAY` is off, so not yet) |
+
 ## connectors.flisk.si
 
 `connectors.flisk.si` is one service that owns every connector: its catalog (these files), its connect flows, its vault and its gateway. `login.flisk.si` is identity only. Apps never see a provider token.
