@@ -163,7 +163,7 @@ describe('directions', () => {
       expect(step.text.length).toBe(200);
       expect(step.meters).toBe(7);
     }
-    const huge = ['Route', ...Array.from({ length: 20000 }, () => '1. Turn left onto street N (5 m)')].join('\n');
+    const huge = ['Route', ...Array.from({ length: 4000 }, () => '1. Turn left onto street N (5 m)')].join('\n');
     const h = stub({ [MCP]: () => json(rpc(huge)) });
     const big = await call({ action: 'directions', args: { from: 'A', to: 'B' }, env, fetch: h.fetch });
     expect(big.steps.length).toBe(100);
@@ -487,6 +487,27 @@ describe('day_out refuses what it cannot send, never silently cuts or coerces it
   test('a calendar-impossible date gets its own message, not the 60-day one', () => {
     expect(() => cleanDayOut({ near: 'Breda', date: '2026-02-30' })).toThrow(/not a real calendar date/);
     expect(() => cleanDayOut({ near: 'Breda', date: '2026-13-01' })).toThrow(/not a real calendar date/);
+  });
+});
+
+describe('upstream answers are capped at 200 KB, never buffered whole', () => {
+  const HUGE = 3_000_000;
+
+  test('an MCP answer over the cap is a 502, not a read of the whole body', async () => {
+    const s = stub({ [MCP]: () => json(rpc('x'.repeat(HUGE))) });
+    await expect(call({ action: 'find_place', args: { q: 'x' }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 502, message: 'answer too large' });
+    await expect(call({ action: 'directions', args: { from: 'A', to: 'B' }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 502, message: 'answer too large' });
+  });
+
+  test('a day_out answer over the cap is a 502, even when its JSON is valid', async () => {
+    const s = stub({ [DAYOUT]: () => json({ ...dayoutBody, pad: 'x'.repeat(HUGE) }) });
+    await expect(call({ action: 'day_out', args: { near: 'Breda' }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 502, message: 'answer too large' });
+  });
+
+  test('an answer at or under the cap is read as before', async () => {
+    const s = stub({ [DAYOUT]: () => json({ ...dayoutBody, pad: 'x'.repeat(1000) }) });
+    const out = await call({ action: 'day_out', args: { near: 'Breda' }, env, fetch: s.fetch });
+    expect(out.places[0].name).toBe('Indoor Play');
   });
 });
 

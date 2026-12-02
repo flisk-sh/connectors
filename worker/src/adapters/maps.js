@@ -1,3 +1,5 @@
+import { readCappedText } from '../http.js';
+
 // Maps (maps.flisk.si, public and keyless, ADR 0107). Ported from chat's src/connectors.js (mcpCall, runMaps) and
 // src/widgets.js (dayout). Actions: find_place and directions (MCP tools/call on /mcp), day_out (GET /api/dayout).
 // Transport: the MAPS service binding when the platform gives one, else the gateway's fetch to MAPS_URL or the default.
@@ -19,6 +21,20 @@ const upstream = (message) => Object.assign(new Error(message), { status: 502 })
 // A rate limit from maps.flisk.si: a 429 that keeps the upstream retry-after, so the caller can back off (as the generic GET path does).
 const rateLimited = (message, retryAfter) => Object.assign(new Error(message), { status: 429, retryAfter: retryAfter || '' });
 const upstreamFailure = (res, message) => (res.status === 429 ? rateLimited(message, res.headers && res.headers.get ? res.headers.get('retry-after') : '') : upstream(message));
+// The most bytes an upstream answer may have (the generic GET path's cap). A larger body is a 502, never buffered whole.
+const ANSWER_MAX_BYTES = 200000;
+const bodyText = async (res) => {
+  const text = await readCappedText(res, ANSWER_MAX_BYTES).catch(() => '');
+  if (text === null) throw upstream('answer too large');
+  return text;
+};
+const parseJson = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
 // Cut by code points, so an emoji at the limit is kept whole rather than left as a lone surrogate.
 const str = (v, n) => (typeof v === 'string' ? Array.from(v.trim()).slice(0, n).join('') : '');
 // A request string checked against its documented limit: refused with a 400 when over, never cut short.
@@ -62,7 +78,7 @@ export async function mcpCall(fetchImpl, base, tool, args) {
     throw upstream('no answer');
   }
   if (!res || !res.ok) throw res ? upstreamFailure(res, `HTTP ${res.status}`) : upstream('HTTP none');
-  const raw = await res.text().catch(() => '');
+  const raw = await bodyText(res);
   let j = null;
   try {
     j = JSON.parse(raw);
@@ -219,7 +235,7 @@ async function dayOut(input, ctx) {
   } catch {
     throw upstream('maps.flisk.si did not answer');
   }
-  const d = await r.json().catch(() => null);
+  const d = parseJson(await bodyText(r));
   // 400, 404 and 422 are the caller's input (an unknown place, a bad parameter): the upstream message goes back as a 400.
   // Any other non-2xx is the upstream failing, so it stays a 502.
   // The upstream text is not passed on (it is untrusted, and is not wrapped): the caller gets a fixed phrase.

@@ -115,9 +115,8 @@ export async function runTool(desc, fetchImpl, token, toolName, args, { timeoutM
   if (call.status === 401) return { status: 401 };
   if (call.tooLarge) return { status: 502, error: 'upstream answer too large' };
   if (!call.msg) return { status: 502, error: 'upstream gave no answer' };
-  if (call.msg.error) {
-    return { status: 502, error: redact(String(call.msg.error.message || 'upstream error'), token).slice(0, 200) };
-  }
+  // The provider's own JSON-RPC error text is not passed on: it is provider-controlled and would reach a model without the untrusted marker.
+  if (call.msg.error) return { status: 502, error: 'upstream error' };
   return { status: 200, result: redactFailure(call.msg.result ?? null, token) };
 }
 

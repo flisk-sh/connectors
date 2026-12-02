@@ -431,7 +431,8 @@ async function execute(ctx, desc, cap, login, input) {
     if (out.status === 504) return { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
     if (out.error) return { status: 502, body: { error: 'upstream', message: out.error } };
     const failure = toolFailure(out.result);
-    if (failure !== null) return { status: 502, body: { error: 'upstream', message: failure } };
+    // The tool's own failure text is provider-controlled: the caller gets a fixed message, never the text.
+    if (failure !== null) return { status: 502, body: { error: 'upstream', message: 'upstream tool reported an error' } };
     return { status: 200, body: { result: wrap(desc.name, out.result) } };
   }
   return { status: 501, body: { error: 'not wired yet' } };
