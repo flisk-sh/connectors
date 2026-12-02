@@ -62,7 +62,7 @@ describe('the commerce reads', () => {
     expect((await call({ action: 'product_get', args: { id: 'p1' }, token: GRANT, fetch: p.fetch })).product.name).toBe('Wax *Candle*');
     expect((await call({ action: 'product_price', args: { id: 'p1' }, token: GRANT, fetch: p.fetch })).product.priceText).toBe('€12.50');
     expect(p.calls.map((c) => c.body.operation)).toEqual(['ProductDetail', 'ProductPrice']);
-    await expect(call({ action: 'product_get', args: { id: 'gone' }, token: GRANT, fetch: p.fetch })).rejects.toMatchObject({ status: 502, message: 'This product is no longer available.' });
+    await expect(call({ action: 'product_get', args: { id: 'gone' }, token: GRANT, fetch: p.fetch })).rejects.toMatchObject({ status: 404, message: 'This product is no longer available.' });
   });
 
   test('collections lists Thor\'s categories through ProductGrid, with no spec needed', async () => {
@@ -169,6 +169,12 @@ describe('the shared helpers', () => {
     expect(moneyText(null)).toBe('');
   });
 
+  test('moneyText keeps every digit of a large centAmount (no float rounding)', () => {
+    expect(moneyText({ centAmount: 9007199254740991, currencyCode: 'USD', fractionDigits: 2 })).toBe('$90,071,992,547,409.91');
+    expect(moneyText({ centAmount: 4503599627370497, currencyCode: 'USD', fractionDigits: 2 })).toBe('$45,035,996,273,704.97');
+    expect(moneyText({ centAmount: -9007199254740991, currencyCode: 'USD', fractionDigits: 2 })).toBe('-$90,071,992,547,409.91');
+  });
+
   test('readCapped refuses an answer whose length is over the cap', async () => {
     const res = { headers: new Headers({ 'content-length': String(900 * 1024) }), text: async () => 'x' };
     expect(await readCapped(res)).toEqual({ error: 'The store answer was too large.' });
@@ -227,6 +233,30 @@ describe('product publish and update (501 until Thor confirms its write API)', (
     const up = await h.post('/api/call', { connector: 'commerce', action: 'product_update', args: { id: 'p1', title: 'New' } }, { auth: await appAuth(['read', 'write']) });
     expect(up.status).toBe(202);
     expect((await up.json()).pending.summary).toBe("Update product p1 on the shop's Thor store");
+  });
+
+  test('a publish or update with args the catalog refuses is a 400 at park time: no pending row, nothing sent', async () => {
+    const p = proxy(() => reply({}));
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: p.fetch });
+    await seedGrant(h);
+    const auth = await appAuth(['read', 'write']);
+    const bad = [
+      { action: 'product_publish', args: { handle: 'BAD HANDLE!!', title: 'T', status: 'draft' } },
+      { action: 'product_publish', args: { handle: 'ok-handle', title: 'T'.repeat(5000), status: 'draft' } },
+      { action: 'product_publish', args: { handle: 'ok-handle', title: 'T', description: 'D'.repeat(5001), status: 'draft' } },
+      { action: 'product_publish', args: { handle: 'ok-handle', title: 'T', status: 'bogus' } },
+      { action: 'product_publish', args: { title: 'T', status: 'draft' } },
+      { action: 'product_update', args: { id: 'p1', handle: 'Not Valid' } },
+      { action: 'product_update', args: { id: 'p1', title: 'T'.repeat(201) } },
+      { action: 'product_update', args: { id: 'p1', status: 'bogus' } },
+      { action: 'product_update', args: { title: 'New' } },
+    ];
+    for (const { action, args } of bad) {
+      const res = await h.post('/api/call', { connector: 'commerce', action, args }, { auth });
+      expect(res.status).toBe(400);
+    }
+    expect((await h.db.prepare('SELECT COUNT(*) AS n FROM pending').first()).n).toBe(0);
+    expect(p.calls.length).toBe(0);
   });
 });
 

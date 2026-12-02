@@ -13,7 +13,8 @@ const MAX_RESULTS = 6;
 const MAX_QUERY = 200;
 const SOURCE_TIMEOUT_MS = 4000;
 const LOOKUP_TIMEOUT_MS = 2500;
-const PAGE_LIMIT = 400000;
+const PAGE_LIMIT = 400000; // bytes of a page or feed read
+const JSON_LIMIT = 1048576; // bytes of any JSON or search answer read
 const FEED_ITEMS = 15;
 const PAGE_TEXT = 6000;
 const UA = 'flisk-connectors/1.0 (+https://connectors.flisk.si)';
@@ -23,6 +24,47 @@ const STABLE_SECONDS = 86400; // plain facts: a day
 
 const badInput = (message) => Object.assign(new Error(message), { status: 400 });
 const upstream = (message) => Object.assign(new Error(message), { status: 502 });
+
+// An upstream body is read as a stream with a running byte count. Past `limit` the reader is cancelled and the answer is a
+// 502, so a huge body is never buffered whole (a cut-off page would look like a normal 200).
+async function readCapped(r, limit) {
+  const reader = r.body?.getReader?.();
+  if (!reader) {
+    const text = await r.text().catch(() => '');
+    if (new TextEncoder().encode(text).length > limit) throw upstream('upstream too large');
+    return text;
+  }
+  const parts = [];
+  let total = 0;
+  try {
+    for (let c = await reader.read(); !c.done; c = await reader.read()) {
+      total += c.value.byteLength;
+      if (total > limit) break;
+      parts.push(c.value);
+    }
+  } catch {
+    return ''; // a body that breaks off is read as empty, as text().catch(() => '') did
+  }
+  if (total > limit) {
+    await reader.cancel().catch(() => {});
+    throw upstream('upstream too large');
+  }
+  const bytes = new Uint8Array(total);
+  let at = 0;
+  for (const p of parts) {
+    bytes.set(p, at);
+    at += p.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+const parseJson = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
 
 // Only an https base from platform env is used (never a plain http value, never a secret).
 function base(env) {
@@ -110,7 +152,7 @@ const RELEASE_Q = /\b(release|releases|version|changelog|changes|update|updates|
 // Each source: (query, get) -> [{ title, url, snippet }]. `get` records a non-2xx answer as a failure.
 const getJson = async (get, url) => {
   const r = await get(url, { headers: { accept: 'application/json' } });
-  return r.ok ? r.json().catch(() => null) : null;
+  return r.ok ? parseJson(await readCapped(r, JSON_LIMIT)) : null;
 };
 const SOURCES = {
   wikipedia: async (q, get) => {
@@ -282,7 +324,7 @@ async function searchMcp(q, { fetch, env }) {
     throw upstream('search.flisk.si could not search just now');
   }
   if (!res.ok) throw upstream(`search.flisk.si answered ${res.status}`);
-  const raw = await res.text().catch(() => '');
+  const raw = await readCapped(res, JSON_LIMIT);
   let j = null;
   try {
     j = JSON.parse(raw);
@@ -395,12 +437,14 @@ export async function mentions(args, { fetch }) {
   const has = (...f) => f.some((x) => String(x ?? '').toLowerCase().includes(low));
   const q = encodeURIComponent(name);
   const get = async (url) => {
+    let r;
     try {
-      const r = await fetch(url, { headers: { 'user-agent': UA, accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(SOURCE_TIMEOUT_MS) });
-      return r.ok ? await r.json().catch(() => null) : null;
+      r = await fetch(url, { headers: { 'user-agent': UA, accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(SOURCE_TIMEOUT_MS) });
     } catch {
       return null;
     }
+    // An oversized answer is not skipped: readCapped throws, so the whole answer is a 502 "upstream too large".
+    return r.ok ? parseJson(await readCapped(r, JSON_LIMIT)) : null;
   };
   const clip = (x) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
   const plain = (x) => String(x ?? '').replace(/<[^>]+>/g, '');
@@ -512,7 +556,7 @@ export async function read(args, { fetch, resolve = dohLookup }) {
     u = to;
   }
   if (!r.ok) throw upstream(`${u.hostname} answered ${r.status}`);
-  const body = (await r.text().catch(() => '')).slice(0, PAGE_LIMIT);
+  const body = await readCapped(r, PAGE_LIMIT);
   const items = [...body.matchAll(/<(item|entry)\b[\s\S]*?<\/\1>/gi)].slice(0, FEED_ITEMS).map((m) => {
     const x = m[0];
     const title = decodeXml(x.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '');

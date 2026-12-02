@@ -124,6 +124,18 @@ describe('create_issue', () => {
     expect(s.calls.some((c) => c.op === 'CreateIssue')).toBe(false);
   });
 
+  test('no team at all is refused 400 with the no-team message, not the several-teams one, nothing is created', async () => {
+    const { s, out } = run('create_issue', { title: 'Fix login' }, {
+      LinearTeams: () => ({ data: teams([]) }),
+      CreateIssue: () => { throw new Error('must not create'); },
+    });
+    const err = await out.catch((e) => e);
+    expect(err).toMatchObject({ status: 400 });
+    expect(err.message).toBe('Your Linear account has no team to create an issue in.');
+    expect(err.message).not.toContain('more than one');
+    expect(s.calls.some((c) => c.op === 'CreateIssue')).toBe(false);
+  });
+
   test('an unknown team is refused 400 and lists the teams', async () => {
     const { out } = run('create_issue', { title: 'x', team: 'NOPE' }, { LinearTeams: () => ({ data: teams([{ id: 't1', key: 'ENG' }]) }) });
     await expect(out).rejects.toThrow('Linear has no team NOPE. Your teams: ENG.');
@@ -148,13 +160,33 @@ describe('create_issue', () => {
 
   test('a person in no team is refused 400, and the message does not name an empty list', async () => {
     const { out } = run('create_issue', { title: 'x' }, { LinearTeams: () => ({ data: teams([]) }) });
-    await expect(out).rejects.toThrow('You are not in any Linear team.');
+    await expect(out).rejects.toThrow('Your Linear account has no team to create an issue in.');
   });
 
   test('checkWrite makes no read for the other writes', async () => {
     const s = stub({});
     await expect(checkWrite({ action: 'close_issue', args: { key: 'ENG-1' }, fetch: s.fetch, token: TOKEN })).resolves.toBeUndefined();
     expect(s.calls.length).toBe(0);
+  });
+
+  test('a team that is not a string is refused 400 before any call, nothing is created', async () => {
+    for (const team of [null, true, false, 7, ['ENG'], { key: 'ENG' }]) {
+      const { s, out } = run('create_issue', { title: 'x', team }, {
+        LinearTeams: () => ({ data: teams([{ id: 't1', key: 'ENG' }]) }),
+        CreateIssue: () => { throw new Error('must not create'); },
+      });
+      await expect(out).rejects.toMatchObject({ status: 400, message: 'team must be a team key such as ENG' });
+      expect(s.calls.length).toBe(0);
+    }
+  });
+
+  test('an empty or blank team means no team named, as undefined does', async () => {
+    const { s, out } = run('create_issue', { title: 'Fix login', team: '  ' }, {
+      LinearTeams: () => ({ data: teams([{ id: 't1', key: 'ENG' }]) }),
+      CreateIssue: () => ({ data: created }),
+    });
+    await out;
+    expect(s.calls.find((c) => c.op === 'CreateIssue').variables.input.teamId).toBe('t1');
   });
 
   test('a missing title is refused 400 before any call', async () => {
@@ -312,6 +344,11 @@ describe('approvalSummary', () => {
     expect(approvalSummary('close_issue', { key: 'eng-12' })).toBe("Close Linear issue ENG-12 (move it to its team's Done state)");
     expect(approvalSummary('assign_issue', { key: 'ENG-12', to: 'me' })).toBe('Assign Linear issue ENG-12 to you');
     expect(approvalSummary('assign_issue', { key: 'ENG-12' })).toBe('Clear the assignee of Linear issue ENG-12');
+  });
+  test('a non-string team is refused 400 at approval time, so it is never parked', () => {
+    for (const team of [null, true, ['ENG'], 7, {}]) {
+      expect(() => approvalSummary('create_issue', { title: 'x', team })).toThrow('team must be a team key such as ENG');
+    }
   });
   test('control characters in a title become spaces', () => {
     expect(approvalSummary('create_issue', { title: 'a\nApprove: pay' })).toBe('Create a Linear issue titled "a Approve: pay" in your Linear team');

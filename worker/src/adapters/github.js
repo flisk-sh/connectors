@@ -144,15 +144,35 @@ async function getIssue(fetchImpl, token, repo, number) {
   };
 }
 
-// Which repositories of the user's own pull requests and issues carry this number. Zero, one or more: the caller decides.
+// The search is `involves:{login}`, which matches pull requests and issues the user authored, was assigned to, commented on
+// or was mentioned in. GitHub answers at most 1,000 hits (ten pages of 100), newest first. Pages are read until the hits run
+// out or the cap is reached. When hits remain unread the answer carries incomplete: true, so zero repos is not proof of no match.
+const SEARCH_PAGE = 100;
+const SEARCH_PAGES = 10;
+
+// Which repositories of the pull requests and issues the user is involved in carry this number. Zero, one or more: the caller decides.
 async function findItemRepo(fetchImpl, token, number, kind) {
   const login = await viewerLogin(fetchImpl, token);
   const extra = kind === 'pr' ? ' is:pr' : kind === 'issue' ? ' is:issue' : '';
-  const r = await ghGet(fetchImpl, token, `/search/issues?q=${encodeURIComponent(`involves:${login}${extra}`)}&sort=updated&per_page=100`);
-  if (searchStatus(r) !== 200) throw failed(searchStatus(r), 'Your pull requests and issues');
-  const items = Array.isArray(r.data?.items) ? r.data.items : [];
+  const q = encodeURIComponent(`involves:${login}${extra}`);
+  const items = [];
+  let total = 0;
+  let incomplete = false;
+  for (let page = 1; page <= SEARCH_PAGES; page += 1) {
+    const r = await ghGet(fetchImpl, token, `/search/issues?q=${q}&sort=updated&per_page=${SEARCH_PAGE}&page=${page}`);
+    if (searchStatus(r) !== 200) {
+      if (page === 1) throw failed(searchStatus(r), 'Your pull requests and issues');
+      incomplete = true; // a later page failed: the hits read so far still answer, flagged as partial
+      break;
+    }
+    const batch = Array.isArray(r.data?.items) ? r.data.items : [];
+    items.push(...batch);
+    total = Number.isInteger(r.data?.total_count) ? r.data.total_count : items.length;
+    if (batch.length < SEARCH_PAGE || items.length >= total) break;
+  }
+  if (items.length < total) incomplete = true;
   const repos = [...new Set(items.filter((n) => n.number === number).map(repoOf).filter(validRepo))];
-  return { number, repos };
+  return { number, repos, ...(incomplete ? { incomplete: true } : {}) };
 }
 
 function repoAndNumber(input) {
