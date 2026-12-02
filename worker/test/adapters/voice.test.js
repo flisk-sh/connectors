@@ -141,6 +141,20 @@ describe('call (the gateway entry point)', () => {
     expect(calls).toHaveLength(0);
   });
 
+  test('the limit counts characters (code points), not UTF-16 units: 1200 emoji are accepted, 1201 are not', async () => {
+    const emoji = '\u{1F600}';
+    const ok = await call({ action: 'speak', args: { text: emoji.repeat(MAX_SPEAK) }, fetch, open: async () => socket('audio', new Uint8Array(600).fill(7)) });
+    expect(ok).toMatchObject({ mime: 'audio/mpeg' });
+    await expect(call({ action: 'speak', args: { text: emoji.repeat(MAX_SPEAK + 1) }, fetch, open: async () => socket('audio') })).rejects.toMatchObject({ status: 400 });
+    await expect(call({ action: 'speak', args: { text: 'a'.repeat(MAX_SPEAK + 1) }, fetch, open: async () => socket('audio') })).rejects.toMatchObject({ status: 400 });
+  });
+
+  test('ssml never cuts an emoji in half when the text is long', () => {
+    const x = ssml('\u{1F600}'.repeat(MAX_SPEAK), 'en');
+    expect(x).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+    expect(Array.from(x.match(/\u{1F600}/gu)).length).toBe(MAX_SPEAK);
+  });
+
   test('text with a lone UTF-16 surrogate is a 400 (malformed input), not an upstream 502, and nothing is opened', async () => {
     const calls = [];
     const open = async () => (calls.push(1), socket('audio'));
