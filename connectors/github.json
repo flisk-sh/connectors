@@ -46,7 +46,7 @@
     {
       "id": "find_item_repo",
       "title": "Find the repository of a number",
-      "does": "Finds which of the user's own pull requests and issues carries this number, and returns the repositories it appears in (zero, one or more).",
+      "does": "Finds which repositories carry this number among the pull requests and issues the signed-in user is involved in (authored, assigned, commented on, or mentioned). Reads up to 1,000 search hits, newest first, and returns the repositories it appears in (zero, one or more). When more hits exist than it reads, the answer is marked incomplete, so zero repositories then does not prove there is no match.",
       "access": "read",
       "http": "GET /search/issues?q=involves:{login}",
       "input": {

@@ -33,7 +33,7 @@ Catalog: `connectors/maps.json` with these actions, all `access: "read"`:
 
 `worker/src/adapters/maps.js` is thin. It holds three things and no provider logic:
 
-1. Transport: the MAPS service binding first, `MAPS_URL` (default `https://maps.flisk.si`) second. It is the same binding rule as `widgets.js:171`.
+1. Transport: the base URL is `MAPS_URL` (default `https://maps.flisk.si`). When the MAPS service binding is present it carries the request, in place of the public fetch. It is the same binding rule as `widgets.js:171`.
 2. MCP JSON-RPC `tools/call` with a JSON or `text/event-stream` answer, a 12 s timeout. This is `mcpCall`, which search also uses, so search's copy moves here too.
 3. `day_out` response normalisation: `places[]` into `{name, kind, km, facts, town, hours, web, map_url}` and only `https://maps.flisk.si/` map links (`widgets.js:179-184`).
 
@@ -46,7 +46,7 @@ What stays in chat (presentation only): the DayOut card (`web/src/Cards.jsx:158-
 Each step ships alone. Steps 1 and 2 change nothing for users.
 
 1. **Connectors: catalog and adapter.** Add `connectors/maps.json` and `worker/src/adapters/maps.js`. Add `MAPS` to the connectors `wrangler.toml` as service `flisk-maps`. Test through the gateway only. No chat change.
-   Done in the connectors repo (this change): `wrangler.toml` binds `MAPS` to service `flisk-maps` (the same name chat uses). `maps.js` sends every request through `env.MAPS.fetch` when the binding is present, and falls back to the gateway's fetch to `MAPS_URL` or `https://maps.flisk.si` when it is not. The gateway's `platformEnvOf` now passes a listed service binding (an object with `fetch`) as well as listed strings, so the adapter sees `MAPS`. `maps.json` lists `MAPS` in `platformEnv`. Tests cover both branches. Still open: deploy, and the gateway rate limit from the risks below.
+   Done in the connectors repo (this change): `wrangler.toml` binds `MAPS` to service `flisk-maps` (the same name chat uses). `maps.js` sends every request through `env.MAPS.fetch` when the binding is present, and falls back to the gateway's fetch to `MAPS_URL` or `https://maps.flisk.si` when it is not. The gateway's `platformEnvOf` now passes a listed service binding (an object with `fetch`) as well as listed strings, so the adapter sees `MAPS`. `maps.json` lists `MAPS` in `platformEnv`. Tests cover both branches. The gateway rate limit on maps calls per IP and per app is done (`worker/src/gateway.js`, `rateLimitFor`). Still open: deploy, and the MAPS binding startup check from the risks below.
 2. **Connectors: client package.** Add `connectors/client/maps.js` with `parseMapsCommand` (copied from `src/plugin-maps.js`), `formatDirections`, and a `dayoutClean` port. Publish it with a pinned version. No chat change.
 3. **Chat: server proxy behind a flag.** In `src/index.js:846-850`, when `CONNECTORS_MAPS=1` and `id === 'maps'`, call the gateway instead of `runConnector`. Keep the request and response shape the page already uses, so cached clients keep working. Keep the `overQuota(env, 'connector')` check in chat until the gateway has its own quota. Flag: a guest must be able to call the gateway. Confirm the anonymous `fa1` token path before the flag goes on.
 4. **Staging, then production.** Turn `CONNECTORS_MAPS=1` on. Watch `maps` errors in `/api/connector`. Rollback is flipping the flag. There are no stored tokens, no D1 rows and no OAuth redirect URIs for maps, so nothing needs re-authorising.
@@ -57,11 +57,11 @@ Each step ships alone. Steps 1 and 2 change nothing for users.
 ## Consequences
 
 Risks:
-- maps.flisk.si has no auth. The gateway must rate-limit `maps` calls per IP and per app, or Build and Code can exhaust it.
-- If the connectors Worker lacks the `MAPS` binding, the fetch fails silently into a public-fetch error. Add a startup check.
+- maps.flisk.si has no auth. The gateway rate limit on `maps` calls per IP and per app is done (defaults 30 and 120 per minute; `MAPS_RATE_PER_IP_PER_MIN`, `MAPS_RATE_PER_APP_PER_MIN`, see `worker/README.md`).
+- If the connectors Worker lacks the `MAPS` binding, the fetch fails silently into a public-fetch error. Startup check: not done. The Worker has no check at start; the missing binding shows up only as a failed fetch.
 - `find_place` and `weather_day` are not in `capabilities/maps.json`. Any MCP tool shape change breaks chat and apps at once.
 - The client package is a second copy of the parser until every app pins the same version. Pin it.
-- Guest use depends on anonymous gateway calls, which do not exist yet.
+- Guest use depends on anonymous gateway calls. Done: a guest may run reads of kind `none` connectors (`guestMayRun` in `worker/src/gateway.js`), so guest maps calls succeed.
 
 Deleted from chat at step 7:
 - `src/plugin-maps.js`
