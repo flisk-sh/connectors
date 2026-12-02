@@ -462,7 +462,7 @@ export async function mentions(args, { fetch }) {
     const k = o.package || {};
     if (has(k.name, k.description, k.links?.homepage, k.links?.repository, ...(k.keywords || []))) out.push({ title: `npm: ${k.name}`, url: k.links?.npm || `https://www.npmjs.com/package/${k.name}`, text: clip(k.description) });
   }
-  for (const w of wiki?.query?.search || []) if (has(w.title, plain(w.snippet))) out.push({ title: `Wikipedia: ${w.title}`, url: `https://en.wikipedia.org/wiki/${encodeURIComponent(w.title.replace(/ /g, '_'))}`, text: clip(plain(w.snippet)) });
+  for (const w of wiki?.query?.search || []) if (has(w.title, plain(w.snippet))) out.push({ title: `Wikipedia: ${w.title}`, url: `https://en.wikipedia.org/wiki/${encodeURIComponent(w.title.replace(/ /g, '_'))}`, text: text(w.snippet, 240) });
   return out.slice(0, 10);
 }
 

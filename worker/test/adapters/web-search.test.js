@@ -293,6 +293,13 @@ describe('mentions (Hacker News, GitHub, npm, Wikipedia)', () => {
     expect(out.some((m) => m.title.startsWith('Hacker News'))).toBe(false);
   });
 
+  test('entities in a Wikipedia snippet are decoded, as search and read do', async () => {
+    const fetch = route({ ...answers, 'en.wikipedia.org': () => ok({ query: { search: [{ title: 'Flisk', snippet: 'Flisk.sh is &quot;a tool&quot; &amp; more' }] } }) });
+    const out = await call({ action: 'mentions', args: { name: 'flisk.sh' }, env: {}, fetch });
+    const wiki = out.find((m) => m.title === 'Wikipedia: Flisk');
+    expect(wiki.text).toBe('Flisk.sh is "a tool" & more');
+  });
+
   test('when all four sources fail the answer is a 502', async () => {
     await expect(call({ action: 'mentions', args: { name: 'flisk.sh' }, env: {}, fetch: route({}) })).rejects.toMatchObject({ status: 502 });
   });
