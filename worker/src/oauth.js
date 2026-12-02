@@ -8,6 +8,7 @@
 
 import { bytesToB64url, encodeUtf8 } from './base64url.js';
 import { AppTokenError, timingSafeEqual, verifyAppToken } from './app-token.js';
+import { connectorEnabled } from './catalog.js';
 import { NO_STORE, appSecrets, json } from './http.js';
 import { loadGrant, markNeedsReconnect, openAt, saveGrant, sealAt, claimRefresh } from './vault.js';
 
@@ -146,6 +147,7 @@ export async function connectStartForm(req, ctx) {
 // POST /connect/<name>/start (form fields t and return). Top-level navigation: answers 302 to the provider.
 export async function startConnect(req, ctx, desc) {
   const { env, deps } = ctx;
+  if (!connectorEnabled(desc.name, env)) return json(503, { error: 'not_enabled' });
   const started = await connectStartForm(req, ctx);
   if (started.response) return started.response;
   const { claims, ret } = started;
@@ -181,6 +183,7 @@ export function cookieValue(req, name) {
 // store the grant under the login that started the connect, then 303 to the return URL.
 export async function callback(req, ctx, desc) {
   const { env, deps, db } = ctx;
+  if (!connectorEnabled(desc.name, env)) return json(503, { error: 'not_enabled' });
   const url = new URL(req.url);
   const cookie = cookieValue(req, cookieName(desc.name));
   const pending = cookie ? await openAt(env, pendingInfo(desc.name), cookie) : null;

@@ -21,6 +21,14 @@ export function publicCapabilities(desc) {
   return (Array.isArray(desc?.capabilities) ? desc.capabilities : []).filter((c) => c.internal !== true);
 }
 
+// Connectors that stay off until a Worker env flag is 'true' (google-drive: ADR 0103 step 1). Their connect start and
+// callback refuse, and /api/connections reports them not_available, until the flag is set. The adapter gates its calls too.
+const ENABLE_FLAGS = { 'google-drive': 'GDRIVE_ENABLED' };
+export function connectorEnabled(name, env) {
+  if (!Object.hasOwn(ENABLE_FLAGS, name)) return true;
+  return env?.[ENABLE_FLAGS[name]] === 'true';
+}
+
 export function createCatalog(source) {
   const byName = new Map(Object.entries(source || {}));
 
