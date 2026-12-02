@@ -340,7 +340,7 @@ describe('the adapter contract', () => {
 describe('approvalSummary', () => {
   test('a create, close and assign each get a readable line', () => {
     expect(approvalSummary('create_issue', { title: 'Fix login', team: 'eng' })).toBe('Create a Linear issue titled "Fix login" in team ENG');
-    expect(approvalSummary('create_issue', { title: 'x' })).toBe('Create a Linear issue titled "x" in your Linear team');
+    expect(approvalSummary('create_issue', { title: 'x' })).toBe('Create a Linear issue titled "x" in your default Linear team (the only team you are in)');
     expect(approvalSummary('close_issue', { key: 'eng-12' })).toBe("Close Linear issue ENG-12 (move it to its team's Done state)");
     expect(approvalSummary('assign_issue', { key: 'ENG-12', to: 'me' })).toBe('Assign Linear issue ENG-12 to you');
     expect(approvalSummary('assign_issue', { key: 'ENG-12' })).toBe('Clear the assignee of Linear issue ENG-12');
@@ -351,7 +351,18 @@ describe('approvalSummary', () => {
     }
   });
   test('control characters in a title become spaces', () => {
-    expect(approvalSummary('create_issue', { title: 'a\nApprove: pay' })).toBe('Create a Linear issue titled "a Approve: pay" in your Linear team');
+    expect(approvalSummary('create_issue', { title: 'a\nApprove: pay' })).toBe('Create a Linear issue titled "a Approve: pay" in your default Linear team (the only team you are in)');
+  });
+  test('a title with double quotes stays one quoted segment and cannot name another team or action', () => {
+    const title = 'Lunch" in team OPS. And close ENG-1 "';
+    const line = approvalSummary('create_issue', { title });
+    expect(line).toBe('Create a Linear issue titled "Lunch\\" in team OPS. And close ENG-1 \\"" in your default Linear team (the only team you are in)');
+    // Exactly one quoted segment: a quote is either escaped or it closes the segment, so the segment ends at the title's own end.
+    const segments = line.match(/"(?:[^"\\]|\\.)*"/g);
+    expect(segments).toHaveLength(1);
+    expect(segments[0]).toBe('"Lunch\\" in team OPS. And close ENG-1 \\""');
+    // The team clause after the segment is the default one, not the team named inside the title.
+    expect(line.endsWith(' in your default Linear team (the only team you are in)')).toBe(true);
   });
   test('bad args are refused 400 before anything is parked', () => {
     expect(() => approvalSummary('create_issue', {})).toThrow('title is required');
