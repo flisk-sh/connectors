@@ -2,12 +2,14 @@
 // Ported cases from chat's test/search-cache.test.js, test/lookup.test.js and the widget reader rules (ADR 0108).
 import { describe, expect, test } from 'bun:test';
 import {
-  bm25Rank, call, cacheSeconds, cacheTopic, isPrivateHost, parseDuckDuckGo, relevant, titled,
+  bm25Rank, call, cacheSeconds, cacheTopic, isPrivateAddress, isPrivateHost, parseDuckDuckGo, relevant, titled,
 } from '../../src/adapters/web-search.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const html = (body, status = 200) => new Response(body, { status, headers: { 'content-type': 'text/html' } });
 const hostOf = (url) => new URL(String(url)).host;
+// A public DNS answer for every name the read tests use (the real lookup is DNS over HTTPS, which tests never reach).
+const publicDns = async () => ["93.184.216.34"];
 
 // The fake internet for the local backend: one answer per host. Anything else answers 500.
 function internet(overrides = {}) {
@@ -132,6 +134,22 @@ describe('search through the local fan-out (WEB_SEARCH_BACKEND=local)', () => {
     const out = await call({ action: 'search', args: { query: 'latest bun release' }, env: local, fetch: internet({ 'html.duckduckgo.com': () => html('challenge', 202) }), cache });
     expect(out.results.length).toBeGreaterThan(0);
     expect(cache.m.size).toBe(0);
+  });
+
+  test('every outbound request of the local backend carries a user-agent (Wikipedia, GitHub, StackExchange answer 403 without one)', async () => {
+    const seen = [];
+    const base = internet();
+    const fetch = async (url, init) => {
+      seen.push({ url: String(url), ua: new Headers(init?.headers).get('user-agent') });
+      return base(url, init);
+    };
+    await call({ action: 'search', args: { query: 'latest bun release' }, env: local, fetch });
+    const hosts = new Set(seen.map((s) => new URL(s.url).host));
+    expect(hosts.has('en.wikipedia.org')).toBe(true);
+    expect(hosts.has('api.github.com')).toBe(true);
+    expect(hosts.has('api.stackexchange.com')).toBe(true);
+    expect(hosts.has('export.arxiv.org')).toBe(true);
+    for (const s of seen) expect(s.ua, s.url).toBeTruthy();
   });
 
   test('when every source fails the answer is a 502', async () => {
@@ -283,15 +301,27 @@ describe('mentions (Hacker News, GitHub, npm, Wikipedia)', () => {
 describe('read (a public page or feed, with the private-address guard)', () => {
   test('an HTML page comes back as its text, without its scripts', async () => {
     const fetch = async () => html('<html><script>x()</script><body><h1>Hello &amp; welcome</h1> <p>Text here</p></body></html>');
-    expect(await call({ action: 'read', args: { url: 'https://example.com/page' }, env: {}, fetch })).toEqual({
+    expect(await call({ action: 'read', args: { url: 'https://example.com/page' }, env: {}, resolve: publicDns, fetch })).toEqual({
       url: 'https://example.com/page', host: 'example.com', items: [], text: 'Hello & welcome Text here',
     });
+  });
+
+  test('numeric and named character references in a page are decoded, nbsp included', async () => {
+    const fetch = async () => html('<html><body><p>Hello &amp; &lt;world&gt; &#1055;&#1088;&#1080;&#1074;&#1110;&#1090;. It&#8217;s &#39;ok&#39;&nbsp;now &#x41;</p></body></html>');
+    const out = await call({ action: 'read', args: { url: 'https://example.com/entities' }, env: {}, resolve: publicDns, fetch });
+    expect(out.text).toBe('Hello & world Привіт. It\u2019s \'ok\' now A');
+  });
+
+  test('numeric references in feed titles are decoded too, and &amp;lt; is decoded once only', async () => {
+    const body = '<rss><channel><item><title>Ціна &#8217;сьогодні&#8217; &amp;lt;x&amp;gt;</title><link>https://news.example/9</link></item></channel></rss>';
+    const out = await call({ action: 'read', args: { url: 'https://news.example/feed2' }, env: {}, resolve: publicDns, fetch: async () => new Response(body, { status: 200 }) });
+    expect(out.items).toEqual([{ title: 'Ціна \u2019сьогодні\u2019 &lt;x&gt;', link: 'https://news.example/9' }]);
   });
 
   test('a feed comes back as its titles with links', async () => {
     const body = '<rss><channel><item><title>First &amp; story</title><link>https://news.example/1</link></item>'
       + '<item><title>Second</title><link>https://news.example/2</link></item></channel></rss>';
-    const out = await call({ action: 'read', args: { url: 'https://news.example/feed' }, env: {}, fetch: async () => new Response(body, { status: 200 }) });
+    const out = await call({ action: 'read', args: { url: 'https://news.example/feed' }, env: {}, resolve: publicDns, fetch: async () => new Response(body, { status: 200 }) });
     expect(out.items).toEqual([{ title: 'First & story', link: 'https://news.example/1' }, { title: 'Second', link: 'https://news.example/2' }]);
     expect(out.text).toBe('');
   });
@@ -300,7 +330,7 @@ describe('read (a public page or feed, with the private-address guard)', () => {
     let calls = 0;
     const fetch = async () => { calls++; return html('x'); };
     for (const url of ['http://127.0.0.1/admin', 'http://localhost:8080/', 'http://localhost./', 'http://10.1.2.3/', 'http://[::1]/', 'ftp://example.com/', 'not a url']) {
-      await expect(call({ action: 'read', args: { url }, env: {}, fetch })).rejects.toMatchObject({ status: 400 });
+      await expect(call({ action: 'read', args: { url }, env: {}, resolve: publicDns, fetch })).rejects.toMatchObject({ status: 400 });
     }
     expect(calls).toBe(0);
   });
@@ -311,7 +341,7 @@ describe('read (a public page or feed, with the private-address guard)', () => {
       calls.push(String(u));
       return new Response(null, { status: 302, headers: { location: 'http://10.0.0.5/secret' } });
     };
-    await expect(call({ action: 'read', args: { url: 'https://example.com/go' }, env: {}, fetch })).rejects.toMatchObject({ status: 400 });
+    await expect(call({ action: 'read', args: { url: 'https://example.com/go' }, env: {}, resolve: publicDns, fetch })).rejects.toMatchObject({ status: 400 });
     expect(calls.length).toBe(1);
   });
 
@@ -322,7 +352,7 @@ describe('read (a public page or feed, with the private-address guard)', () => {
       if (calls.length === 1) return new Response(null, { status: 301, headers: { location: '/final' } });
       return html('<p>Done</p>');
     };
-    const out = await call({ action: 'read', args: { url: 'https://example.com/start' }, env: {}, fetch });
+    const out = await call({ action: 'read', args: { url: 'https://example.com/start' }, env: {}, resolve: publicDns, fetch });
     expect(out.url).toBe('https://example.com/final');
     expect(out.text).toBe('Done');
     expect(calls.length).toBe(2);
@@ -331,13 +361,63 @@ describe('read (a public page or feed, with the private-address guard)', () => {
   test('a redirect loop stops after five hops with a 502', async () => {
     let calls = 0;
     const fetch = async () => { calls++; return new Response(null, { status: 302, headers: { location: 'https://example.com/loop' } }); };
-    await expect(call({ action: 'read', args: { url: 'https://example.com/loop' }, env: {}, fetch })).rejects.toMatchObject({ status: 502 });
+    await expect(call({ action: 'read', args: { url: 'https://example.com/loop' }, env: {}, resolve: publicDns, fetch })).rejects.toMatchObject({ status: 502 });
     expect(calls).toBe(5);
   });
 
   test('an upstream error page is a 502, and an empty page is a 502', async () => {
-    await expect(call({ action: 'read', args: { url: 'https://example.com/x' }, env: {}, fetch: async () => html('gone', 404) })).rejects.toMatchObject({ status: 502 });
-    await expect(call({ action: 'read', args: { url: 'https://example.com/x' }, env: {}, fetch: async () => html('   ') })).rejects.toMatchObject({ status: 502 });
+    await expect(call({ action: 'read', args: { url: 'https://example.com/x' }, env: {}, resolve: publicDns, fetch: async () => html('gone', 404) })).rejects.toMatchObject({ status: 502 });
+    await expect(call({ action: 'read', args: { url: 'https://example.com/x' }, env: {}, resolve: publicDns, fetch: async () => html('   ') })).rejects.toMatchObject({ status: 502 });
+  });
+
+  test('a public-looking name that resolves to a loopback address is refused as a 400 and never fetched', async () => {
+    // localtest.me resolves to 127.0.0.1: the literal host name looks public, so only the DNS answer shows it is local.
+    let calls = 0;
+    const fetch = async () => { calls++; return html('SECRET-LOCAL-PAGE'); };
+    const resolve = async () => ['127.0.0.1'];
+    await expect(call({ action: 'read', args: { url: 'http://localtest.me:8870/secret' }, env: {}, fetch, resolve })).rejects.toMatchObject({ status: 400 });
+    expect(calls).toBe(0);
+  });
+
+  test('a name with one private address among its answers is refused, even when another answer is public', async () => {
+    let calls = 0;
+    const fetch = async () => { calls++; return html('x'); };
+    const resolve = async () => ['93.184.216.34', '10.0.0.7'];
+    await expect(call({ action: 'read', args: { url: 'https://mixed.example/' }, env: {}, fetch, resolve })).rejects.toMatchObject({ status: 400 });
+    expect(calls).toBe(0);
+  });
+
+  test('a private IPv6 answer (unique local, link-local, loopback, mapped IPv4) is refused', async () => {
+    for (const ip of ['::1', '::', 'fd00::5', 'fe80::1', '::ffff:127.0.0.1']) {
+      let calls = 0;
+      const fetch = async () => { calls++; return html('x'); };
+      await expect(call({ action: 'read', args: { url: 'https://v6.example/' }, env: {}, fetch, resolve: async () => [ip] })).rejects.toMatchObject({ status: 400 });
+      expect(calls).toBe(0);
+    }
+  });
+
+  test('a redirect to a public-looking name that resolves to a private address is refused on that hop', async () => {
+    const calls = [];
+    const fetch = async (u) => {
+      calls.push(String(u));
+      return new Response(null, { status: 302, headers: { location: 'http://localtest.me:8870/secret' } });
+    };
+    const resolve = async (name) => (name === 'localtest.me' ? ['127.0.0.1'] : ['93.184.216.34']);
+    await expect(call({ action: 'read', args: { url: 'https://example.com/go' }, env: {}, fetch, resolve })).rejects.toMatchObject({ status: 400 });
+    expect(calls).toEqual(['https://example.com/go']);
+  });
+
+  test('a name that cannot be resolved is a 502 and is never fetched', async () => {
+    let calls = 0;
+    const fetch = async () => { calls++; return html('x'); };
+    await expect(call({ action: 'read', args: { url: 'https://nowhere.example/' }, env: {}, fetch, resolve: async () => { throw new Error('dns down'); } })).rejects.toMatchObject({ status: 502 });
+    await expect(call({ action: 'read', args: { url: 'https://nowhere.example/' }, env: {}, fetch, resolve: async () => [] })).rejects.toMatchObject({ status: 502 });
+    expect(calls).toBe(0);
+  });
+
+  test('isPrivateAddress refuses private and local addresses and allows public ones', () => {
+    for (const ip of ['127.0.0.1', '10.0.0.1', '::1', 'fc00::1', '::ffff:10.0.0.1']) expect(isPrivateAddress(ip)).toBe(true);
+    for (const ip of ['93.184.216.34', '2606:4700::1111']) expect(isPrivateAddress(ip)).toBe(false);
   });
 
   test('isPrivateHost knows loopback, private, link-local and local names', () => {

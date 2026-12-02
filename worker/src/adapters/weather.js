@@ -114,7 +114,8 @@ export async function forecast(args, { fetch: fetchImpl, env }) {
   const lon = numArg(args.longitude);
   if (lat === null || lat < -90 || lat > 90) throw badInput('latitude must be between -90 and 90');
   if (lon === null || lon < -180 || lon > 180) throw badInput('longitude must be between -180 and 180');
-  const units = args.units === undefined ? 'c' : String(args.units);
+  // An omitted or null units takes the documented default (c), like the gateway's withDefaults does for HTTP capabilities.
+  const units = args.units === undefined || args.units === null ? 'c' : String(args.units);
   if (units !== 'c' && units !== 'f') throw badInput('units must be c or f');
   const days = args.days === undefined ? 7 : numArg(args.days);
   if (days === null) throw badInput('days must be a number from 1 to 7');
@@ -134,7 +135,8 @@ export async function forecast(args, { fetch: fetchImpl, env }) {
   const j = await cachedJson(`${base(env, 'WEATHER_URL', FORECAST)}?${params}`, fetchImpl, FORECAST_TTL);
   const c = j && j.current;
   const d = j && j.daily;
-  if (!c || !d || !Array.isArray(d.time)) throw Object.assign(new Error('the weather service did not answer'), { status: 502 });
+  const arrays = d && ['time', 'temperature_2m_min', 'temperature_2m_max', 'precipitation_probability_max', 'weather_code'].every((k) => Array.isArray(d[k]));
+  if (!c || !arrays) throw Object.assign(new Error('the weather service did not answer'), { status: 502 });
 
   return {
     units,

@@ -159,6 +159,13 @@ describe('forecast', () => {
     expect(s.urls[0].url).toContain('longitude=30.52');
   });
 
+  test('units that is null takes the default c, the same as leaving it out', async () => {
+    const s = stub({ [FC]: () => forecastBody });
+    const out = await call({ action: 'forecast', args: { latitude: 50.4501, longitude: 30.5234, units: null }, env, fetch: s.fetch });
+    expect(out.units).toBe('c');
+    expect(s.urls[0].url).toContain('temperature_unit=celsius');
+  });
+
   test('days that is null or empty is refused 400 instead of clamping to 1', async () => {
     const s = stub({});
     for (const days of [null, '', true, []]) {
@@ -186,6 +193,22 @@ describe('forecast', () => {
   test('an upstream that gives no forecast is a 502', async () => {
     const fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
     await expect(call({ action: 'forecast', args: { latitude: 5, longitude: 5 }, env, fetch })).rejects.toMatchObject({ status: 502 });
+  });
+
+  test('a partial upstream (daily arrays missing) is the same 502, never a raw engine error', async () => {
+    const partial = [
+      { current: {}, daily: { time: ['2026-12-02'] } },
+      { current: forecastBody.current, daily: { time: ['2026-12-02'], temperature_2m_min: [1], temperature_2m_max: [9], precipitation_probability_max: [20] } },
+      { current: forecastBody.current, daily: { time: ['2026-12-02'], temperature_2m_min: [1], temperature_2m_max: [9], weather_code: [2] } },
+      { current: forecastBody.current, daily: { time: ['2026-12-02'], temperature_2m_min: 'x', temperature_2m_max: [9], precipitation_probability_max: [20], weather_code: [2] } },
+    ];
+    for (const body of partial) {
+      clearWeatherCache();
+      const fetch = async () => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+      const err = await call({ action: 'forecast', args: { latitude: 5, longitude: 5 }, env, fetch }).catch((e) => e);
+      expect(err.status).toBe(502);
+      expect(err.message).toBe('the weather service did not answer');
+    }
   });
 
   test('WEATHER_URL from platform env is used when https; a plain http value is ignored', async () => {
