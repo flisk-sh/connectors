@@ -94,6 +94,20 @@ describe('the generic GET transport', () => {
     }
   });
 
+  test('an upstream that never answers is cut off by a timeout and answered 504 in bounded time, not a hang', async () => {
+    // A stub that honours the signal the way fetch does: it never settles on its own, only when aborted.
+    const neverAnswers = (url, init) =>
+      new Promise((_, reject) => {
+        if (init && init.signal) init.signal.addEventListener('abort', () => reject(init.signal.reason));
+      });
+    const h = harness({ catalog: catalog(), fetch: neverAnswers });
+    const started = Date.now();
+    const res = await h.post('/api/call', { connector: 'probe', action: 'lookup', args: { item: '1', q: 'a' } }, { auth: await appAuth(['read']) });
+    expect(Date.now() - started).toBeLessThan(15000);
+    expect(res.status).toBe(504);
+    expect(await res.json()).toEqual({ error: 'upstream', message: 'upstream timeout' });
+  }, 20000);
+
   test('an upstream 429 is a 429 for the caller and forwards Retry-After, not a 502 outage', async () => {
     const h = harness({ catalog: catalog(), fetch: async () => new Response('slow', { status: 429, headers: { 'retry-after': '12' } }) });
     const res = await h.post('/api/call', { connector: 'probe', action: 'lookup', args: { item: '1', q: 'a' } }, { auth: await appAuth(['read']) });
@@ -118,6 +132,20 @@ describe('the generic GET transport', () => {
     const text = harness({ catalog: catalog(), fetch: async () => new Response('plain words', { status: 200 }) });
     const ok = await text.post('/api/call', { connector: 'probe', action: 'lookup', args: { item: '1', q: 'a' } }, { auth: await appAuth(['read']) });
     expect((await ok.json()).result.data).toEqual({ text: 'plain words' });
+  });
+
+  test('an upstream body that errors while it is read is a 502 upstream with no-store, not a thrown error', async () => {
+    const broken = () =>
+      new ReadableStream({
+        start(c) {
+          setTimeout(() => c.error(new Error('reset by peer')), 50);
+        },
+      });
+    const h = harness({ catalog: catalog(), fetch: async () => new Response(broken(), { status: 200 }) });
+    const res = await h.post('/api/call', { connector: 'probe', action: 'lookup', args: { item: '1', q: 'a' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(502);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(await res.json()).toEqual({ error: 'upstream', message: 'upstream body unreadable' });
   });
 
   test('the transport is chosen only for kind none, a read, an absolute GET', () => {
