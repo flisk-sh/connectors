@@ -97,6 +97,11 @@ describe('refusals (400, nothing read)', () => {
     await expect(read([{ name: 'a.pdf', data: 'not base64 !!!' }])).rejects.toMatchObject({ status: 400 });
   });
 
+  test('whitespace-only data counts as no data (400, not an empty 200)', async () => {
+    await expect(read([{ name: 'w', data: '   ' }])).rejects.toMatchObject({ status: 400 });
+    await expect(read([{ name: 'w', data: '\n\t ' }])).rejects.toMatchObject({ status: 400 });
+  });
+
   test('a file over 3 MB is refused', async () => {
     const big = Buffer.alloc(MAX_BYTES + 1, 0x41);
     await expect(read([{ name: 'big.pdf', data: b64(big) }])).rejects.toMatchObject({ status: 400 });
