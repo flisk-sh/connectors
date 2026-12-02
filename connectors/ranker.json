@@ -37,6 +37,7 @@
         "q": "text to match against name, tagline and topics",
         "period": "daily, weekly, monthly or yearly; default daily"
       },
+      "defaults": {"period": "daily"},
       "asks": ["find a ranked product about invoicing", "search the ranker for CRM tools"],
       "needsComputer": false
     }

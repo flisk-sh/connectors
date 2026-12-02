@@ -164,9 +164,20 @@ export function fillUrl(template, args) {
 }
 
 // The generic GET transport: kind none, a read, the catalog's own URL. Redirects are refused.
+// A capability may declare "defaults": {param: value} for its placeholders. A parameter the caller leaves out (or sends
+// empty) takes its default; a value the caller sends always wins.
+export function withDefaults(cap, input) {
+  const defaults = cap.defaults && typeof cap.defaults === 'object' ? cap.defaults : {};
+  const out = { ...defaults };
+  for (const [key, v] of Object.entries(input || {})) {
+    if (v !== undefined && v !== null && String(v) !== '') out[key] = v;
+  }
+  return out;
+}
+
 async function runHttp(ctx, desc, cap, input) {
   const template = httpUrlOf(cap);
-  const filled = fillUrl(template, input);
+  const filled = fillUrl(template, withDefaults(cap, input));
   if (filled.missing) return { status: 400, body: { error: 'args', message: `missing ${filled.missing}` } };
   let r;
   try {
