@@ -11,6 +11,7 @@ Some returned data carries credentials (`host_get` returns a host's credential).
 ## Decision
 
 - Every GraphQL read names `input.operation`, a query name pinned in the catalog. This applies to every service. Linear's reads are named `MyIssues` and `GetIssue`. Thor's MCP reads are named `ListProjects`, `DescribeSchema` and `AdminQuery`.
+- The pinned name is enforced, not only documented. A caller may repeat it; a different `operation` is refused 400 before any upstream call, and the pinned value is the one sent upstream (Thor's pass-through reads, `worker/src/adapters/thor.js`).
 - The gateway refuses, with 400, any caller-chosen GraphQL document on a read action that matches `\b(mutation|subscription)\b` (case-insensitive).
 - A REST read must match a catalog `http` path. A caller cannot add a path or a method.
 - An action with `returnsSecret: true` is never exposed through the gateway. It is listed in the catalog for people, and `call` returns 403 for it.

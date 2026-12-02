@@ -1,7 +1,7 @@
 // Thor commerce through login.flisk.si (ADR 0106): reads and cart writes with the visitor's storefront grant (kind user-key, sealed in the vault).
 // The gateway passes the grant as `token`. It is sent only to login.flisk.si/commerce, never returned, logged or put in an error.
 // Thor computes every price; login fills in the store. Shared reader: worker/src/thor-commerce.js.
-import { BAD_REQUEST, grantSource, idOk, THOR_QUANTITY_MAX } from '../thor-commerce.js';
+import { BAD_REQUEST, grantSource, idOk, NOT_FOUND, THOR_QUANTITY_MAX } from '../thor-commerce.js';
 
 export const COMMERCE_BASE = 'https://login.flisk.si/commerce';
 const bad = (message) => Object.assign(new Error(message), { status: 400 });
@@ -18,6 +18,7 @@ const ACTIONS = {
 
 // Turns a reader answer into the adapter's result. A refused grant is 401 (the gateway then asks the user to reconnect); bad input is 400.
 function settle(out) {
+  if (out.notFound) throw Object.assign(new Error(NOT_FOUND), { status: 404 });
   if (!out.error) return out;
   if (out.refused) throw Object.assign(new Error(out.error), { status: 401 });
   if (out.error === BAD_REQUEST) throw bad(out.error);

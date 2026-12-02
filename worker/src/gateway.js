@@ -67,11 +67,12 @@ function mentionsMutation(value, underDocumentKey = false) {
   return false;
 }
 
-// A read whose caller can send a query document: a GraphQL capability, or any transport but the pinned GET (http).
-// The GET path is fixed by the catalog (ADR 0004), so its args (for example a page URL) are not scanned.
+// A read whose caller can send a GraphQL document: a capability that declares graphql: true (or a pinned input.operation),
+// or an MCP tool, whose server may forward a query to a GraphQL backend. An adapter read without either takes plain text
+// (Notion search, for one): its args are not scanned, so a search for "subscription plan" runs. The pinned GET (http) is never scanned.
 function canCarryDocument(cap, transport) {
   if (cap.graphql === true || (cap.input && typeof cap.input.operation === 'string')) return true;
-  return transport !== 'http';
+  return transport === 'mcp';
 }
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -206,6 +207,8 @@ async function runAdapter(ctx, desc, cap, login, input, { force = false } = {}) 
     if (status === 501) return { status: 501, body: { error: 'not_wired', message: String(err.message).slice(0, 200) } };
     if (status === 503) return { status: 503, body: { error: 'unavailable', message: String(err.message).slice(0, 200) } };
     if (status === 504) return { status: 504, body: { error: 'timeout', message: String(err.message).slice(0, 200) } };
+    // An adapter's "not found" (a product the store does not have) is the caller's 404, not an upstream outage.
+    if (status === 404) return { status: 404, body: { error: 'not_found', message: String(err.message).slice(0, 200) } };
     // An upstream rate limit passes through as a 429 with its retry-after, the same as the generic GET transport does.
     if (status === 429) {
       const retryAfter = typeof err.retryAfter === 'string' ? err.retryAfter : '';
@@ -434,6 +437,9 @@ export async function runCall(ctx, claims, connector, action, args) {
     throw err;
   }
   // Refused up front, the same as a read: nobody is asked to approve a call that cannot run (it would burn the pending row).
+  // A connector that is not enabled yet (its adapter's gate, e.g. NOTION_ENABLED) answers 503 now, before anything is parked.
+  const disabled = adapterDisabledReason(connector, ctx.env);
+  if (disabled) return { status: 503, body: { error: 'unavailable', message: disabled } };
   const refused = await connectionRefusal(ctx, desc, cap, claims.login);
   if (refused) return refusedBody(refused);
   // The adapter's normalized args are what is stored, hashed and later run, so the approval matches the call.
@@ -463,6 +469,13 @@ async function insertPending(db, [id, login, app, connector, action, argsJson, a
       .bind(id, login, app, connector, action, argsJson, argsHash, created, 'waiting')
       .run();
   }
+}
+
+// The reason an adapter's connector is not enabled (its env gate is closed), or null. The adapter decides; the gateway only asks.
+function adapterDisabledReason(connector, env) {
+  const adapter = adapterOf(connector);
+  if (!adapter || typeof adapter.disabledReason !== 'function') return null;
+  return adapter.disabledReason(env) ?? null;
 }
 
 // The adapter's approval line for a write or spend, or null (then the catalog's summary template is used). It may throw a 400 for bad args (see approvalSummary in the adapter).
@@ -619,7 +632,9 @@ async function oneMessage(ctx, claims, msg) {
   if (method === 'ping') return { jsonrpc: '2.0', id, result: {} };
   if (method === 'tools/list') return { jsonrpc: '2.0', id, result: { tools: MCP_TOOLS } };
   if (method === 'tools/call') {
-    const name = params && params.name;
+    if (!isPlainObject(params)) return rpcError(id, -32602, 'missing params');
+    const name = params.name;
+    if (typeof name !== 'string' || name === '') return rpcError(id, -32602, 'missing tool name');
     if (!MCP_TOOLS.some((t) => t.name === name)) return rpcError(id, -32602, 'unknown tool');
     const args = isPlainObject(params.arguments) ? params.arguments : {};
     const out = await toolCall(ctx, claims, name, args);
