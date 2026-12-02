@@ -277,6 +277,8 @@ export async function call({ action, args, env, fetch, login, db }) {
       const res = await fleetRaw(ctx, ROUTES.pod_stop[0], pod(ROUTES.pod_stop[1]), undefined, login);
       // Forgetting the row is best effort: if it fails, the cron calls pod_stop again later and fleet answers 404.
       if (ctx.db && STOPPED.has(res.status)) await forgetPod(ctx, podId(input.id)).catch(() => null);
+      // 404 and 410 mean the pod was already gone: the stop the caller asked for has happened, so it is a success, not a 502.
+      if (res.status === 404 || res.status === 410) return { stopped: podId(input.id), alreadyStopped: true };
       return answer(res);
     }
     case 'pod_list': {

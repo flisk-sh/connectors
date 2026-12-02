@@ -145,26 +145,23 @@ test('the README commerce row counts the actions in commerce.json and names the 
   assert.match(row, /product_publish.*product_update.*501/);
 });
 
-// Chat's copy of studio (capabilities/studio.json) used the ids photo-editor and pdf-tools, so chat's calls to the gateway got 404.
+// Chat's copy of studio (capabilities/studio.json) keeps its own ids (photo-editor, pdf-tools) and only opens links, so the
+// check compares origin and links, not ids.
 import { studioCopyProblems } from './studio-copy.mjs';
 const gatewayStudio = JSON.parse(readFileSync(new URL('./connectors/studio.json', import.meta.url), 'utf8'));
-const chatStudio = (ids) => ({
+const chatStudio = (links) => ({
   service: 'studio', origin: 'https://studio.flisk.si', auth: 'none',
   capabilities: [
-    { id: ids[0], title: 'Photo editor', link: 'https://studio.flisk.si/#editor' },
-    { id: ids[1], title: 'PDF tools', link: 'https://studio.flisk.si/#merge' },
+    { id: 'photo-editor', title: 'Photo editor', link: links[0] },
+    { id: 'pdf-tools', title: 'PDF tools', link: links[1] },
   ],
 });
-test('chat and the gateway agree on the studio action ids and links', () => assert.deepEqual(studioCopyProblems(chatStudio(['open_editor', 'open_pdf_tools']), gatewayStudio), []));
-test('chat copy with its own ids (photo-editor, pdf-tools) is refused', () => {
-  const found = studioCopyProblems(chatStudio(['photo-editor', 'pdf-tools']), gatewayStudio);
-  assert.ok(found.some((p) => /photo-editor is not a studio gateway action/.test(p)));
-  assert.ok(found.some((p) => /gateway action open_editor is missing from chat/.test(p)));
-});
-test('a chat link that differs from the adapter link is refused', () => {
-  const chat = chatStudio(['open_editor', 'open_pdf_tools']);
-  chat.capabilities[1].link = 'https://studio.flisk.si/#pdf';
-  assert.equal(studioCopyProblems(chat, gatewayStudio).length, 1);
+test('chat with its own ids and the adapter links has no problems', () => assert.deepEqual(studioCopyProblems(chatStudio(['https://studio.flisk.si/#editor', 'https://studio.flisk.si/#merge']), gatewayStudio), []));
+test('chat ids are not compared with the gateway ids', () => assert.deepEqual(studioCopyProblems({ ...chatStudio(['https://studio.flisk.si/#editor']), capabilities: [] }, gatewayStudio), []));
+test('a chat link the adapter does not answer is refused', () => {
+  const found = studioCopyProblems(chatStudio(['https://studio.flisk.si/#editor', 'https://studio.flisk.si/#pdf']), gatewayStudio);
+  assert.equal(found.length, 1);
+  assert.match(found[0], /pdf-tools links to .*#pdf/);
 });
 
 // A write or spend shows the approver a readable line. host_start (spend) and host_stop (write) have no adapter approvalSummary
@@ -216,4 +213,13 @@ test('public is allowed only on a read of a kind platform connector', () => {
   assert.ok(problems('x.json', { ...withAction({ public: true }) }).some((p) => /public is only true/.test(p)));
   assert.ok(problems('x.json', pub({ public: true, access: 'write', http: 'POST /v1/prices' })).some((p) => /public is only true/.test(p)));
   assert.ok(problems('x.json', pub({ public: 'yes' })).some((p) => /public is only true/.test(p)));
+});
+
+// The README's Check section must match what check-chat-copy.mjs runs: fleet's copy was removed (ADR 0110), so no fleet comparison exists.
+import { readFileSync as readReadme } from 'node:fs';
+test('README does not claim a fleet copy check that check-chat-copy.mjs no longer runs', () => {
+  const readme = readReadme(new URL('README.md', import.meta.url), 'utf8');
+  assert.doesNotMatch(readme, /fleet\.json is also in/);
+  assert.doesNotMatch(readme, /capabilities\/fleet\.json/);
+  assert.match(readme, /studio/);
 });

@@ -21,10 +21,12 @@ export const NOT_FOUND = 'This product is no longer available.';
 export const THOR_QUANTITY_MAX = 10000;
 
 // An id is any non-empty string of up to 200 characters and a cursor one of up to 500, with no control characters. Thor's ids and
-// cursors are opaque (base64 with '=', JSON, '|'), so their characters are not judged here.
+// cursors are opaque (base64 with '=', JSON, '|'), so their characters are not judged here. Lengths count characters (code points,
+// as Array.from does), not UTF-16 units: an astral character such as an emoji is one character, not two.
 const NO_CONTROL = /^[^\u0000-\u001f\u007f]+$/;
-export const idOk = (v) => typeof v === 'string' && v.length >= 1 && v.length <= 200 && NO_CONTROL.test(v);
-export const cursorOk = (v) => typeof v === 'string' && v.length >= 1 && v.length <= 500 && NO_CONTROL.test(v);
+const charCount = (v) => Array.from(v).length;
+export const idOk = (v) => typeof v === 'string' && charCount(v) >= 1 && charCount(v) <= 200 && NO_CONTROL.test(v);
+export const cursorOk = (v) => typeof v === 'string' && charCount(v) >= 1 && charCount(v) <= 500 && NO_CONTROL.test(v);
 const clip = (s, n) => String(s ?? '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 const https = (u) => {
   try {
@@ -152,7 +154,7 @@ const VARIABLES = {
   ProductGrid: (v) => {
     const out = {};
     if (v.search !== undefined && v.search !== '') {
-      if (typeof v.search !== 'string' || v.search.length > 200) return null;
+      if (typeof v.search !== 'string' || charCount(v.search) > 200) return null;
       out.search = v.search;
     }
     if (v.categoryId !== undefined && v.categoryId !== '') {
