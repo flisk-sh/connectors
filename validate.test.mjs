@@ -192,3 +192,20 @@ test('ADR 0102 lists the shipped github-app catalog actions and the connectors s
   const connectorsSide = adr.split('\n').filter((line) => /connectors/.test(line) && /GITHUB_\w*WEBHOOK_SECRET/.test(line));
   for (const line of connectorsSide) assert.ok(!/(?<!APP_)GITHUB_WEBHOOK_SECRET/.test(line.replace(/[Cc]hat's `GITHUB_WEBHOOK_SECRET`/g, '')), `ADR 0102 names the connectors secret as GITHUB_WEBHOOK_SECRET: ${line.slice(0, 80)}`);
 });
+
+// ADR 0111 is the record the studio move is reviewed against: its studio row and catalog contract must match the shipped files.
+test('ADR 0111 says studio has a path-only http line and the studio.js adapter, as shipped', async () => {
+  const { readFileSync, existsSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const root = fileURLToPath(new URL('.', import.meta.url));
+  const adr = readFileSync(root + 'docs/adr/0111-migrate-voice-and-studio.md', 'utf8');
+  const studio = JSON.parse(readFileSync(root + 'connectors/studio.json', 'utf8'));
+  assert.ok(existsSync(root + 'worker/src/adapters/studio.js'), 'studio has an adapter');
+  for (const c of studio.capabilities) assert.ok(c.http.startsWith('GET /'), `${c.id} http is a path only`);
+  const row = adr.split('\n').find((line) => line.startsWith('| `studio` |'));
+  assert.ok(row.includes('worker/src/adapters/studio.js'), 'ADR 0111 studio row names the studio.js adapter');
+  assert.ok(!/no http/.test(row), 'ADR 0111 studio row still says studio has no http');
+  const contract = adr.split('\n').find((line) => line.startsWith('- Catalog contract:'));
+  assert.ok(!/`studio` and `grow` have no `http` and no adapter/.test(contract), 'ADR 0111 contract still says studio has no http and no adapter');
+  assert.ok(/`grow` has no `http` and no adapter/.test(contract), 'ADR 0111 contract keeps grow with no http and no adapter');
+});

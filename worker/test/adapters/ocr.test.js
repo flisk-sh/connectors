@@ -106,3 +106,39 @@ describe('refusals (400, nothing read)', () => {
     await expect(call({ action: 'read_photo', args: {} })).rejects.toMatchObject({ status: 400 });
   });
 });
+
+describe('hostile PDFs finish in linear time (one file cannot stall the worker isolate)', () => {
+  const timed = async (fn) => {
+    const t = performance.now();
+    const out = await fn();
+    return { out, ms: performance.now() - t };
+  };
+
+  test('500 KB of unclosed "<<" answers under 1 s with empty text', async () => {
+    const hostile = Buffer.from(`%PDF-1.4\n${'<<'.repeat(250000)}`, 'latin1');
+    const { out, ms } = await timed(() => read([{ name: 'h.pdf', data: b64(hostile) }]));
+    expect(out).toEqual({ results: [{ name: 'h.pdf', isPdf: true, text: '' }] });
+    expect(ms).toBeLessThan(1000);
+  }, 20000);
+
+  test('a 2.5 MB uncompressed stream of "BT" with no "ET" answers under 1 s', async () => {
+    const body = 'BT (a) Tj '.repeat(250000);
+    const hostile = Buffer.from(`%PDF-1.4\n1 0 obj\n<< /Length ${body.length} >>\nstream\n${body}\nendstream\n`, 'latin1');
+    const { out, ms } = await timed(() => read([{ name: 'bt.pdf', data: b64(hostile) }]));
+    // With no ET anywhere the whole stream is one block (the existing fallback), so each (a) reads as 'a'.
+    expect(out.results[0].text).toBe('a'.repeat(250000));
+    expect(ms).toBeLessThan(1000);
+  }, 20000);
+
+  test('a stream whose dictionary has a nested /DecodeParms dictionary is still read', async () => {
+    const payload = deflateSync(Buffer.from('BT (Nested dict) Tj ET', 'latin1'));
+    const pdf = Buffer.concat([
+      Buffer.from('%PDF-1.4\n1 0 obj\n<< /Length ' + payload.length + ' /Filter /FlateDecode /DecodeParms << /Predictor 1 >> >>\nstream\n', 'latin1'),
+      payload,
+      Buffer.from('\nendstream\nendobj\n%%EOF\n', 'latin1'),
+    ]);
+    expect(await read([{ name: 'p.pdf', data: b64(pdf) }])).toEqual({
+      results: [{ name: 'p.pdf', isPdf: true, text: 'Nested dict' }],
+    });
+  });
+});
