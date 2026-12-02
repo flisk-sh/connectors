@@ -40,6 +40,20 @@ const https = (u) => {
   }
 };
 
+// The one sentence a reader answers when Thor's answer has a shape it cannot read. The readers never throw: they catch Unreadable.
+const UNREADABLE = 'The store answer could not be read.';
+class Unreadable extends Error {}
+const unreadable = (e) => {
+  if (e instanceof Unreadable) return { error: UNREADABLE };
+  throw e;
+};
+// A Thor list (a nodes value): absent or null is an empty list; any other non-array is a bad answer.
+const nodesOf = (x) => {
+  if (x === undefined || x === null) return [];
+  if (!Array.isArray(x)) throw new Unreadable();
+  return x;
+};
+
 // Thor's money is { centAmount, currencyCode, fractionDigits }. This writes that number down for a person to read, with fractionDigits
 // as Thor gave it (0 to 20). Any other value gives '' (no price, so the product cannot be bought): a wrong price is worse than none.
 export function moneyText(m) {
@@ -115,7 +129,7 @@ function variantOf(v) {
 function productOf(p) {
   if (!p || !idOk(p.id)) return null;
   const hero = variantOf(p.heroVariant);
-  const rest = (p.variants?.nodes || []).map(variantOf).filter(Boolean);
+  const rest = nodesOf(p.variants?.nodes).map(variantOf).filter(Boolean);
   const variants = (hero ? [hero, ...rest.filter((v) => v.id !== hero.id)] : rest).slice(0, 100);
   const first = variants[0];
   return {
@@ -127,7 +141,7 @@ function productOf(p) {
     imageAlt: first?.imageAlt || '',
     priceText: first?.priceText || '',
     variants,
-    categories: (p.categories?.nodes || []).map((c) => ({ id: c.id, name: clip(c.name, 60) })).filter((c) => idOk(c.id)),
+    categories: nodesOf(p.categories?.nodes).map((c) => ({ id: c.id, name: clip(c.name, 60) })).filter((c) => idOk(c.id)),
   };
 }
 
@@ -140,7 +154,7 @@ function cartOf(c, checkout) {
     checkoutUrl: checkout(c.checkoutUrl),
     totalText: moneyText(c.total),
     subtotalText: moneyText(c.subtotal),
-    lines: (c.lineItems?.nodes || []).slice(0, 100).map((l) => ({
+    lines: nodesOf(c.lineItems?.nodes).slice(0, 100).map((l) => ({
       id: clip(l.id, 200),
       productName: clip(l.productName, 160),
       variantName: clip(l.variantName, 120),
@@ -211,28 +225,46 @@ function sourceOver(call, { checkout, redact = (s) => String(s) } = {}) {
     if (cats) return cats;
     const r = await call('ProductGrid', {});
     if (r.error) return r;
-    cats = (r.data?.categories?.nodes || []).filter((c) => idOk(c?.id)).map((c) => ({ id: c.id, name: clip(c.name, 60) }));
+    try {
+      cats = nodesOf(r.data?.categories?.nodes).filter((c) => idOk(c?.id)).map((c) => ({ id: c.id, name: clip(c.name, 60) }));
+    } catch (e) {
+      return unreadable(e);
+    }
     return cats;
   };
   const grid = (r) => {
     const g = r.data?.products;
-    const nodes = (g?.nodes || []).map(productOf).filter(Boolean).slice(0, MAX_PAGE_ITEMS);
-    const end = cursorOk(g?.pageInfo?.endCursor) ? g.pageInfo.endCursor : null;
-    return { products: nodes, pageInfo: { hasNext: g?.pageInfo?.hasNextPage === true && !!end, endCursor: end } };
+    try {
+      const nodes = nodesOf(g?.nodes).map(productOf).filter(Boolean).slice(0, MAX_PAGE_ITEMS);
+      const end = cursorOk(g?.pageInfo?.endCursor) ? g.pageInfo.endCursor : null;
+      return { products: nodes, pageInfo: { hasNext: g?.pageInfo?.hasNextPage === true && !!end, endCursor: end } };
+    } catch (e) {
+      return unreadable(e);
+    }
   };
   const one = async (operation, id) => {
     const r = await call(operation, { id });
     if (r.error) return r;
-    const p = productOf(r.data?.product);
+    let p;
+    try {
+      p = productOf(r.data?.product);
+    } catch (e) {
+      return unreadable(e);
+    }
     // Thor answered a null product: the reader reports that as notFound (the adapters settle it as a 404), not as an upstream error.
     return p ? { product: p } : { notFound: true };
   };
   const cartAnswer = (out, fail) => {
     // Every error message, each trimmed (a blank one becomes the fallback sentence) and joined with a space, as the reference does.
-    if (out?.errors?.length) {
+    if (Array.isArray(out?.errors) && out.errors.length) {
       return { error: clip(redact(out.errors.map((e) => (typeof e?.message === 'string' && e.message.trim()) || fail).join(' ')), 300) };
     }
-    const cart = cartOf(out?.cart, checkout);
+    let cart;
+    try {
+      cart = cartOf(out?.cart, checkout);
+    } catch (e) {
+      return unreadable(e);
+    }
     return cart ? { cart } : { error: fail };
   };
   return {
