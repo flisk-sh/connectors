@@ -30,10 +30,41 @@ export const UNCONFIRMED = 'thor_write_api_unconfirmed';
 const STUBS = new Set(['product_publish', 'product_update']);
 const unconfirmed = () => Object.assign(new Error(UNCONFIRMED), { status: 501, body: { error: UNCONFIRMED } });
 
-// The line a person reads before approving a cart write (stored on the pending record). Pure: it checks the args the way the call
+// The product limits from connectors/commerce.json (product_publish and product_update inputs). Checked at park time so a write
+// Thor could never run is refused 400 and not shown to the shop owner for approval.
+const HANDLE = /^[a-z0-9-]+$/;
+const PRODUCT_STATUS = ['draft', 'active'];
+const TITLE_MAX = 200;
+const DESCRIPTION_MAX = 5000;
+const charsOk = (v, max) => typeof v === 'string' && Array.from(v).length >= 1 && Array.from(v).length <= max;
+
+function checkProduct(action, input) {
+  const publish = action === 'product_publish';
+  if (!publish && !idOk(input.id)) throw bad(BAD_REQUEST);
+  if (publish || input.handle !== undefined) {
+    if (typeof input.handle !== 'string' || !HANDLE.test(input.handle)) throw bad(BAD_REQUEST);
+  }
+  if (publish || input.title !== undefined) {
+    if (!charsOk(input.title, TITLE_MAX)) throw bad(BAD_REQUEST);
+  }
+  if (input.description !== undefined) {
+    if (typeof input.description !== 'string' || Array.from(input.description).length > DESCRIPTION_MAX) throw bad(BAD_REQUEST);
+  }
+  if (publish || input.status !== undefined) {
+    if (!PRODUCT_STATUS.includes(input.status)) throw bad(BAD_REQUEST);
+  }
+}
+
+// The line a person reads before approving a write (stored on the pending record). Pure: it checks the args the way the call
 // does and throws 400 for bad args, so a request Thor would refuse is never parked for approval. Other actions use the catalog's template.
 export function approvalSummary(action, args) {
   const input = args && typeof args === 'object' ? args : {};
+  if (action === 'product_publish' || action === 'product_update') {
+    checkProduct(action, input);
+    return action === 'product_publish'
+      ? `Publish product ${input.title} to the shop's Thor store`
+      : `Update product ${input.id} on the shop's Thor store`;
+  }
   if (action === 'cart_create') {
     if (input.marketId === undefined) return null;
     if (!idOk(input.marketId)) throw bad(BAD_REQUEST);

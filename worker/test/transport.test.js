@@ -164,6 +164,43 @@ describe('the generic GET transport', () => {
     expect(fillUrl('https://h.example/{a}', { a: { nested: 1 } })).toEqual({ missing: 'a' });
   });
 
+  test('a valid JSON body over the 200 000 byte cap is a 502, not a truncated {text} string with status 200', async () => {
+    const rows = Array.from({ length: 30000 }, (_, i) => ({ id: i, name: `check-${i}`, ok: true }));
+    const body = JSON.stringify({ checks: rows });
+    expect(body.length).toBeGreaterThan(200_000);
+    const h = harness({ catalog: catalog(), fetch: async () => new Response(body, { status: 200, headers: { 'content-type': 'application/json' } }) });
+    const res = await h.post('/api/call', { connector: 'probe', action: 'lookup', args: { item: '1', q: 'a' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'upstream', message: 'upstream body too large' });
+  });
+
+  test('an oversized non-JSON body is a 502 too, and the read stops at the cap instead of buffering the whole body', async () => {
+    let pulled = 0;
+    const chunk = new Uint8Array(100_000).fill(97);
+    const stream = new ReadableStream({
+      pull(controller) {
+        if (pulled >= 1000) return controller.close();
+        pulled += 1;
+        controller.enqueue(chunk);
+      },
+    });
+    const h = harness({ catalog: catalog(), fetch: async () => new Response(stream, { status: 200 }) });
+    const res = await h.post('/api/call', { connector: 'probe', action: 'lookup', args: { item: '1', q: 'a' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(502);
+    expect((await res.json()).message).toBe('upstream body too large');
+    expect(pulled).toBeLessThan(10);
+  });
+
+  test('a declared content-length over the cap is refused before the body is read', async () => {
+    const h = harness({
+      catalog: catalog(),
+      fetch: async () => new Response('{"a":1}', { status: 200, headers: { 'content-length': '5000000' } }),
+    });
+    const res = await h.post('/api/call', { connector: 'probe', action: 'lookup', args: { item: '1', q: 'a' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(502);
+    expect((await res.json()).message).toBe('upstream body too large');
+  });
+
   test('a lone UTF-16 surrogate in a parameter is a 400 args error, not a 500, and nothing is fetched', async () => {
     expect(fillUrl('https://h.example/{a}', { a: '\ud800x' })).toEqual({ invalid: 'a' });
     expect(fillUrl('https://h.example/{a}', { a: 'x\udc00' })).toEqual({ invalid: 'a' });
