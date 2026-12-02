@@ -3,12 +3,16 @@
 // The voice heuristics of chat (asksWeather, placeGuesses, the language word list) are not here: the model picks the place.
 // The fetch is the one the gateway passes in, so tests stub it. Redirects are never followed.
 
+import { readCappedText } from '../http.js';
+
 const GEOCODE = 'https://geocoding-api.open-meteo.com/v1/search';
 const FORECAST = 'https://api.open-meteo.com/v1/forecast';
 const PLACE_TTL = 24 * 60 * 60; // seconds; a place does not move
 const FORECAST_TTL = 10 * 60; // seconds; the forecast changes slowly
 const TIMEOUT_MS = 2500;
 const MAX_CACHE = 500;
+// The same cap the gateway puts on a generic HTTP answer: an upstream body over it is a 502, never read whole.
+const MAX_BODY = 200_000;
 
 // WMO weather codes (Open-Meteo). One copy: the union of chat's three former tables, with chat's English labels.
 export const CODES = new Map([
@@ -41,7 +45,9 @@ async function cachedJson(url, fetchImpl, ttl) {
   try {
     const r = await fetchImpl(url, { method: 'GET', headers: { accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!r || !r.ok) throw upstreamDown();
-    v = await r.json();
+    const text = await readCappedText(r, MAX_BODY);
+    if (text === null) throw upstreamDown();
+    v = JSON.parse(text);
   } catch {
     throw upstreamDown();
   }
