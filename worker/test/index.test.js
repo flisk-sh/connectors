@@ -34,10 +34,10 @@ const deps = { now: () => NOW, catalog, fetch: () => Promise.reject(new Error('n
 const token = (over = {}, secret = SECRETS.chat) =>
   signAppToken({ app: 'chat', login: 'alice', exp: NOW + 60, scopes: ['read', 'manage'], ...over }, secret);
 
-async function call(path, { method = 'GET', auth, headers = {}, env = ENV, db } = {}) {
+async function call(path, { method = 'GET', auth, headers = {}, env = ENV, db, body } = {}) {
   const h = { ...headers };
   if (auth !== undefined) h.Authorization = auth;
-  const req = new Request(URL_BASE + path, { method, headers: h });
+  const req = new Request(URL_BASE + path, { method, headers: h, body });
   return handle(req, { ...env, DB: db }, deps);
 }
 
@@ -153,6 +153,37 @@ describe('POST /api/revoke-all', () => {
       env: { APP_SECRETS: ENV.APP_SECRETS },
     });
     expect(res.status).toBe(503);
+  });
+});
+
+describe('POST /api/revoke', () => {
+  const revoke = async (db, connector, scopes = ['manage'], login) =>
+    call('/api/revoke', { method: 'POST', auth: `App ${await token({ scopes, ...(login ? { login } : {}) })}`, db, body: JSON.stringify({ connector }) });
+
+  test('revokes only the named connector of the caller', async () => {
+    const db = await seeded();
+    await saveGrant(db, ENV, 'bob', 'linear', GRANT, NOW);
+    const res = await revoke(db, 'linear');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ revoked: 1 });
+    const { connections } = await (await call('/api/connections', { auth: `App ${await token()}`, db })).json();
+    expect(connections.find((c) => c.name === 'linear').status).toBe('not_connected');
+    expect(connections.find((c) => c.name === 'thor').status).toBe('connected');
+    const bob = await call('/api/connections', { auth: `App ${await token({ login: 'bob' })}`, db });
+    expect((await bob.json()).connections.find((c) => c.name === 'linear').status).toBe('connected');
+  });
+
+  test('needs the manage scope, a known connector and JSON', async () => {
+    const db = await seeded();
+    expect((await revoke(db, 'linear', ['read'])).status).toBe(403);
+    expect((await revoke(db, 'nope')).status).toBe(404);
+    const bad = await call('/api/revoke', { method: 'POST', auth: `App ${await token({ scopes: ['manage'] })}`, db, body: 'x' });
+    expect(bad.status).toBe(400);
+  });
+
+  test('a connector with no grant answers 0', async () => {
+    const db = createFakeD1();
+    expect(await (await revoke(db, 'linear')).json()).toEqual({ revoked: 0 });
   });
 });
 

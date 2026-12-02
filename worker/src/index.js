@@ -5,6 +5,7 @@
 //   POST /api/call                           any scope   run an action (read now; write/spend -> 202 pending)
 //   POST /api/pending/<id>/approve           approve     run a pending call once
 //   POST /api/revoke-all                     manage      revoke every grant of this user
+//   POST /api/revoke                         manage      revoke one connector's grant: {connector}
 //   POST /mcp                                read        JSON-RPC MCP server (list_connections, describe, call)
 //   POST /connect/<name>/start               form t (manage) + return: top-level navigation to the provider (oauth),
 //                                            or to login.flisk.si for a login-brokered user-key connector (ADR 0106)
@@ -18,7 +19,7 @@
 import { CATALOG } from './catalog.generated.js';
 import { createCatalog } from './catalog.js';
 import { listConnections } from './connections.js';
-import { VaultUnavailable, revokeAll, vaultKey } from './vault.js';
+import { VaultUnavailable, revokeAll, revokeOne, vaultKey } from './vault.js';
 import { appSecrets, authenticate, isBrowserCall, json } from './http.js';
 import { approvePending, handleMcp, runCall } from './gateway.js';
 import { callback, clientDocument, startConnect } from './oauth.js';
@@ -83,6 +84,22 @@ export async function handle(req, env, deps = {}) {
       if (auth.response) return auth.response;
       vaultKey(env);
       return json(200, { revoked: await revokeAll(ctx.db, auth.claims.login, d.now()) });
+    }
+
+    if (pathname === '/api/revoke') {
+      if (req.method !== 'POST') return methodNotAllowed();
+      const auth = await authenticate(req, env, d, 'manage');
+      if (auth.response) return auth.response;
+      let body;
+      try {
+        body = await req.json();
+      } catch {
+        return json(400, { error: 'json' });
+      }
+      const name = body && typeof body.connector === 'string' ? body.connector : '';
+      if (!d.catalog.get(name)) return json(404, { error: 'unknown_connector' });
+      vaultKey(env);
+      return json(200, { revoked: await revokeOne(ctx.db, auth.claims.login, name, d.now()) });
     }
 
     if (pathname === '/mcp') {

@@ -145,6 +145,17 @@ export async function revokeAll(db, login, now) {
   return changesOf(res);
 }
 
+// One connector's grant for this login, marked revoked (Disconnect in chat or account). Answers the row count (0 or 1).
+export async function revokeOne(db, login, connector, now) {
+  const res = await db
+    .prepare(
+      "UPDATE grants SET grant_enc = NULL, status = 'revoked', revoked_at = ?, updated = ? WHERE login = ? AND connector = ?",
+    )
+    .bind(isoOf(now), isoOf(now), login, connector)
+    .run();
+  return changesOf(res);
+}
+
 export { vaultKey };
 
 // Generic sealed blobs for short-lived server state (the OAuth pending cookie). Same format and key
