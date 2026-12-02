@@ -30,9 +30,7 @@
         "query": "the question, up to 300 characters",
         "lang": "en or uk; optional, chosen from the script of the question when left out"
       },
-      "output": {
-        "pages": "list of { title, url, text }, at most 2, best first"
-      }
+      "output": "list of { title, url, text }, at most 2, best first; the answer is a bare list, not an object"
     },
     {
       "id": "mentions",
@@ -43,9 +41,7 @@
       "input": {
         "name": "the name or domain, 3 to 120 characters"
       },
-      "output": {
-        "sources": "list of { title, url, text }, at most 10"
-      }
+      "output": "list of { title, url, text }, at most 10; the answer is a bare list, not an object"
     },
     {
       "id": "read",
