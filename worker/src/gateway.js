@@ -643,7 +643,9 @@ async function oneMessage(ctx, claims, msg) {
   if (method === 'ping') return { jsonrpc: '2.0', id, result: {} };
   if (method === 'tools/list') return { jsonrpc: '2.0', id, result: { tools: MCP_TOOLS } };
   if (method === 'tools/call') {
-    const name = params && params.name;
+    if (!isPlainObject(params)) return rpcError(id, -32602, 'missing params');
+    const name = params.name;
+    if (typeof name !== 'string' || name === '') return rpcError(id, -32602, 'missing tool name');
     if (!MCP_TOOLS.some((t) => t.name === name)) return rpcError(id, -32602, 'unknown tool');
     const args = isPlainObject(params.arguments) ? params.arguments : {};
     const out = await toolCall(ctx, claims, name, args);
