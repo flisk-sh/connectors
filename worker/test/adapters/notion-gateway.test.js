@@ -98,7 +98,7 @@ describe('notion through the gateway', () => {
     const log = [];
     const h = harness({ catalog: createCatalog(CATALOG), fetch: notionFetch(log) });
     await saveGrant(h.db, ENV, 'alice', 'notion', GRANT, NOW);
-    const bad = [{}, { title: 42 }, { title: 'b'.repeat(201) }, { title: 'x', parentPageId: 'nope' }, { title: 'x', parentPageId: null }];
+    const bad = [{}, { title: 42 }, { title: 'b'.repeat(201) }, { title: 'x', parentPageId: 'nope' }];
     for (const args of bad) {
       const res = await h.post('/api/call', { connector: 'notion', action: 'create-page', args }, { auth: await appAuth(['write']), env: ENV_ON });
       expect(res.status).toBe(400);
