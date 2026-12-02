@@ -34,17 +34,24 @@ const repoOf = (item) => String(item?.repository_url || '').split('/repos/')[1] 
 // One GET. A 401 from upstream is thrown with status 401 (the gateway refreshes the token once, then asks to reconnect).
 // Any other status comes back to the caller, which decides what it means.
 async function ghGet(fetchImpl, token, path) {
-  const res = await fetchImpl(`${API}${path}`, {
-    method: 'GET',
-    headers: {
-      accept: 'application/vnd.github+json',
-      'x-github-api-version': '2022-11-28',
-      'user-agent': 'flisk-connectors',
-      authorization: `Bearer ${token}`,
-    },
-    redirect: 'manual',
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  let res;
+  try {
+    res = await fetchImpl(`${API}${path}`, {
+      method: 'GET',
+      headers: {
+        accept: 'application/vnd.github+json',
+        'x-github-api-version': '2022-11-28',
+        'user-agent': 'flisk-connectors',
+        authorization: `Bearer ${token}`,
+      },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (err) {
+    // The deadline passed (AbortSignal.timeout, or an abort): a 504 upstream timeout, never the raw DOMException text.
+    if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) throw Object.assign(new Error('upstream timeout'), { status: 504 });
+    throw err;
+  }
   if (res.status === 401) throw Object.assign(new Error('GitHub refused the sign-in'), { status: 401 });
   return { status: res.status, data: res.ok ? await res.json().catch(() => null) : null };
 }

@@ -353,3 +353,27 @@ describe('a 200 search answer that is not JSON', () => {
     expect(err.status).toBeUndefined();
   });
 });
+
+// A GitHub that never answers in time: fetch rejects with the timeout its AbortSignal.timeout raises. The caller gets the
+// upstream timeout (a 504 status and its plain message), never the raw DOMException text.
+describe('a GitHub call that times out', () => {
+  const timingOut = async () => {
+    throw new DOMException('The operation timed out.', 'TimeoutError');
+  };
+
+  test('get_pull_request throws a 504 "upstream timeout", not the raw DOMException text', async () => {
+    const err = await call({ action: 'get_pull_request', args: { repo: 'flisk-sh/chat', number: 12 }, token: TOKEN, fetch: timingOut }).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err.status).toBe(504);
+    expect(err.message).toBe('upstream timeout');
+  });
+
+  test('a user-initiated abort is the same upstream timeout', async () => {
+    const abortingFetch = async () => {
+      throw new DOMException('This operation was aborted', 'AbortError');
+    };
+    const err = await call({ action: 'my_pull_requests', args: {}, token: TOKEN, fetch: abortingFetch }).catch((e) => e);
+    expect(err.status).toBe(504);
+    expect(err.message).toBe('upstream timeout');
+  });
+});
