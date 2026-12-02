@@ -133,6 +133,31 @@ describe('create-page', () => {
   });
 });
 
+describe('length counts characters (code points), not UTF-16 units', () => {
+  // '🚀' is one character but two UTF-16 units; 150 of them are inside the 200-character limit.
+  const rocket150 = '🚀'.repeat(150);
+  const rocket201 = '🚀'.repeat(201);
+
+  test('a search query of 150 emoji (150 characters) is accepted', async () => {
+    const s = stub({ '/search': () => ({ results: [] }) });
+    await expect(call({ action: 'search', args: { query: rocket150 }, env, fetch: s.fetch, token })).resolves.toEqual({ results: [] });
+    expect(s.calls[0].body.query).toBe(rocket150);
+  });
+
+  test('a create-page title of 150 emoji (150 characters) is accepted', async () => {
+    const s = stub({ '/pages': () => ({ id: 'new', url: null }) });
+    const out = await call({ action: 'create-page', args: { title: rocket150, parentPageId: PAGE_ID }, env, fetch: s.fetch, token });
+    expect(out.title).toBe(rocket150);
+  });
+
+  test('201 emoji (201 characters) is still refused for search and create-page', async () => {
+    const s = stub({});
+    await expect(call({ action: 'search', args: { query: rocket201 }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 400 });
+    await expect(call({ action: 'create-page', args: { title: rocket201 }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 400 });
+    expect(s.calls.length).toBe(0);
+  });
+});
+
 describe('gate and routing', () => {
   test('nothing runs while NOTION_ENABLED is not true', async () => {
     const s = stub({});
