@@ -166,3 +166,14 @@ test('a chat link that differs from the adapter link is refused', () => {
   chat.capabilities[1].link = 'https://studio.flisk.si/#pdf';
   assert.equal(studioCopyProblems(chat, gatewayStudio).length, 1);
 });
+
+// A write or spend shows the approver a readable line. host_start (spend) and host_stop (write) have no adapter approvalSummary
+// yet, so the catalog summary template is their only approval line (the gateway stores it as pending.summary).
+test('host_start and host_stop have a summary template for the approver', async () => {
+  const { readFileSync } = await import('node:fs');
+  const host = JSON.parse(readFileSync(new URL('./connectors/host.json', import.meta.url), 'utf8'));
+  const risky = host.capabilities.filter((c) => c.access === 'write' || c.access === 'spend');
+  assert.deepEqual(risky.map((c) => c.id).sort(), ['host_start', 'host_stop']);
+  for (const c of risky) assert.equal(typeof c.summary, 'string', `${c.id} needs a summary template`);
+  assert.deepEqual(problems('host.json', host), []);
+});
