@@ -99,18 +99,22 @@ export function argsTooDeep(value, max = ARGS_MAX_DEPTH) {
   return false;
 }
 
-// The byte limit on one call's args. A capability may raise it with maxArgsBytes in its catalog entry (ocr's PDFs), but never
-// past the request body cap: args that cannot fit in a body are refused either way.
-export function argsLimitOf(cap) {
-  if (!cap || !Number.isInteger(cap.maxArgsBytes) || cap.maxArgsBytes <= 0) return ARGS_MAX_BYTES;
-  return Math.min(cap.maxArgsBytes, MAX_REQUEST_BYTES);
+// The byte cap on one call's args for this connector action. An adapter may raise it for an action that carries more
+// content (its MAX_ARGS_BYTES map, action -> bytes); otherwise it is ARGS_MAX_BYTES. The adapter still enforces its own content limit.
+export function argsByteCap(connector, action) {
+  const adapter = adapterOf(connector);
+  const caps = adapter && adapter.MAX_ARGS_BYTES;
+  if (caps && typeof caps === 'object' && Object.hasOwn(caps, action)) {
+    const cap = caps[action];
+    if (Number.isSafeInteger(cap) && cap > ARGS_MAX_BYTES) return cap;
+  }
+  return ARGS_MAX_BYTES;
 }
 
-// True when the args are nested too deep or serialize to more than maxBytes. The depth test runs first, so the
-// serialization (which recurses) only ever sees args within the depth limit.
-export function argsTooLarge(value, maxBytes = ARGS_MAX_BYTES) {
-  if (argsTooDeep(value)) return true;
-  return encodeUtf8(JSON.stringify(value)).byteLength > maxBytes;
+// True when the args serialize to more than cap bytes. Runs only after argsTooDeep, so the serialization (which recurses) only
+// ever sees args within the depth limit.
+export function argsOverBytes(value, cap = ARGS_MAX_BYTES) {
+  return encodeUtf8(JSON.stringify(value)).byteLength > cap;
 }
 
 // The adapter registered for a connector name, or null. Only own keys count.
@@ -190,7 +194,16 @@ async function checkWriteOf(ctx, desc, cap, login, input, { refused = null } = {
   const adapter = adapterOf(desc.name);
   if (!adapter || typeof adapter.checkWrite !== 'function') return null;
   const needsToken = usesUserToken(desc) && cap.needsToken !== false;
-  const held = needsToken ? await userToken(ctx, desc, login, refused ? { rejected: refused } : {}) : null;
+  let held = null;
+  try {
+    held = needsToken ? await userToken(ctx, desc, login, refused ? { rejected: refused } : {}) : null;
+  } catch (err) {
+    // A connection with no usable token (e.g. a refused grant with no refresh token) answers 409 here, the same as the call would.
+    // The token endpoint's timeout is the 504 runAdapter gives. Anything else is a real failure and is not swallowed.
+    if (err instanceof ConnectionError) return refusedBody(err.reason);
+    if (err && err.status === 504) return { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
+    throw err;
+  }
   const token = held ? held.access : null;
   try {
     await adapter.checkWrite({ action: cap.id, args: input, env: platformEnvOf(desc, ctx.env), fetch: ctx.deps.fetch, token, login, connector: desc.name });
@@ -357,6 +370,8 @@ async function runHttp(ctx, desc, cap, input) {
       const headers = retryAfter ? { 'retry-after': retryAfter } : undefined;
       return { status: 429, body: { error: 'upstream', message }, headers };
     }
+    // A 400 or 422 is the caller's own bad input, so it is labelled args (as the gateway labels its own refusals), with the upstream message.
+    if (r.status === 400 || r.status === 422) return { status: r.status, body: { error: 'args', message } };
     if (PASS_THROUGH_STATUS.has(r.status)) return { status: r.status, body: { error: 'upstream', message } };
     return { status: 502, body: { error: 'upstream', message } };
   }
@@ -468,8 +483,9 @@ export async function runCall(ctx, claims, connector, action, args) {
 
   const input = args === undefined || args === null ? {} : args;
   if (!isPlainObject(input)) return { status: 400, body: { error: 'args' } };
-  const argsLimit = argsLimitOf(cap);
-  if (argsTooLarge(input, argsLimit)) return { status: 400, body: { error: 'args', message: `args nested deeper than ${ARGS_MAX_DEPTH} levels or larger than ${Math.round(argsLimit / 1024)} KB` } };
+  if (argsTooDeep(input)) return { status: 400, body: { error: 'args', message: `args nested deeper than ${ARGS_MAX_DEPTH} levels` } };
+  const argsCap = argsByteCap(desc.name, cap.id);
+  if (argsOverBytes(input, argsCap)) return { status: 400, body: { error: 'args', message: `args larger than ${argsCap / 1024} KB (the limit for ${action})` } };
 
   vaultKey(env); // a missing VAULT_KEY is 503 for every call, never an empty key
   // Neither an adapter nor an mcpTool (nor a generic GET): the action is not wired yet.

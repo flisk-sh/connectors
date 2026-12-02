@@ -51,8 +51,6 @@ export function problems(file, m) {
         if (!new RegExp(`\\{${k}\\}`).test(c.http || '')) out.push(`${c.id}: default ${k} is not a {${k}} placeholder of its http URL`);
       }
     }
-    // maxArgsBytes raises the args byte limit for one capability. The gateway caps it at the request body cap (1 MB, worker/src/http.js).
-    if (c.maxArgsBytes !== undefined && (!Number.isInteger(c.maxArgsBytes) || c.maxArgsBytes < 1 || c.maxArgsBytes > 1024 * 1024)) out.push(`${c.id}: maxArgsBytes must be a whole number of bytes from 1 to 1048576`);
     // needsToken: false marks a capability that makes no upstream call, so the gateway runs it with no vault token.
     if (c.needsToken !== undefined && typeof c.needsToken !== 'boolean') out.push(`${c.id}: needsToken must be true or false`);
     if (!ACCESS.includes(c.access)) out.push(`${c.id}: access must be read, write or spend`);

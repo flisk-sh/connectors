@@ -119,6 +119,8 @@ function btBlocks(content) {
   return blocks.length ? blocks : [content];
 }
 
+const TJ_NUMBER_RE = /[+-]?(?:\d+\.?\d*|\.\d+)/y;
+
 // Extracts readable text tokens from BT ... ET content stream blocks.
 function textFromStream(content) {
   const lines = [];
@@ -127,9 +129,23 @@ function textFromStream(content) {
     if (!/\b(?:Tj|TJ|['"])\b|\)\s*['"]/.test(blk)) continue;
     let cur = '';
     let noMoreGt = false;
+    let inArray = false;
     for (let i = 0; i < blk.length; i++) {
       const ch = blk[i];
-      if (ch === '(') {
+      if (ch === '[') {
+        inArray = true;
+      } else if (ch === ']') {
+        inArray = false;
+      } else if (inArray && (ch === '-' || ch === '.' || (ch >= '0' && ch <= '9'))) {
+        // A kerning number inside a TJ array. Below -200 (thousandths of text space) it is a word space (TeX,
+        // office exporters); a small one is glyph spacing and adds nothing.
+        TJ_NUMBER_RE.lastIndex = i;
+        const num = TJ_NUMBER_RE.exec(blk);
+        if (num) {
+          if (parseFloat(num[0]) < -200 && cur && !/\s$/.test(cur)) cur += ' ';
+          i = TJ_NUMBER_RE.lastIndex - 1;
+        }
+      } else if (ch === '(') {
         let depth = 1, raw = '';
         for (i++; i < blk.length && depth > 0; i++) {
           const c = blk[i];
@@ -161,6 +177,26 @@ function textFromStream(content) {
 const DICT_TOKEN_RE = /<<|>>/g;
 const STREAM_HEAD_RE = /\s*stream\r?\n/y;
 
+// Where a stream's data ends, as candidate end offsets to try in order. The EOL before `endstream` is not data, but
+// a data byte can be 0x0D or 0x0A, so trimming the EOL can cut data. The direct integer /Length is exact when the
+// bytes there are followed by `endstream`; otherwise the EOL trims (CRLF, then LF) are tried, then the whole gap.
+const LENGTH_RE = /\/Length\s+(\d+)(?!\s+\d+\s+R)/;
+const ENDSTREAM_RE = /\s*endstream/y;
+
+function streamEnds(raw, dict, bodyStart, endAt) {
+  const ends = [];
+  const len = LENGTH_RE.exec(dict);
+  if (len) {
+    const exact = bodyStart + Number(len[1]);
+    ENDSTREAM_RE.lastIndex = exact;
+    if (exact <= endAt && ENDSTREAM_RE.test(raw)) ends.push(exact);
+  }
+  if (raw[endAt - 1] === '\n' && raw[endAt - 2] === '\r') ends.push(Math.max(bodyStart, endAt - 2));
+  if (raw[endAt - 1] === '\n' || raw[endAt - 1] === '\r') ends.push(Math.max(bodyStart, endAt - 1));
+  ends.push(endAt);
+  return [...new Set(ends)];
+}
+
 export async function extractPdfText(input) {
   const bytes = toBytes(input);
   if (!bytes.length) return '';
@@ -182,17 +218,17 @@ export async function extractPdfText(input) {
     const bodyStart = head.lastIndex;
     const endAt = raw.indexOf('endstream', bodyStart);
     if (endAt < 0) break;
-    let bodyEnd = endAt;
-    if (raw[bodyEnd - 1] === '\n') bodyEnd--;
-    if (raw[bodyEnd - 1] === '\r') bodyEnd--;
-    const body = raw.slice(bodyStart, Math.max(bodyStart, bodyEnd));
     tokens.lastIndex = endAt + 'endstream'.length;
     open.length = 0;
     const isFlate = /\/FlateDecode\b/.test(dict);
-    let textStream = body;
+    const ends = streamEnds(raw, dict, bodyStart, endAt);
+    let textStream = raw.slice(bodyStart, ends[0]);
     if (isFlate) {
-      const slice = bytes.subarray(bodyStart, bodyStart + body.length);
-      const inflated = await inflateFlate(slice, budget);
+      let inflated = null;
+      for (const end of ends) {
+        inflated = await inflateFlate(bytes.subarray(bodyStart, end), budget);
+        if (inflated) break;
+      }
       if (!inflated) continue;
       budget -= inflated.length;
       textStream = decodeLatin1(inflated);
