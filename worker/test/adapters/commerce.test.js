@@ -73,6 +73,18 @@ describe('the commerce reads', () => {
     expect(p.calls[0].body.operation).toBe('ProductGrid');
   });
 
+  test('search text and ids are counted in characters, not UTF-16 units: astral characters (emoji) at the limit are accepted', async () => {
+    const p = proxy((b) => reply({ data: { product: b.variables.id ? product : null, products: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } }));
+    // 101 emoji are 101 characters (202 UTF-16 units): under the 200-character search limit, so accepted and sent to Thor.
+    await expect(call({ action: 'products_list', args: { search: '\u{1F56F}'.repeat(101) }, token: GRANT, fetch: p.fetch })).resolves.toBeDefined();
+    await expect(call({ action: 'products_list', args: { search: '\u{1F600}'.repeat(150) }, token: GRANT, fetch: p.fetch })).resolves.toBeDefined();
+    await expect(call({ action: 'product_get', args: { id: '\u{1F56F}'.repeat(101) }, token: GRANT, fetch: p.fetch })).resolves.toBeDefined();
+    expect(p.calls.length).toBe(3);
+    // 201 emoji is over the limit and is still refused before any request.
+    await expect(call({ action: 'products_list', args: { search: '\u{1F56F}'.repeat(201) }, token: GRANT, fetch: p.fetch })).rejects.toMatchObject({ status: 400 });
+    expect(p.calls.length).toBe(3);
+  });
+
   test('a read with a malformed id is refused 400 before any request', async () => {
     const p = proxy(() => reply({}));
     await expect(call({ action: 'product_get', args: {}, token: GRANT, fetch: p.fetch })).rejects.toMatchObject({ status: 400 });
