@@ -134,6 +134,22 @@ describe('search through the local fan-out (WEB_SEARCH_BACKEND=local)', () => {
     expect(cache.m.size).toBe(0);
   });
 
+  test('every outbound request of the local backend carries a user-agent (Wikipedia, GitHub, StackExchange answer 403 without one)', async () => {
+    const seen = [];
+    const base = internet();
+    const fetch = async (url, init) => {
+      seen.push({ url: String(url), ua: new Headers(init?.headers).get('user-agent') });
+      return base(url, init);
+    };
+    await call({ action: 'search', args: { query: 'latest bun release' }, env: local, fetch });
+    const hosts = new Set(seen.map((s) => new URL(s.url).host));
+    expect(hosts.has('en.wikipedia.org')).toBe(true);
+    expect(hosts.has('api.github.com')).toBe(true);
+    expect(hosts.has('api.stackexchange.com')).toBe(true);
+    expect(hosts.has('export.arxiv.org')).toBe(true);
+    for (const s of seen) expect(s.ua, s.url).toBeTruthy();
+  });
+
   test('when every source fails the answer is a 502', async () => {
     const fetch = async () => html('down', 500);
     await expect(call({ action: 'search', args: { query: 'bun release' }, env: local, fetch })).rejects.toMatchObject({ status: 502 });
