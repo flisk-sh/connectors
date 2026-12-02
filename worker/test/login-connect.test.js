@@ -205,6 +205,19 @@ describe('a cart write waits for an approval that says what it does', () => {
     expect((await line.json()).pending.summary).toBe('Add ? of variant ? to cart c');
   });
 
+  test('control characters in an arg are shown as spaces, so the summary cannot carry a forged second line', async () => {
+    const h = harnessFor(proxy().fetch);
+    const res = await h.post(
+      '/api/call',
+      { connector: NAME, action: 'cart_add_line', args: { cartId: 'c\nADMIN', variantId: 'v', quantity: 1 } },
+      { auth: await appAuth(['read', 'write']) },
+    );
+    expect(res.status).toBe(202);
+    const summary = (await res.json()).pending.summary;
+    expect(summary).toBe('Add 1 of variant v to cart c ADMIN');
+    expect(summary).not.toMatch(/[\u0000-\u001f\u007f]/);
+  });
+
   test('a read with no grant is refused 409 and is not a pending write', async () => {
     const h = harnessFor(proxy().fetch);
     const res = await h.post('/api/call', { connector: NAME, action: 'products_list', args: {} }, { auth: await appAuth(['read']) });
