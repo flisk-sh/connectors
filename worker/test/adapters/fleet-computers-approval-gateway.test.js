@@ -115,3 +115,16 @@ describe('fleet_pods ledger for gateway-created pods (ADR 0110, step 2)', () => 
     expect(ledger(h).map((r) => r.id)).toEqual(['pod-7']);
   });
 });
+
+// A pod id with a lone surrogate is refused at intake: no pending row is parked, so approving it can never reach fleet with the bad text.
+describe('pod_share with a lone surrogate in the pod id is refused at intake (400, nothing parked)', () => {
+  test('the intake is 400, no pending row is written, and fleet is never called', async () => {
+    const log = [];
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: fleetFetch(log) });
+    const res = await h.post('/api/call', { connector: 'fleet-computers', action: 'pod_share', args: { id: 'pod\ud800', port: 80 } }, { auth: await appAuth(['write']), env: FLEET_ENV });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'args' });
+    expect(pendingRows(h).length).toBe(0);
+    expect(log.length).toBe(0);
+  });
+});
