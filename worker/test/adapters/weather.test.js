@@ -319,3 +319,28 @@ describe('sky and the action switch', () => {
     await expect(call({ action: 'talk', args: {}, env, fetch: stub({}).fetch })).rejects.toMatchObject({ status: 400 });
   });
 });
+
+describe('upstream body size', () => {
+  // A hostile or broken upstream answers with a body far over the gateway's HTTP cap: it must be a 502 and never reach the caller.
+  test('a 3 MB find_place body answers 502 and is not returned', async () => {
+    const big = { results: [{ name: 'A'.repeat(3 * 1024 * 1024), country: 'X', latitude: 1, longitude: 2, population: 10 }] };
+    const fetch = async () => new Response(JSON.stringify(big), { status: 200, headers: { 'content-type': 'application/json' } });
+    const err = await call({ action: 'find_place', args: { name: 'Kyiv' }, env, fetch }).then(
+      () => null,
+      (e) => e,
+    );
+    expect(err).not.toBeNull();
+    expect(err.status).toBe(502);
+  });
+
+  test('a 3 MB forecast body answers 502 and is not returned', async () => {
+    const big = { ...forecastBody, padding: 'A'.repeat(3 * 1024 * 1024) };
+    const fetch = async () => new Response(JSON.stringify(big), { status: 200, headers: { 'content-type': 'application/json' } });
+    const err = await call({ action: 'forecast', args: { latitude: 50, longitude: 30 }, env, fetch }).then(
+      () => null,
+      (e) => e,
+    );
+    expect(err).not.toBeNull();
+    expect(err.status).toBe(502);
+  });
+});

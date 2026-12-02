@@ -19,7 +19,8 @@ const WRITE = new Set(['write', 'maintain', 'admin']);
 // "auto on|off" is for people who can manage the repo, not every writer.
 const MANAGE = new Set(['maintain', 'admin']);
 // The comment that asks for a review (chat's TRIGGER, unchanged): "@flisk-chat review", "review run", "auto on|off".
-const TRIGGER = /(?:^|[\s(])@(?:flisk-chat|chat)\b[^\n]*?\b(review(?:\s+run)?|auto\s+(?:on|off))\b/i;
+// It is matched by reviewCommand below, not by one regex: the old TRIGGER had a lazy gap, which rescans the line for every
+// mention, so a long line of "@chat " ran in quadratic time on each delivery.
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 
 const b64url = (u) => btoa(String.fromCharCode(...new Uint8Array(u))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -221,6 +222,38 @@ export async function call({ action, args, env, fetch: fetchImpl, db, internal =
   throw badInput(`unknown github-app action: ${action}`);
 }
 
+// The review command in a comment body, or null. The same answer as the old TRIGGER regex, in linear time: the command is
+// the keyword that follows the first mention (@chat, @flisk-chat) on the same line, where the mention is at the start of
+// the text or after whitespace or "(". A line with no keyword after its first mention is skipped whole, and the keyword
+// search is reused between mentions, so a long line of mentions costs one pass.
+export function reviewCommand(text) {
+  const mention = /(?:^|[\s(])@(?:flisk-chat|chat)\b/gi;
+  const keyword = /\b(review(?:\s+run)?|auto\s+(?:on|off))\b/gi;
+  // The first keyword at or after `from`. Queries come in non-decreasing order, so the last hit answers every query
+  // that starts at or before it, and no text is searched twice.
+  let knownFrom = -1;
+  let knownHit = null;
+  const keywordFrom = (from) => {
+    if (knownFrom < 0 || from < knownFrom || (knownHit && from > knownHit.index)) {
+      keyword.lastIndex = from;
+      knownHit = keyword.exec(text);
+      knownFrom = from;
+    }
+    return knownHit;
+  };
+  let m;
+  while ((m = mention.exec(text))) {
+    const end = m.index + m[0].length;
+    const nl = text.indexOf('\n', end);
+    const limit = nl < 0 ? text.length : nl;
+    const hit = keywordFrom(end);
+    if (hit && hit.index < limit) return hit[1];
+    // No keyword follows this mention on its line, so none follows a later mention on that line either.
+    mention.lastIndex = limit;
+  }
+  return null;
+}
+
 // The webhook intake (ADR 0102). The route has checked the signature already. Decides whether a delivery asks for a review,
 // turns automatic reviews on or off for a repo, or notes that a pull request would be auto-reviewed.
 // Returns {ignored: reason}; {accepted: command, repo, number, installation, sender, private, run} for a review command;
@@ -235,8 +268,8 @@ export async function handleWebhook({ event, payload, env, fetchImpl, db }) {
   if (!c.issue || !c.issue.pull_request) return { ignored: 'not a pull request' };
   if (c.issue.state !== 'open') return { ignored: 'pull request is closed' };
   if (!c.comment || c.comment.user?.type === 'Bot') return { ignored: 'bot comment' };
-  const m = TRIGGER.exec(String(c.comment.body || ''));
-  const command = m ? m[1].toLowerCase().replace(/\s+/, ' ') : '';
+  const found = reviewCommand(String(c.comment.body || ''));
+  const command = found ? found.toLowerCase().replace(/\s+/, ' ') : '';
   if (!command) return { ignored: 'no review command' };
   const auto = command.startsWith('auto');
   if (auto && !db) return { ignored: 'auto_repos store is not bound' };

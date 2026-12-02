@@ -174,4 +174,12 @@ describe('the GraphQL operation name is pinned by the catalog, not chosen by the
     await call({ action: 'projects_list', args: {}, token: TOKEN, fetch: s.fetch });
     expect(s.tools).toEqual([{ name: 'list_projects', arguments: { operation: 'ListProjects' } }]);
   });
+  test('projects_list and schema_describe forward only their catalog input keys: an extra key (Query) is refused 400 and never sent', async () => {
+    const s = mcp({ list_projects: () => asText([]), describe_schema: () => asText({ types: [] }) });
+    await expect(call({ action: 'projects_list', args: { Query: 'mutation { productCreate { id } }' }, token: TOKEN, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    await expect(call({ action: 'schema_describe', args: { project: 'shop', Query: 'mutation { productCreate { id } }' }, token: TOKEN, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    expect(s.tools).toEqual([]);
+    await call({ action: 'schema_describe', args: { project: 'shop', type: 'Product' }, token: TOKEN, fetch: s.fetch });
+    expect(s.tools).toEqual([{ name: 'describe_schema', arguments: { operation: 'DescribeSchema', project: 'shop', type: 'Product' } }]);
+  });
 });
