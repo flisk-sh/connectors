@@ -261,3 +261,23 @@ describe('approvalSummary for create-page', () => {
     expect(approvalSummary('search', { query: 'plan' })).toBeNull();
   });
 });
+
+// Upstream titles reach the model: unseen characters are replaced and the title is clipped to 200 characters.
+describe('search titles are cleaned and clipped', () => {
+  test('a 5000-character title is clipped to 200 characters', () => {
+    const item = { object: 'page', id: 'p6', properties: { t: { type: 'title', title: [{ plain_text: 'a'.repeat(5000) }] } } };
+    expect(Array.from(plainTitle(item)).length).toBe(200);
+  });
+
+  test('U+0007 and U+202E in a search title are replaced, not passed through', () => {
+    const item = { object: 'page', id: 'p7', properties: { t: { type: 'title', title: [{ plain_text: 'Ring\u0007 gnp\u202Eexe' }] } } };
+    expect(plainTitle(item)).toBe('Ring  gnp exe');
+  });
+
+  test('an emoji on the 200th place is kept whole', () => {
+    const item = { object: 'database', id: 'd9', title: [{ plain_text: '\u{1F370}'.repeat(250) }] };
+    const title = plainTitle(item);
+    expect(Array.from(title).length).toBe(200);
+    expect(title).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+  });
+});

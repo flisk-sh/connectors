@@ -24,10 +24,16 @@ function text(value, name) {
 // A Notion id (32 hex digits, with or without the dashes).
 const ID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
 
+// Characters a person cannot see as text: C0 and C1 controls, DEL, bidi overrides and isolates, zero-width and line/paragraph
+// separators, the word joiner and the BOM. Each becomes a space in a search title, so the model never reads a hidden or reversed run.
+const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2028\u2029\u2060\u2066-\u2069\ufeff]/g;
+// A search title from upstream is cleaned, then clipped to MAX_TEXT characters (code points, so an emoji is never split).
+const clipTitle = (s) => Array.from(s.replace(UNSEEN, ' ')).slice(0, MAX_TEXT).join('').trim();
+
 // The plain title of a Notion page or database. A page keeps it in its title property; a database in `title`.
 export function plainTitle(item) {
   const list = item?.object === 'database' ? item.title : Object.values(item?.properties || {}).find((p) => p?.type === 'title')?.title;
-  return Array.isArray(list) ? list.map((t) => (typeof t?.plain_text === 'string' ? t.plain_text : '')).join('') : '';
+  return clipTitle(Array.isArray(list) ? list.map((t) => (typeof t?.plain_text === 'string' ? t.plain_text : '')).join('') : '');
 }
 
 // One search result as the gateway answers it.
