@@ -53,7 +53,9 @@ function num(v, name, lo, hi, fallback) {
   return v;
 }
 
-// One call to fleet, as the user. Any answer of 400 or more is a 502 for the caller: the body is not passed on.
+// One call to fleet, as the user. Any answer that is not 2xx is a 502 for the caller: the body is not passed on,
+// and a redirect (3xx, refused by redirect: 'manual') is never treated as success.
+// 204 has no body, so it stays a success with null.
 async function fleet(ctx, method, path, body, login) {
   const secret = ctx.env.FLEET_SERVICE_SECRET;
   if (!secret) throw unavailable('fleet is not configured');
@@ -69,7 +71,7 @@ async function fleet(ctx, method, path, body, login) {
     body: body === undefined ? undefined : JSON.stringify(body),
     redirect: 'manual',
   });
-  if (res.status >= 400) throw Object.assign(new Error(`fleet answered ${res.status}`), { status: 502 });
+  if (res.status < 200 || res.status > 299) throw Object.assign(new Error(`fleet answered ${res.status}`), { status: 502 });
   return res.json().catch(() => null);
 }
 

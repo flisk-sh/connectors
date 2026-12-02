@@ -22,6 +22,19 @@ function stub(reply = () => json({})) {
 
 const run = (action, args, env = ENV, fetch = stub().fetch) => call({ action, args, env, fetch, login: LOGIN, token: null });
 
+describe('non-2xx answers from fleet', () => {
+  test('a 302 redirect on pod_stop throws 502 and is never a success', async () => {
+    const s = stub(() => new Response(null, { status: 302, headers: { location: 'https://elsewhere.example/' } }));
+    await expect(run('pod_stop', { id: 'p1' }, ENV, s.fetch)).rejects.toMatchObject({ status: 502 });
+    expect(s.calls.length).toBe(1);
+  });
+
+  test('a 204 with no body is still a success with null', async () => {
+    const s = stub(() => new Response(null, { status: 204 }));
+    expect(await run('pod_stop', { id: 'p1' }, ENV, s.fetch)).toBeNull();
+  });
+});
+
 describe('auth and the call shape', () => {
   test('every call carries the service secret and the user, and never follows a redirect', async () => {
     const s = stub(() => json({ id: 'p1' }));
