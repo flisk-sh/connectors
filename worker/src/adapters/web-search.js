@@ -321,7 +321,8 @@ const FILLER = new Set(`a an the this that these those it its is are was were be
 should would will shall may might must and or but not no yes yeah ok okay please thanks thank you your me my we our i they them he
 she his her of in on at to for from with about by as than then so too very really just also some any all more most
 what which who whom whose when where why how much many tell say explain describe give show know think
-best better good bad great worst worse favourite favorite greatest top right wrong true false ever`.split(/\s+/));
+best better good bad great worst worse favourite favorite greatest top right wrong true false ever
+що таке це як який яка які хто де коли чому або і та й`.split(/\s+/));
 const words = (s) => String(s ?? '').toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}'+#.-]*/gu) || [];
 
 // The search words for a question: its subject without the filler. '' means there is nothing to look up.
