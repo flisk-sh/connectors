@@ -5,10 +5,13 @@ import { call, COMMERCE_BASE } from '../../src/adapters/commerce.js';
 import { moneyText, readCapped, thorCheckoutUrl, THOR_HOST } from '../../src/thor-commerce.js';
 import { createCatalog } from '../../src/catalog.js';
 import { CATALOG } from '../../src/catalog.generated.js';
-import { appAuth, harness } from '../support.js';
+import { appAuth, ENV, harness, NOW } from '../support.js';
+import { saveGrant } from '../../src/vault.js';
 
 const LOGIN = `${COMMERCE_BASE}/storefront/graphql`;
 const GRANT = 'grant_SECRET_value_123';
+// The stored storefront grant for alice: a write is refused up front without one, so the approval tests need it.
+const seedGrant = (h) => saveGrant(h.db, ENV, 'alice', 'commerce', { access: GRANT, refresh: '', expires: null }, NOW);
 const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const money = (c) => ({ centAmount: c, currencyCode: 'EUR', fractionDigits: 2 });
 const variant = { id: 'v1', name: 'Small <b>', price: { value: money(1250) }, availability: { availableForSale: true } };
@@ -60,6 +63,14 @@ describe('the commerce reads', () => {
     expect((await call({ action: 'product_price', args: { id: 'p1' }, token: GRANT, fetch: p.fetch })).product.priceText).toBe('€12.50');
     expect(p.calls.map((c) => c.body.operation)).toEqual(['ProductDetail', 'ProductPrice']);
     await expect(call({ action: 'product_get', args: { id: 'gone' }, token: GRANT, fetch: p.fetch })).rejects.toMatchObject({ status: 502, message: 'This product is no longer available.' });
+  });
+
+  test('collections lists Thor\'s categories through ProductGrid, with no spec needed', async () => {
+    const p = proxy(() => reply({ data: { products: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }, categories: { nodes: [{ id: 'c1', name: 'Candles' }, { id: 'c2', name: 'Rugs' }] } } }));
+    const out = await call({ action: 'collections', args: {}, token: GRANT, fetch: p.fetch });
+    expect(out).toEqual([{ id: 'c1', name: 'Candles' }, { id: 'c2', name: 'Rugs' }]);
+    expect(p.calls.length).toBe(1);
+    expect(p.calls[0].body.operation).toBe('ProductGrid');
   });
 
   test('a read with a malformed id is refused 400 before any request', async () => {
@@ -207,6 +218,7 @@ describe('product publish and update (501 until Thor confirms its write API)', (
   test('a publish or update waits for the owner approval: the pending summary names the product, and nothing is sent', async () => {
     const p = proxy(() => reply({}));
     const h = harness({ catalog: createCatalog(CATALOG), fetch: p.fetch });
+    await seedGrant(h);
     const res = await h.post('/api/call', { connector: 'commerce', action: 'product_publish', args: { handle: 'wax-candle', title: 'Wax Candle', status: 'draft' } }, { auth: await appAuth(['read', 'write']) });
     expect(res.status).toBe(202);
     const body = await res.json();
@@ -222,6 +234,7 @@ describe('through the gateway', () => {
   test('a cart write without an approval is a pending answer and nothing is sent to Thor', async () => {
     const p = proxy(() => reply({}));
     const h = harness({ catalog: createCatalog(CATALOG), fetch: p.fetch });
+    await seedGrant(h);
     const res = await h.post('/api/call', { connector: 'commerce', action: 'cart_create', args: {} }, { auth: await appAuth(['read', 'write']) });
     expect(res.status).toBe(202);
     const body = await res.json();
@@ -229,14 +242,13 @@ describe('through the gateway', () => {
     expect(p.calls.length).toBe(0);
   });
 
-  test('an approved cart write with no stored grant is refused 409 and nothing is sent', async () => {
+  test('a cart write with no stored grant is refused 409 at call time: no pending row, nothing sent', async () => {
     const p = proxy(() => reply({}));
     const h = harness({ catalog: createCatalog(CATALOG), fetch: p.fetch });
-    const pending = await h.post('/api/call', { connector: 'commerce', action: 'cart_create', args: {} }, { auth: await appAuth(['read', 'write']) });
-    const { pending: { id } } = await pending.json();
-    const res = await h.post(`/api/pending/${id}/approve`, {}, { auth: await appAuth(['approve']) });
+    const res = await h.post('/api/call', { connector: 'commerce', action: 'cart_create', args: {} }, { auth: await appAuth(['read', 'write']) });
     expect(res.status).toBe(409);
     expect((await res.json()).error).toBe('not_connected');
+    expect((await h.db.prepare('SELECT COUNT(*) AS n FROM pending').first()).n).toBe(0);
     expect(p.calls.length).toBe(0);
   });
 
@@ -262,6 +274,7 @@ describe('through the gateway', () => {
   test('a valid cart_add_line waits for approval and its summary names the line', async () => {
     const p = proxy(() => reply({}));
     const h = harness({ catalog: createCatalog(CATALOG), fetch: p.fetch });
+    await seedGrant(h);
     const res = await h.post('/api/call', { connector: 'commerce', action: 'cart_add_line', args: { cartId: 'c-1', variantId: 'v-9', quantity: 2 } }, { auth: await appAuth(['read', 'write']) });
     expect(res.status).toBe(202);
     expect((await res.json()).pending.summary).toBe('Add 2 of variant v-9 to cart c-1');

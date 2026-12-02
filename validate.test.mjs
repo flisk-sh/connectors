@@ -62,6 +62,15 @@ test('an oauth block with a secret is refused', () => assert.ok(problems('thor.j
 test('an oauth block without PKCE is refused', () => assert.ok(problems('thor.json', { ...thor, oauth: { ...thor.oauth, pkce: undefined } }).some((p) => /pkce/.test(p))));
 test('a read without its mcpTool is refused', () => assert.ok(problems('thor.json', { ...thor, capabilities: [{ ...thor.capabilities[0], mcpTool: undefined }] }).some((p) => /mcpTool/.test(p))));
 test('thor has no write tool', () => assert.ok(thor.capabilities.every((c) => c.access === 'read' && c.mcpTool !== 'mutate_graphql')));
+// The note must describe the path the worker really runs: kind oauth goes straight to Thor's authorize and MCP addresses,
+// never through login.flisk.si (login brokering is only for kind user-key with auth login.flisk.si and a connect name).
+test('thor note does not describe a login-brokered path', () => {
+  assert.equal(thor.kind, 'oauth');
+  assert.notEqual(thor.kind, 'user-key');
+  assert.doesNotMatch(thor.note, /login\.flisk\.si/);
+  assert.match(thor.note, /auth\.thorcommerce\.io/);
+  assert.match(thor.note, /mcp\.thorcommerce\.io/);
+});
 
 // Kinds: every connector file declares one, and the kind decides what else it may hold.
 // Only kind none may hold an absolute GET read, so the other kinds keep the relative path they always had.
@@ -134,4 +143,26 @@ test('the README commerce row counts the actions in commerce.json and names the 
   const count = JSON.parse(readFileSync(root + 'connectors/commerce.json', 'utf8')).capabilities.length;
   assert.match(row, new RegExp(`\\|\\s*${count} \\(`));
   assert.match(row, /product_publish.*product_update.*501/);
+});
+
+// Chat's copy of studio (capabilities/studio.json) used the ids photo-editor and pdf-tools, so chat's calls to the gateway got 404.
+import { studioCopyProblems } from './studio-copy.mjs';
+const gatewayStudio = JSON.parse(readFileSync(new URL('./connectors/studio.json', import.meta.url), 'utf8'));
+const chatStudio = (ids) => ({
+  service: 'studio', origin: 'https://studio.flisk.si', auth: 'none',
+  capabilities: [
+    { id: ids[0], title: 'Photo editor', link: 'https://studio.flisk.si/#editor' },
+    { id: ids[1], title: 'PDF tools', link: 'https://studio.flisk.si/#merge' },
+  ],
+});
+test('chat and the gateway agree on the studio action ids and links', () => assert.deepEqual(studioCopyProblems(chatStudio(['open_editor', 'open_pdf_tools']), gatewayStudio), []));
+test('chat copy with its own ids (photo-editor, pdf-tools) is refused', () => {
+  const found = studioCopyProblems(chatStudio(['photo-editor', 'pdf-tools']), gatewayStudio);
+  assert.ok(found.some((p) => /photo-editor is not a studio gateway action/.test(p)));
+  assert.ok(found.some((p) => /gateway action open_editor is missing from chat/.test(p)));
+});
+test('a chat link that differs from the adapter link is refused', () => {
+  const chat = chatStudio(['open_editor', 'open_pdf_tools']);
+  chat.capabilities[1].link = 'https://studio.flisk.si/#pdf';
+  assert.equal(studioCopyProblems(chat, gatewayStudio).length, 1);
 });

@@ -70,4 +70,17 @@ describe('notion through the gateway', () => {
     expect(res.status).toBe(503);
     expect(log.length).toBe(0);
   });
+
+  test('a create with bad args is refused 400 at call time and never parked for approval', async () => {
+    const log = [];
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: notionFetch(log) });
+    await saveGrant(h.db, ENV, 'alice', 'notion', GRANT, NOW);
+    const bad = [{}, { title: 42 }, { title: 'b'.repeat(201) }, { title: 'x', parentPageId: 'nope' }, { title: 'x', parentPageId: null }];
+    for (const args of bad) {
+      const res = await h.post('/api/call', { connector: 'notion', action: 'create-page', args }, { auth: await appAuth(['write']), env: ENV_ON });
+      expect(res.status).toBe(400);
+    }
+    expect(log.length).toBe(0);
+    expect((await h.db.prepare('SELECT COUNT(*) AS n FROM pending').first()).n).toBe(0);
+  });
 });

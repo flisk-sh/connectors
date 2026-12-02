@@ -8,7 +8,7 @@ const DEFAULT_URL = 'https://fleet.flisk.si';
 const MAX_CONTENT_BYTES = 256 * 1024; // fleet moves at most 256 KB per call (chat's FILE_PART_CHARS keeps parts under it)
 const RUN_TIMEOUT_SECONDS = 60; // sent as "timeout" on pod_run; fleet stops the command then
 const MAX_ORDER = 10;
-// Keys and secrets never go back to the caller, even when fleet sends them.
+// Keys and secrets never go back to the caller, even when fleet sends them: fleet() strips them from every answer.
 const SECRET_NAME = /key|token|secret|password/i;
 const PROVIDER_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const ENCODER = new TextEncoder();
@@ -75,7 +75,19 @@ async function fleet(ctx, method, path, body, login) {
     redirect: 'manual',
   });
   if (res.status < 200 || res.status > 299) throw Object.assign(new Error(`fleet answered ${res.status}`), { status: 502 });
-  return res.json().catch(() => null);
+  const data = await res.json().catch(() => null);
+  return withoutSecrets(data);
+}
+// Every answer from fleet goes through this: any field, at any depth, whose name looks like a key, token, secret or password is dropped.
+export function withoutSecrets(value) {
+  if (Array.isArray(value)) return value.map(withoutSecrets);
+  if (value === null || typeof value !== 'object') return value;
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (SECRET_NAME.test(k)) continue;
+    out[k] = withoutSecrets(v);
+  }
+  return out;
 }
 
 // The share URL fleet answers with, rewritten to the app host (https://name-3000.app.flisk.si instead of the provider's address).

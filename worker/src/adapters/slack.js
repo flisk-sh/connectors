@@ -28,7 +28,8 @@ export const clearSlackCache = () => channelCache.clear();
 
 function text(value, name, max) {
   const s = typeof value === 'string' ? value.trim() : '';
-  if (!s || s.length > max) throw fail(400, `${name} must be 1 to ${max} characters`);
+  // Count code points, not UTF-16 units, so an emoji counts as one character.
+  if (!s || [...s].length > max) throw fail(400, `${name} must be 1 to ${max} characters`);
   return s;
 }
 
@@ -121,15 +122,36 @@ async function listChannels(args, { fetch: fetchImpl, token }) {
 const CHANNEL_ID = /^[CGD][A-Z0-9]{8,}$/;
 const CHANNEL_NAME = /^[a-z0-9_-]{1,80}$/;
 
-export async function resolveChannel(raw, fetchImpl, token) {
+// The shape of a channel argument, checked without any network: { id } for an id, { name } (lower case, no #) for a name.
+function channelShape(raw) {
   const s = typeof raw === 'string' ? raw.trim() : '';
   if (!s) throw fail(400, 'channel must be a channel name or id');
   if (CHANNEL_ID.test(s)) return { id: s, name: null };
   const name = s.replace(/^#/, '').toLowerCase();
   if (!CHANNEL_NAME.test(name)) throw fail(400, 'channel must be a name such as #ops or a channel id');
-  const found = (await allChannels(fetchImpl, token)).find((c) => c.name === name);
-  if (!found) throw fail(400, `no channel named #${name} is visible to this Slack user`);
+  return { id: null, name };
+}
+
+export async function resolveChannel(raw, fetchImpl, token) {
+  const shape = channelShape(raw);
+  if (shape.id) return { id: shape.id, name: null };
+  const found = (await allChannels(fetchImpl, token)).find((c) => c.name === shape.name);
+  if (!found) throw fail(400, `no channel named #${shape.name} is visible to this Slack user`);
   return found;
+}
+
+// The approval line the gateway stores on a pending post_message. Pure: no fetch. The same text and channel checks as the
+// call, so a bad request is refused 400 at call time and no row is parked. Other actions return null (the catalog's summary is used).
+export function approvalSummary(action, args) {
+  if (action !== 'post_message') return null;
+  const input = args && typeof args === 'object' ? args : {};
+  const message = text(input.text, 'text', MAX_TEXT);
+  const shape = channelShape(input.channel);
+  const where = shape.name ? `#${shape.name}` : shape.id;
+  // The person approving must read what will be posted (ADR 0005): the text itself, one line, clipped by code point.
+  const shown = Array.from(message.replace(/[\u0000-\u001f\u007f]/g, ' '));
+  const line = shown.length > 200 ? `${shown.slice(0, 200).join('')}… (${shown.length} characters)` : shown.join('');
+  return `Post to ${where} in Slack as you: ${line}`;
 }
 
 async function postMessage(args, { fetch: fetchImpl, token }) {

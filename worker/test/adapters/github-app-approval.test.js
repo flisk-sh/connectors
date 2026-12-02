@@ -10,7 +10,7 @@ describe('approvalSummary for post_pr_comment', () => {
     const line = approvalSummary('post_pr_comment', GOOD);
     expect(line).toContain('owner/repo');
     expect(line).toContain('#1');
-    expect(line).toContain('1 characters');
+    expect(line).toContain('1 UTF-16 code units');
   });
 
   test('refuses a repo that is not owner/repo with 400, before anything is parked', () => {
@@ -21,6 +21,15 @@ describe('approvalSummary for post_pr_comment', () => {
       expect(err.status).toBe(400);
       expect(err.message).toBe('repo must be owner/repo');
     }
+  });
+
+  test('reports the body size in UTF-16 code units, not characters, so an emoji counts as 2', () => {
+    // 'Гарний PR, дякую 🙏 — перевірте тест.' is 37 UTF-16 units but 36 code points.
+    const body = 'Гарний PR, дякую 🙏 — перевірте тест.';
+    const line = approvalSummary('post_pr_comment', { ...GOOD, body });
+    expect(body.length).toBe(37);
+    expect(line).toContain('37 UTF-16 code units');
+    expect(line).not.toContain('characters');
   });
 
   test('refuses an empty body with 400', () => {
@@ -75,5 +84,40 @@ describe('approvalSummary for post_pr_review', () => {
 describe('approvalSummary for other actions', () => {
   test('returns null so the catalog summary is used', () => {
     expect(approvalSummary('get_pr_diff', GOOD)).toBeNull();
+  });
+});
+
+describe('normalizeArgs for post_pr_review and post_pr_comment', () => {
+  test('stores the integers that run: padded installation and zero-padded number', async () => {
+    const { normalizeArgs } = await import('../../src/adapters/github-app.js');
+    const out = normalizeArgs('post_pr_review', { ...GOOD, event: 'COMMENT', installation: ' 12 ', number: '0007' });
+    expect(out.installation).toBe(12);
+    expect(out.number).toBe(7);
+  });
+
+  test('normalizes the comment path the same way', async () => {
+    const { normalizeArgs } = await import('../../src/adapters/github-app.js');
+    const out = normalizeArgs('post_pr_comment', { ...GOOD, installation: '3', number: ' 42' });
+    expect(out.installation).toBe(3);
+    expect(out.number).toBe(42);
+  });
+
+  test('one bound for the number and the installation in both forms: 999999999 passes, 1000000000 is 400 in both', async () => {
+    const { normalizeArgs } = await import('../../src/adapters/github-app.js');
+    expect(normalizeArgs('post_pr_review', { ...GOOD, event: 'COMMENT', number: 999999999 }).number).toBe(999999999);
+    expect(normalizeArgs('post_pr_review', { ...GOOD, event: 'COMMENT', number: '999999999' }).number).toBe(999999999);
+    for (const v of [1000000000, '1000000000']) {
+      try {
+        normalizeArgs('post_pr_review', { ...GOOD, event: 'COMMENT', number: v });
+        throw new Error('expected a 400');
+      } catch (err) {
+        expect(err.status).toBe(400);
+      }
+    }
+  });
+
+  test('other actions return the args unchanged', async () => {
+    const { normalizeArgs } = await import('../../src/adapters/github-app.js');
+    expect(normalizeArgs('get_pr_diff', GOOD)).toEqual(GOOD);
   });
 });

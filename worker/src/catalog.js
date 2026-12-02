@@ -16,6 +16,11 @@ export function kindOf(desc) {
   return 'user-key';
 }
 
+// The actions a caller may see: internal ones (the review-bot reads, run only on the internal review path) are left out.
+export function publicCapabilities(desc) {
+  return (Array.isArray(desc?.capabilities) ? desc.capabilities : []).filter((c) => c.internal !== true);
+}
+
 export function createCatalog(source) {
   const byName = new Map(Object.entries(source || {}));
 
