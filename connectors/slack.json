@@ -23,7 +23,7 @@
       "access": "read",
       "http": "GET /api/search.messages",
       "input": {
-        "query": "words to find, 1 to 200 characters",
+        "query": "words to find, 1 to 200 characters (emoji and other non-ASCII count as one character each)",
         "count": "optional, 1 to 20, default 10"
       }
     },
@@ -45,7 +45,7 @@
       "http": "POST /api/chat.postMessage",
       "input": {
         "channel": "channel name with or without #, or a channel id such as C0123456789",
-        "text": "message text, 1 to 4000 characters"
+        "text": "message text, 1 to 4000 characters (emoji and other non-ASCII count as one character each)"
       }
     }
   ]

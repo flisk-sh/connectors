@@ -10,7 +10,7 @@
 
 import { encodeUtf8, bytesToB64url } from './base64url.js';
 import { ConnectionError, accessToken } from './oauth.js';
-import { runTool } from './upstream.js';
+import { runTool, toolFailure } from './upstream.js';
 import { listConnections } from './connections.js';
 import { publicCapabilities } from './catalog.js';
 import { json, NO_STORE, SIGN_IN } from './http.js';
@@ -56,6 +56,13 @@ function mentionsMutation(value) {
   if (Array.isArray(value)) return value.some(mentionsMutation);
   if (value && typeof value === 'object') return Object.values(value).some(mentionsMutation);
   return false;
+}
+
+// A read whose caller can send a query document: a GraphQL capability, or any transport but the pinned GET (http).
+// The GET path is fixed by the catalog (ADR 0004), so its args (for example a page URL) are not scanned.
+function canCarryDocument(cap, transport) {
+  if (cap.graphql === true || (cap.input && typeof cap.input.operation === 'string')) return true;
+  return transport !== 'http';
 }
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -217,10 +224,11 @@ const PASS_THROUGH_STATUS = new Set([400, 404, 422]);
 
 async function runHttp(ctx, desc, cap, input) {
   const template = httpUrlOf(cap);
-  const filled = fillUrl(template, withDefaults(cap, input));
+  const merged = withDefaults(cap, input);
+  const filled = fillUrl(template, merged);
   if (filled.missing) return { status: 400, body: { error: 'args', message: `missing ${filled.missing}` } };
   if (filled.invalid) return { status: 400, body: { error: 'args', message: `${filled.invalid} is not valid text` } };
-  const bad = enumError(cap, input);
+  const bad = enumError(cap, merged);
   if (bad) return { status: 400, body: { error: 'args', message: bad } };
   let r;
   try {
@@ -264,6 +272,8 @@ async function execute(ctx, desc, cap, login, input) {
   if (transport === 'mcp') {
     const out = await readUpstream(ctx, desc, cap, login, input);
     if (out.error) return { status: 502, body: { error: 'upstream', message: out.error } };
+    const failure = toolFailure(out.result);
+    if (failure !== null) return { status: 502, body: { error: 'upstream', message: failure } };
     return { status: 200, body: { result: wrap(desc.name, out.result) } };
   }
   return { status: 501, body: { error: 'not wired yet' } };
@@ -323,7 +333,8 @@ export async function runCall(ctx, claims, connector, action, args) {
 
   vaultKey(env); // a missing VAULT_KEY is 503 for every call, never an empty key
   // Neither an adapter nor an mcpTool (nor a generic GET): the action is not wired yet.
-  if (!transportOf(desc, cap)) return { status: 501, body: { error: 'not wired yet' } };
+  const transport = transportOf(desc, cap);
+  if (!transport) return { status: 501, body: { error: 'not wired yet' } };
   // Internal-only actions (e.g. the App's own writes) never run or park for a caller: nothing a requester approves can check them.
   if (internalOnly(connector, action)) return { status: 403, body: { error: 'internal_only' } };
 
@@ -331,7 +342,7 @@ export async function runCall(ctx, claims, connector, action, args) {
   if (limited) return limited;
 
   if (cap.access === 'read') {
-    if (mentionsMutation(input)) return { status: 400, body: { error: 'mutation_refused' } };
+    if (canCarryDocument(cap, transport) && mentionsMutation(input)) return { status: 400, body: { error: 'mutation_refused' } };
     try {
       return await execute(ctx, desc, cap, claims.login, input);
     } catch (err) {
