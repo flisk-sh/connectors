@@ -9,7 +9,7 @@
 import { bytesToB64url, encodeUtf8 } from './base64url.js';
 import { AppTokenError, timingSafeEqual, verifyAppToken } from './app-token.js';
 import { NO_STORE, appSecrets, json } from './http.js';
-import { loadGrant, markNeedsReconnect, openAt, saveGrant, sealAt, claimRefresh } from './vault.js';
+import { loadGrant, markNeedsReconnect, openAt, saveGrant, saveRefreshedGrant, sealAt, claimRefresh } from './vault.js';
 
 export const PENDING_SECONDS = 600;
 export const REFRESH_MARGIN_SECONDS = 60;
@@ -272,7 +272,8 @@ export async function accessToken(ctx, desc, login, { force = false } = {}) {
     await markNeedsReconnect(db, login, desc.name, 'refresh failed', now);
     throw new ConnectionError('needs_reconnect');
   }
-  await saveGrant(
+  // Conditional write: a revoke (or a reconnect) that landed during the refresh wins, and the connection stays as it is.
+  const stored = await saveRefreshedGrant(
     db,
     env,
     login,
@@ -283,7 +284,9 @@ export async function accessToken(ctx, desc, login, { force = false } = {}) {
       expires: expiryOf(now, tokens),
     },
     now,
+    expected,
   );
+  if (!stored) throw new ConnectionError('not_connected');
   return tokens.access_token;
 }
 
