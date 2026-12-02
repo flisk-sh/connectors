@@ -74,6 +74,12 @@ function pinnedArgs(action, input) {
   const cap = (Array.isArray(desc.capabilities) ? desc.capabilities : []).find((c) => c.id === action);
   const pinned = cap && cap.input ? cap.input.operation : undefined;
   if (typeof pinned !== 'string') return input;
+  // The pass-through reads forward only the keys their catalog input names (same rule as admin_query): an unnamed key such as
+  // Query is never sent upstream, because the gateway's mutation check does not scan it.
+  const allowed = new Set(Object.keys(cap.input));
+  for (const key of Object.keys(input)) {
+    if (!allowed.has(key)) throw bad(`${key} is not an input of ${action}`);
+  }
   if (input.operation !== undefined && input.operation !== pinned) throw bad(`operation is fixed to ${pinned} for ${action}`);
   return { ...input, operation: pinned };
 }
