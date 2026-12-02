@@ -51,6 +51,30 @@ describe('PDF text', () => {
   });
 });
 
+describe('inflate budget (a deflate bomb cannot exhaust the worker)', () => {
+  // 40 MB of zeros deflates to ~40 KB. The text sits after the zeros, so a stream read in full would show it.
+  const bomb = (text) => Buffer.concat([Buffer.alloc(40 * 1024 * 1024, 0x20), Buffer.from(`\nBT (${text}) Tj ET`, 'latin1')]).toString('latin1');
+
+  test('a stream that inflates past the per-file budget is not read', async () => {
+    const pdf = makePdf(bomb('Hidden'), { flate: true });
+    expect(pdf.length).toBeLessThan(1024 * 1024);
+    const out = await read([{ name: 'bomb.pdf', data: b64(pdf) }]);
+    expect(out).toEqual({ results: [{ name: 'bomb.pdf', isPdf: true, text: '' }] });
+  }, 30000);
+
+  test('the budget is per file across all its streams', async () => {
+    const half = (text) => Buffer.concat([Buffer.alloc(20 * 1024 * 1024, 0x20), Buffer.from(`\nBT (${text}) Tj ET`, 'latin1')]).toString('latin1');
+    const streams = [half('First'), half('Second')];
+    const parts = streams.map((body) => {
+      const payload = deflateSync(Buffer.from(body, 'latin1'));
+      return Buffer.concat([Buffer.from(`<< /Length ${payload.length} /Filter /FlateDecode >>\nstream\n`, 'latin1'), payload, Buffer.from('\nendstream\n', 'latin1')]);
+    });
+    const pdf = Buffer.concat([Buffer.from('%PDF-1.4\n', 'latin1'), ...parts, Buffer.from('%%EOF\n', 'latin1')]);
+    const out = await read([{ name: 'two.pdf', data: b64(pdf) }]);
+    expect(out.results[0].text).toBe('First');
+  }, 30000);
+});
+
 describe('refusals (400, nothing read)', () => {
   test('the files list has 1 to 5 entries', async () => {
     await expect(read([])).rejects.toMatchObject({ status: 400 });

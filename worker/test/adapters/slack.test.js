@@ -1,7 +1,7 @@
 // The slack adapter with a stubbed fetch: every action, Slack's ok:false answers, 429, token refusals, channel resolution,
 // the bot-token refusal for search, the disabled gate, and the gateway's refusal of a write without approval.
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { call, clearSlackCache } from '../../src/adapters/slack.js';
+import { approvalSummary, call, clearSlackCache } from '../../src/adapters/slack.js';
 import { createCatalog } from '../../src/catalog.js';
 import { CATALOG } from '../../src/catalog.generated.js';
 import { transportOf } from '../../src/gateway.js';
@@ -65,6 +65,16 @@ describe('search_messages', () => {
     await expect(call({ action: 'search_messages', args: { query: '  ' }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 400 });
     await expect(call({ action: 'search_messages', args: { query: 'x'.repeat(201) }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 400 });
     expect(s.calls.length).toBe(0);
+  });
+
+  test('the query limit counts characters (code points), not UTF-16 units: 101 emoji are accepted, 201 are refused', async () => {
+    const s = stub({ 'search.messages': () => ok({ messages: { matches: [] } }) });
+    const emoji = '\u{1F600}';
+    expect(emoji.length).toBe(2);
+    await expect(call({ action: 'search_messages', args: { query: emoji.repeat(101) }, env, fetch: s.fetch, token })).resolves.toEqual({ messages: [] });
+    expect(s.calls.length).toBe(1);
+    await expect(call({ action: 'search_messages', args: { query: emoji.repeat(201) }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 400 });
+    expect(s.calls.length).toBe(1);
   });
 
   test('a bot token is refused 400 for search, with no call', async () => {
@@ -161,6 +171,16 @@ describe('post_message', () => {
     expect(s.count('chat.postMessage')).toBe(0);
   });
 
+  test('the post_message text limit counts characters (code points): 4000 emoji are accepted, 4001 are refused', async () => {
+    const s = stub({
+      'conversations.list': () => ok({ channels: [{ id: 'C1', name: 'ops' }], response_metadata: { next_cursor: '' } }),
+      'chat.postMessage': () => ok({ channel: 'C1', ts: '1.0' }),
+    });
+    const emoji = '\u{1F600}';
+    await expect(call({ action: 'post_message', args: { channel: '#ops', text: emoji.repeat(4000) }, env, fetch: s.fetch, token })).resolves.toMatchObject({ ts: '1.0' });
+    await expect(call({ action: 'post_message', args: { channel: '#ops', text: emoji.repeat(4001) }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 400 });
+  });
+
   test('a channel that is not a name or id, empty text, or text over 4000 characters is refused before any call', async () => {
     const s = stub({});
     await expect(call({ action: 'post_message', args: { channel: 'Not A Channel!', text: 'hi' }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 400 });
@@ -226,5 +246,62 @@ describe('catalog and gateway', () => {
     expect(res.status).toBe(409);
     expect((await res.json()).error).toBe('not_connected');
     expect(calls.length).toBe(0);
+  });
+});
+
+describe('post_message is refused at call time, before any pending row', () => {
+  const pendingRows = (h) => h.db.raw.query('SELECT id, action, status FROM pending').all();
+  const bad = [
+    ['empty text', { channel: '#ops', text: '' }],
+    ['whitespace-only text', { channel: '#ops', text: '   ' }],
+    ['text over 4000 characters', { channel: '#ops', text: 'x'.repeat(4001) }],
+    ['text that is a number', { channel: '#ops', text: 42 }],
+    ['a channel that is not a name or id', { channel: 'Ops!!', text: 'hi' }],
+    ['a missing channel', { text: 'hi' }],
+  ];
+  for (const [label, args] of bad) {
+    test(`${label} answers 400 and parks nothing`, async () => {
+      const calls = [];
+      const h = harness({
+        catalog: createCatalog(CATALOG),
+        fetch: async (url) => (calls.push(String(url)), new Response('{}', { status: 200 })),
+      });
+      const res = await h.post('/api/call', { connector: 'slack', action: 'post_message', args }, { auth: await appAuth(['write']) });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe('args');
+      expect(pendingRows(h)).toEqual([]);
+      expect(calls.length).toBe(0);
+    });
+  }
+});
+
+describe('approvalSummary for post_message', () => {
+  test('names the channel and the text size for a good call, with no network', () => {
+    const line = approvalSummary('post_message', { channel: '#Ops', text: 'Deploy done' });
+    expect(line).toContain('#ops');
+    expect(line).toContain('11 UTF-16 code units');
+  });
+
+  test('a channel id is named as it is', () => {
+    expect(approvalSummary('post_message', { channel: 'C0123456789', text: 'hi' })).toContain('C0123456789');
+  });
+
+  test('bad text or channel throws 400', () => {
+    try {
+      approvalSummary('post_message', { channel: '#ops', text: '' });
+      throw new Error('expected a 400');
+    } catch (err) {
+      expect(err.status).toBe(400);
+    }
+    try {
+      approvalSummary('post_message', { channel: 'Ops!!', text: 'hi' });
+      throw new Error('expected a 400');
+    } catch (err) {
+      expect(err.status).toBe(400);
+    }
+  });
+
+  test('other actions have no approval line of their own', () => {
+    expect(approvalSummary('search_messages', { query: 'x' })).toBeNull();
   });
 });
