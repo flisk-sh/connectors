@@ -593,7 +593,8 @@ function normalizedArgsOf(connector, action, input) {
 // POST /api/pending/<id>/approve: runs the stored call once. Expired (>10 min) or used: 410.
 export async function approvePending(ctx, claims, id) {
   const { db, catalog, deps } = ctx;
-  const row = await db.prepare('SELECT * FROM pending WHERE id = ? AND login = ?').bind(id, claims.login).first();
+  // A row belongs to the app that parked it: another app's approve token (same login) finds nothing.
+  const row = await db.prepare('SELECT * FROM pending WHERE id = ? AND login = ? AND app = ?').bind(id, claims.login, claims.app).first();
   if (!row) return { status: 404, body: { error: 'not_found' } };
   const now = deps.now();
   if (row.status !== 'waiting' || now - row.created > PENDING_TTL_SECONDS) {
@@ -604,8 +605,8 @@ export async function approvePending(ctx, claims, id) {
   }
   // Single use: only the caller that flips waiting -> running runs the call.
   const claimed = await db
-    .prepare("UPDATE pending SET status = 'running' WHERE id = ? AND login = ? AND status = 'waiting'")
-    .bind(id, claims.login)
+    .prepare("UPDATE pending SET status = 'running' WHERE id = ? AND login = ? AND app = ? AND status = 'waiting'")
+    .bind(id, claims.login, claims.app)
     .run();
   const changed = claimed && claimed.meta ? claimed.meta.changes : (claimed && claimed.changes) || 0;
   if (changed !== 1) return { status: 410, body: { error: 'expired_or_used' } };
