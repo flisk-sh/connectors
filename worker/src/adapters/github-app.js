@@ -99,9 +99,12 @@ async function ghGet(fetchImpl, token, path, accept = 'application/vnd.github+js
 }
 
 export const validRepo = (r) => typeof r === 'string' && /^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(r) && r.split('/').every((x) => !/^\.+$/.test(x));
+// One bound for both the number form and the string form (at most 9 digits), so a value that passes as a JSON number
+// passes as a string too and the stored args always hold the integer that runs.
+const NUMBER_MAX = 999999999;
 const numberField = (v, what) => {
-  const n = typeof v === 'string' && /^\d{1,9}$/.test(v.trim()) ? Number(v) : v;
-  if (!Number.isInteger(n) || n < 1) throw badInput(`${what} must be a whole number, 1 or more`);
+  const n = typeof v === 'string' && /^\d{1,9}$/.test(v.trim()) ? Number(v.trim()) : v;
+  if (!Number.isInteger(n) || n < 1 || n > NUMBER_MAX) throw badInput(`${what} must be a whole number, 1 to ${NUMBER_MAX}`);
   return n;
 };
 
@@ -132,6 +135,9 @@ function target(input) {
 // that names the installation. So they run only on an internal path (internal: true, set by the review pipeline in the
 // worker, never by the gateway). The gateway passes the caller's args and nothing else, so a caller cannot set it.
 const REVIEW_READS = new Set(['get_pr_diff', 'get_collaborator_permission']);
+// The two writes also post with the App's own key, for any installation and repo the caller names. Approval by the requester is
+// no check on that, so they are internal too: the gateway refuses them before parking (INTERNAL_ONLY is read by gateway.js).
+export const INTERNAL_ONLY = new Set([...REVIEW_READS, 'post_pr_review', 'post_pr_comment']);
 
 // The checks of the two write actions, shared by the call path and approvalSummary so a bad request is refused 400 before
 // anything is parked for approval (ADR 0110).
@@ -139,6 +145,22 @@ function reviewArgs(input) {
   const t = target(input);
   if (!EVENTS.includes(input.event)) throw badInput(`event must be one of ${EVENTS.join(', ')}`);
   return { ...t, event: input.event };
+}
+
+// The args the gateway stores on a pending write: the installation and number as the integers that will run, so the
+// stored args, the approval line and the args hash all match the call. Bad args throw 400, as approvalSummary does.
+// Other actions return the args unchanged.
+export function normalizeArgs(action, args) {
+  const input = args && typeof args === 'object' ? args : {};
+  if (action === 'post_pr_review') {
+    const t = reviewArgs(input);
+    return { ...input, installation: t.installation, repo: t.repo, number: t.number, event: t.event, body: t.body };
+  }
+  if (action === 'post_pr_comment') {
+    const t = target(input);
+    return { ...input, installation: t.installation, repo: t.repo, number: t.number, body: t.body };
+  }
+  return input;
 }
 
 // The approval line the gateway stores on a pending write (ADR 0110). Pure: no fetch. Bad args throw 400 (status) so

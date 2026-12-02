@@ -22,6 +22,19 @@ function stub(reply = () => json({})) {
 
 const run = (action, args, env = ENV, fetch = stub().fetch) => call({ action, args, env, fetch, login: LOGIN, token: null });
 
+describe('non-2xx answers from fleet', () => {
+  test('a 302 redirect on pod_stop throws 502 and is never a success', async () => {
+    const s = stub(() => new Response(null, { status: 302, headers: { location: 'https://elsewhere.example/' } }));
+    await expect(run('pod_stop', { id: 'p1' }, ENV, s.fetch)).rejects.toMatchObject({ status: 502 });
+    expect(s.calls.length).toBe(1);
+  });
+
+  test('a 204 with no body is still a success with null', async () => {
+    const s = stub(() => new Response(null, { status: 204 }));
+    expect(await run('pod_stop', { id: 'p1' }, ENV, s.fetch)).toBeNull();
+  });
+});
+
 describe('auth and the call shape', () => {
   test('every call carries the service secret and the user, and never follows a redirect', async () => {
     const s = stub(() => json({ id: 'p1' }));
@@ -229,4 +242,24 @@ describe('friendlyUrl', () => {
     expect(friendlyUrl('https://example.com/x', 'app.flisk.si')).toBe('https://example.com/x');
     expect(friendlyUrl('https://abc-8080.preview.box.upstash.com/', 'bad host!')).toBe('https://abc-8080.preview.box.upstash.com/');
   });
+});
+
+// Dot segments are not pod ids: encodeURIComponent leaves "." alone, so "..": would normalise the path to a non-pod fleet route.
+describe('pod ids that are dot segments are refused before any fetch', () => {
+  for (const id of ['.', '..']) {
+    test(`pod_run, pod_write_file, pod_read_file, pod_share and pod_stop answer 400 for id ${JSON.stringify(id)}`, async () => {
+      const s = stub();
+      const calls = [
+        ['pod_run', { id, command: 'ls' }],
+        ['pod_write_file', { id, path: 'a.txt', content: 'b' }],
+        ['pod_read_file', { id, path: 'a.txt' }],
+        ['pod_share', { id, port: 3000 }],
+        ['pod_stop', { id }],
+      ];
+      for (const [action, args] of calls) {
+        await expect(run(action, args, ENV, s.fetch)).rejects.toMatchObject({ status: 400 });
+      }
+      expect(s.calls.length).toBe(0);
+    });
+  }
 });
