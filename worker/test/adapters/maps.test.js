@@ -197,11 +197,25 @@ describe('day_out', () => {
     expect(plain.seen[0].url.startsWith(DAYOUT)).toBe(true);
   });
 
-  test('an upstream error message is passed on, and a missing places list is 502', async () => {
-    const bad = stub({ [DAYOUT]: () => json({ error: 'no such place' }, 404) });
-    await expect(call({ action: 'day_out', args: { near: 'Nowhere' }, env, fetch: bad.fetch })).rejects.toMatchObject({
+  test('an unknown place is the caller input error: upstream 400 or 404 is a 400 with its message', async () => {
+    const msg = 'No place found for "zzqxvflurble99999". Try a fuller name.';
+    const unknown = stub({ [DAYOUT]: () => json({ error: msg }, 400) });
+    await expect(call({ action: 'day_out', args: { near: 'zzqxvflurble99999' }, env, fetch: unknown.fetch })).rejects.toMatchObject({
+      status: 400,
+      message: msg,
+    });
+    const notFound = stub({ [DAYOUT]: () => json({ error: 'no such place' }, 404) });
+    await expect(call({ action: 'day_out', args: { near: 'Nowhere' }, env, fetch: notFound.fetch })).rejects.toMatchObject({
+      status: 400,
+      message: 'no such place',
+    });
+  });
+
+  test('other upstream failures are still a 502 with the upstream message', async () => {
+    const bad = stub({ [DAYOUT]: () => json({ error: 'database down' }, 500) });
+    await expect(call({ action: 'day_out', args: { near: 'Breda' }, env, fetch: bad.fetch })).rejects.toMatchObject({
       status: 502,
-      message: 'maps.flisk.si: no such place',
+      message: 'maps.flisk.si: database down',
     });
     const none = stub({ [DAYOUT]: () => json({ near: { name: 'Breda' } }) });
     await expect(call({ action: 'day_out', args: { near: 'Breda' }, env, fetch: none.fetch })).rejects.toMatchObject({ status: 502, message: 'maps.flisk.si sent no places' });

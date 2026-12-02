@@ -51,6 +51,8 @@ async function cachedJson(url, fetchImpl, ttl) {
 export const clearWeatherCache = () => mem.clear();
 
 const badInput = (message) => Object.assign(new Error(message), { status: 400 });
+// No lone surrogates: such a string cannot be put in a URL.
+const wellFormed = (s) => !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s);
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 // A number, or a string that holds one. Anything else (null, '', [], true, objects) is null: Number() would read it as 0 or 1.
 const numArg = (v) => {
@@ -78,7 +80,10 @@ export async function findPlace(args, { fetch: fetchImpl, env }) {
   const lang = cyr ? 'uk' : 'en';
   const word = (ALIAS.find(([re]) => re.test(name)) || [])[1] || name;
   // "Львові" is not in any list, but its start is: ask for the word and for the word shortened, all at once.
-  const tries = [word, word.slice(0, -1), word.slice(0, -2), word.slice(0, -3)].filter((n) => n.length >= (cyr ? 3 : 4));
+  // Shortening is by code point, never by UTF-16 unit: a cut inside a surrogate pair is a lone surrogate, which encodeURIComponent refuses.
+  const cps = Array.from(word);
+  const cut = (k) => cps.slice(0, cps.length - k).join('');
+  const tries = [word, cut(1), cut(2), cut(3)].filter((n) => wellFormed(n) && Array.from(n).length >= (cyr ? 3 : 4));
   const geocode = base(env, 'GEOCODING_URL', GEOCODE);
   const answers = await Promise.all(
     tries.map((n) => cachedJson(`${geocode}?name=${encodeURIComponent(n)}&count=10&language=${lang}`, fetchImpl, PLACE_TTL)),
@@ -102,7 +107,8 @@ export async function forecast(args, { fetch: fetchImpl, env }) {
   const lon = numArg(args.longitude);
   if (lat === null || lat < -90 || lat > 90) throw badInput('latitude must be between -90 and 90');
   if (lon === null || lon < -180 || lon > 180) throw badInput('longitude must be between -180 and 180');
-  const units = args.units === undefined ? 'c' : String(args.units);
+  // An omitted or null units takes the documented default (c), like the gateway's withDefaults does for HTTP capabilities.
+  const units = args.units === undefined || args.units === null ? 'c' : String(args.units);
   if (units !== 'c' && units !== 'f') throw badInput('units must be c or f');
   const days = args.days === undefined ? 7 : numArg(args.days);
   if (days === null) throw badInput('days must be a number from 1 to 7');
@@ -122,7 +128,8 @@ export async function forecast(args, { fetch: fetchImpl, env }) {
   const j = await cachedJson(`${base(env, 'WEATHER_URL', FORECAST)}?${params}`, fetchImpl, FORECAST_TTL);
   const c = j && j.current;
   const d = j && j.daily;
-  if (!c || !d || !Array.isArray(d.time)) throw Object.assign(new Error('the weather service did not answer'), { status: 502 });
+  const arrays = d && ['time', 'temperature_2m_min', 'temperature_2m_max', 'precipitation_probability_max', 'weather_code'].every((k) => Array.isArray(d[k]));
+  if (!c || !arrays) throw Object.assign(new Error('the weather service did not answer'), { status: 502 });
 
   return {
     units,
