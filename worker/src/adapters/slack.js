@@ -28,7 +28,8 @@ export const clearSlackCache = () => channelCache.clear();
 
 function text(value, name, max) {
   const s = typeof value === 'string' ? value.trim() : '';
-  if (!s || s.length > max) throw fail(400, `${name} must be 1 to ${max} characters`);
+  // Count code points, not UTF-16 units, so an emoji counts as one character.
+  if (!s || [...s].length > max) throw fail(400, `${name} must be 1 to ${max} characters`);
   return s;
 }
 

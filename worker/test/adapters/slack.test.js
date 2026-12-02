@@ -66,6 +66,16 @@ describe('search_messages', () => {
     expect(s.calls.length).toBe(0);
   });
 
+  test('the query limit counts characters (code points), not UTF-16 units: 101 emoji are accepted, 201 are refused', async () => {
+    const s = stub({ 'search.messages': () => ok({ messages: { matches: [] } }) });
+    const emoji = '\u{1F600}';
+    expect(emoji.length).toBe(2);
+    await expect(call({ action: 'search_messages', args: { query: emoji.repeat(101) }, env, fetch: s.fetch, token })).resolves.toEqual({ messages: [] });
+    expect(s.calls.length).toBe(1);
+    await expect(call({ action: 'search_messages', args: { query: emoji.repeat(201) }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 400 });
+    expect(s.calls.length).toBe(1);
+  });
+
   test('a bot token is refused 400 for search, with no call', async () => {
     const s = stub({});
     await expect(call({ action: 'search_messages', args: { query: 'x' }, env, fetch: s.fetch, token: 'xoxb-bot' })).rejects.toMatchObject({ status: 400 });
@@ -158,6 +168,16 @@ describe('post_message', () => {
     });
     await expect(call({ action: 'post_message', args: { channel: '#nowhere', text: 'hi' }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 400 });
     expect(s.count('chat.postMessage')).toBe(0);
+  });
+
+  test('the post_message text limit counts characters (code points): 4000 emoji are accepted, 4001 are refused', async () => {
+    const s = stub({
+      'conversations.list': () => ok({ channels: [{ id: 'C1', name: 'ops' }], response_metadata: { next_cursor: '' } }),
+      'chat.postMessage': () => ok({ channel: 'C1', ts: '1.0' }),
+    });
+    const emoji = '\u{1F600}';
+    await expect(call({ action: 'post_message', args: { channel: '#ops', text: emoji.repeat(4000) }, env, fetch: s.fetch, token })).resolves.toMatchObject({ ts: '1.0' });
+    await expect(call({ action: 'post_message', args: { channel: '#ops', text: emoji.repeat(4001) }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 400 });
   });
 
   test('a channel that is not a name or id, empty text, or text over 4000 characters is refused before any call', async () => {
