@@ -226,6 +226,13 @@ describe('lookup (Wikipedia)', () => {
     await expect(call({ action: 'lookup', args: { query: 'what is borscht', lang: 'fr' }, env: {}, fetch: wiki([]) })).rejects.toMatchObject({ status: 400 });
   });
 
+  test('lookup refuses a lang that is not a string (an array is not en or uk)', async () => {
+    let calls = 0;
+    const fetch = async () => { calls++; return json({}); };
+    await expect(call({ action: 'lookup', args: { query: 'what is borscht', lang: ['uk'] }, env: {}, fetch })).rejects.toMatchObject({ status: 400 });
+    expect(calls).toBe(0);
+  });
+
   test('a question with no subject words is an empty list and nothing is fetched', async () => {
     let calls = 0;
     const fetch = async () => { calls++; return json({}); };

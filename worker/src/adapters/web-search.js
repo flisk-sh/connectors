@@ -405,8 +405,8 @@ export const wikiFor = (task) => (/[Ѐ-ӿ]/.test(String(task ?? '')) ? 'uk' : 'e
 export async function lookup(args, { fetch }) {
   const query = typeof args.query === 'string' ? args.query.slice(0, 300) : '';
   if (!query.trim()) throw badInput('query needs words to look for');
-  const lang = args.lang === undefined ? wikiFor(query) : String(args.lang);
-  if (lang !== 'en' && lang !== 'uk') throw badInput('lang must be en or uk');
+  const lang = args.lang === undefined ? wikiFor(query) : args.lang;
+  if (typeof lang !== 'string' || (lang !== 'en' && lang !== 'uk')) throw badInput('lang must be en or uk');
   const q = searchWords(query);
   if (!q) return [];
   const u = new URL(`https://${lang}.wikipedia.org/w/api.php`);
