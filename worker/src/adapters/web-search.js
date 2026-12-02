@@ -417,7 +417,9 @@ export async function mentions(args, { fetch }) {
 
 // ---- read: a public page or feed, as text ----
 // Hosts that point inside a network: loopback, private and link-local IPv4 ranges, IPv6 literals, and local names.
-export const isPrivateHost = (host) => {
+export const isPrivateHost = (raw) => {
+  // A fully qualified name ends in one dot ("localhost."), which resolves the same as "localhost": check it without that dot.
+  const host = raw.replace(/\.$/, '');
   if (/^\[/.test(host) || /^(localhost$|.*\.(localhost|local|internal)$)/.test(host)) return true;
   const m = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
   if (!m) return false;
