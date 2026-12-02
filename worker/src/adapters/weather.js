@@ -122,7 +122,8 @@ export async function forecast(args, { fetch: fetchImpl, env }) {
   const j = await cachedJson(`${base(env, 'WEATHER_URL', FORECAST)}?${params}`, fetchImpl, FORECAST_TTL);
   const c = j && j.current;
   const d = j && j.daily;
-  if (!c || !d || !Array.isArray(d.time)) throw Object.assign(new Error('the weather service did not answer'), { status: 502 });
+  const arrays = d && ['time', 'temperature_2m_min', 'temperature_2m_max', 'precipitation_probability_max', 'weather_code'].every((k) => Array.isArray(d[k]));
+  if (!c || !arrays) throw Object.assign(new Error('the weather service did not answer'), { status: 502 });
 
   return {
     units,
