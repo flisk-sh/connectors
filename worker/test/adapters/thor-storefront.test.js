@@ -82,6 +82,15 @@ describe('the public storefront reads', () => {
     expect((await call({ action: 'product_price', args: { ...store, id: 'p1' }, fetch: s.fetch })).product.priceText).toBe('€12.50');
     expect(s.calls.map((c) => c.body.operationName)).toEqual(['ProductDetail', 'ProductPrice']);
   });
+
+  test('a product Thor does not have (product null) is a 404 not_found for product_get and product_price, not an upstream outage', async () => {
+    const s = anonymous(() => reply({ data: { product: null } }));
+    for (const action of ['product_get', 'product_price']) {
+      const err = await call({ action, args: { ...store, id: 'does-not-exist' }, fetch: s.fetch }).catch((e) => e);
+      expect(err.status).toBe(404);
+      expect(err.message).toBe('This product is no longer available.');
+    }
+  });
 });
 
 describe('the store checks and failures', () => {
@@ -143,6 +152,14 @@ describe('through the gateway', () => {
     expect(res.status).toBe(400);
     expect((await res.json()).error).toBe('mutation_refused');
     expect(s.calls).toHaveLength(0);
+  });
+
+  test('through the gateway, a product Thor does not have answers 404 not_found, not 502 upstream', async () => {
+    const s = anonymous(() => reply({ data: { product: null } }));
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: s.fetch });
+    const res = await h.post('/api/call', { connector: 'thor-storefront', action: 'product_get', args: { ...store, id: 'does-not-exist' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ error: 'not_found' });
   });
 
   test('a public read needs no vault row and answers with the untrusted wrapper', async () => {

@@ -1,7 +1,7 @@
 // Thor's own public Storefront API, read only and anonymous (ADR 0106): no token, no grant, no vault row.
 // Each call names its store: slug (the Thor project), storeId, priceChannelId, country and currency, set by the shop's owner.
 // The store is checked by thorPreflight before any request. Shared reader and documents: worker/src/thor-commerce.js, worker/src/thor-documents.js.
-import { idOk, publicSource, thorPreflight, cursorOk } from '../thor-commerce.js';
+import { idOk, NOT_FOUND, publicSource, thorPreflight, cursorOk } from '../thor-commerce.js';
 
 const bad = (message) => Object.assign(new Error(message), { status: 400 });
 const MAX_SPEC = 50;
@@ -24,6 +24,7 @@ const ACTIONS = {
 };
 
 function settle(out) {
+  if (out.notFound) throw Object.assign(new Error(NOT_FOUND), { status: 404 });
   if (!out.error) return out;
   if (out.error === 'That request is not valid.') throw bad(out.error);
   throw Object.assign(new Error(out.error), { status: 502 });
