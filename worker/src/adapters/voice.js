@@ -13,6 +13,9 @@ export const RATE = '-12%'; // slower and warmer than Ava's default
 export const PITCH = '-4Hz';
 // The limit counts characters (code points), as the catalog says: an emoji is one character, not two UTF-16 units.
 export const MAX_SPEAK = 1200;
+// The most mp3 bytes one ask may collect from upstream. A 1200-character text is well under this; anything above is a
+// misbehaving or hostile upstream, so the ask stops and the caller gets a 502 instead of an unbounded base64 body.
+export const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
 const WSS = 'wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1';
 const HEADERS = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0',
@@ -82,6 +85,8 @@ export async function askOnce(words, lang, open, totalMs, openMs = OPEN_MS) {
   const left = Math.max(0, totalMs - (Date.now() - started));
   return new Promise((resolve, reject) => {
     const chunks = [];
+    let total = 0;
+    let overflow = false;
     let chain = Promise.resolve();
     let done = false;
     const finish = () => {
@@ -89,6 +94,7 @@ export async function askOnce(words, lang, open, totalMs, openMs = OPEN_MS) {
       done = true;
       clearTimeout(timer);
       try { sock.close(); } catch {}
+      if (overflow) return reject(Object.assign(new Error('the voice service sent too much audio'), { status: 502 }));
       const size = chunks.reduce((n, c) => n + c.length, 0);
       if (!size) return reject(new Error('the voice service sent no audio'));
       const out = new Uint8Array(size);
@@ -111,7 +117,16 @@ export async function askOnce(words, lang, open, totalMs, openMs = OPEN_MS) {
           const headLen = new DataView(buf).getUint16(0);
           if (!new TextDecoder().decode(new Uint8Array(buf, 2, headLen)).includes('Path:audio')) return;
           const audio = new Uint8Array(buf, 2 + headLen);
-          if (audio.length) chunks.push(audio);
+          if (overflow || !audio.length) return;
+          if (total + audio.length > MAX_AUDIO_BYTES) {
+            // Stop collecting and end the ask now; finish rejects with a 502 instead of returning the audio.
+            overflow = true;
+            chunks.length = 0;
+            end();
+            return;
+          }
+          total += audio.length;
+          chunks.push(audio);
         } catch {}
       });
     });

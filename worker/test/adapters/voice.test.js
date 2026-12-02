@@ -136,6 +136,31 @@ describe('call (the gateway entry point)', () => {
     expect(Buffer.from(out.base64, 'base64').length).toBe(600);
   });
 
+  test('an upstream that streams more than the audio cap is a 502, not an unbounded body', async () => {
+    // Twelve 1 MB audio frames (12 MB, over the 8 MB cap) then turn.end, as in the reported repro.
+    const frames = Array.from({ length: 12 }, () => new Uint8Array(1024 * 1024).fill(9));
+    const streaming = () => {
+      const listeners = {};
+      const emit = (type, ev) => (listeners[type] || []).forEach((fn) => fn(ev));
+      return {
+        sent: [],
+        closed: false,
+        addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+        send(msg) {
+          this.sent.push(msg);
+          if (msg.includes('Path:ssml')) {
+            queueMicrotask(() => {
+              for (const f of frames) emit('message', { data: frame('Path:audio', f) });
+              emit('message', { data: 'X-RequestId:x\r\nPath:turn.end\r\n' });
+            });
+          }
+        },
+        close() { this.closed = true; emit('close', {}); },
+      };
+    };
+    await expect(call({ action: 'speak', args: { text: 'Hi' }, fetch, open: async () => streaming() })).rejects.toMatchObject({ status: 502, message: 'the voice service sent too much audio' });
+  });
+
   test('a short answer from upstream is a 502, not audio', async () => {
     await expect(call({ action: 'speak', args: { text: 'Hi' }, fetch, open: socketWithBytes(new Uint8Array(10)) })).rejects.toMatchObject({ status: 502 });
   });
