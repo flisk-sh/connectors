@@ -128,8 +128,16 @@ function target(input) {
 // The gateway calls this for an approved write or a catalog read. token is null for kind platform, and env holds only
 // platformEnv names. The webhook route calls it with action handle_webhook and db (the D1 binding, env.DB); db is given
 // only on that path, never through platformEnv.
-export async function call({ action, args, env, fetch: fetchImpl, db }) {
+// The review-bot reads (get_pr_diff, get_collaborator_permission) read any repo the App is installed on, for any caller
+// that names the installation. So they run only on an internal path (internal: true, set by the review pipeline in the
+// worker, never by the gateway). The gateway passes the caller's args and nothing else, so a caller cannot set it.
+const REVIEW_READS = new Set(['get_pr_diff', 'get_collaborator_permission']);
+
+export async function call({ action, args, env, fetch: fetchImpl, db, internal = false }) {
   const input = args && typeof args === 'object' ? args : {};
+  if (REVIEW_READS.has(action) && internal !== true) {
+    throw Object.assign(new Error(`${action} is not wired for callers: the review-bot reads run only on the internal review path`), { status: 501 });
+  }
   if (action === 'post_pr_review') {
     const t = target(input);
     if (!EVENTS.includes(input.event)) throw badInput(`event must be one of ${EVENTS.join(', ')}`);
