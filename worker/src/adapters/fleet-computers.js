@@ -144,6 +144,7 @@ export function approvalSummary(action, args) {
     case 'pod_share': {
       const port = input.port;
       if (!Number.isInteger(port) || port < 1 || port > 65535) throw bad('port must be a whole number from 1 to 65535');
+      if (input.startup !== undefined) text(input.startup, 'startup', 2000);
       return `Give port ${port} of pod ${podId(input.id)} a public link`;
     }
     case 'pod_stop':
