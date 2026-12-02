@@ -1,4 +1,4 @@
-// The OCR adapter: embedded PDF text (ported from chat test/ocr.test.js), file refusals and the 3 MB cap.
+// The OCR adapter: embedded PDF text (ported from chat test/ocr.test.js), file refusals and the per-file cap.
 import { describe, expect, test } from 'bun:test';
 import { deflateSync } from 'node:zlib';
 import { call, MAX_BYTES, MAX_FILES } from '../../src/adapters/ocr.js';
@@ -97,7 +97,7 @@ describe('refusals (400, nothing read)', () => {
     await expect(read([{ name: 'a.pdf', data: 'not base64 !!!' }])).rejects.toMatchObject({ status: 400 });
   });
 
-  test('a file over 3 MB is refused', async () => {
+  test('a file over the per-file cap is refused', async () => {
     const big = Buffer.alloc(MAX_BYTES + 1, 0x41);
     await expect(read([{ name: 'big.pdf', data: b64(big) }])).rejects.toMatchObject({ status: 400 });
   });
@@ -121,12 +121,12 @@ describe('hostile PDFs finish in linear time (one file cannot stall the worker i
     expect(ms).toBeLessThan(1000);
   }, 20000);
 
-  test('a 2.5 MB uncompressed stream of "BT" with no "ET" answers under 1 s', async () => {
-    const body = 'BT (a) Tj '.repeat(250000);
+  test('a 650 KB uncompressed stream of "BT" with no "ET" answers under 1 s', async () => {
+    const body = 'BT (a) Tj '.repeat(65000);
     const hostile = Buffer.from(`%PDF-1.4\n1 0 obj\n<< /Length ${body.length} >>\nstream\n${body}\nendstream\n`, 'latin1');
     const { out, ms } = await timed(() => read([{ name: 'bt.pdf', data: b64(hostile) }]));
     // With no ET anywhere the whole stream is one block (the existing fallback), so each (a) reads as 'a'.
-    expect(out.results[0].text).toBe('a'.repeat(250000));
+    expect(out.results[0].text).toBe('a'.repeat(65000));
     expect(ms).toBeLessThan(1000);
   }, 20000);
 

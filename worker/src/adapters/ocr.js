@@ -2,12 +2,12 @@
 // photo OCR needs the Workers AI binding and stays in chat (see connectors/ocr.json note).
 // Action: read_text {files: [{name, data}]} where data is base64. Answers one entry per file, in order:
 //   {name, isPdf, text}. A scan with no text layer gives text ''. A file that is not a PDF is reported with isPdf false.
-// Refusals (400): not a list of 1 to 5 files, a file with no data or bad base64, a file over 3 MB.
-// The 3 MB cap is on the file as sent. Inflated FlateDecode output is capped per file too (MAX_INFLATED_BYTES in pdf-text.js).
+// Refusals (400): not a list of 1 to 5 files, a file with no data or bad base64, a file over 700 KB.
+// The 700 KB cap is on the file as sent: a call's args are capped at 1 MB (connectors/ocr.json maxArgsBytes, the request body cap). Inflated FlateDecode output is capped per file too (MAX_INFLATED_BYTES in pdf-text.js).
 import { extractPdfText } from '../pdf-text.js';
 
 export const MAX_FILES = 5;
-export const MAX_BYTES = 3 * 1024 * 1024;
+export const MAX_BYTES = 700 * 1024;
 
 const badInput = (message) => Object.assign(new Error(message), { status: 400 });
 
@@ -32,7 +32,7 @@ export async function readText(args) {
   for (const f of files) {
     if (!f || typeof f !== 'object' || typeof f.data !== 'string' || !f.data) throw badInput('each file needs data (base64)');
     const bytes = fromBase64(f.data);
-    if (bytes.length > MAX_BYTES) throw badInput('each file is at most 3 MB');
+    if (bytes.length > MAX_BYTES) throw badInput('each file is at most 700 KB');
     // Cut by code points, not UTF-16 units: a slice at 200 units can split an emoji and leave a lone surrogate.
     const name = typeof f.name === 'string' ? Array.from(f.name).slice(0, 200).join('') : '';
     const isPdf = isPdfBytes(bytes);

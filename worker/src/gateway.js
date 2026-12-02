@@ -13,7 +13,7 @@ import { ConnectionError, readToken } from './oauth.js';
 import { runTool, toolFailure, withDeadline } from './upstream.js';
 import { listConnections } from './connections.js';
 import { publicCapabilities } from './catalog.js';
-import { json, NO_STORE, SIGN_IN, readCappedText, readJsonBody } from './http.js';
+import { json, MAX_REQUEST_BYTES, NO_STORE, SIGN_IN, readCappedText, readJsonBody } from './http.js';
 import { loadGrant, markNeedsReconnect, vaultKey } from './vault.js';
 import { ADAPTERS } from './adapters.generated.js';
 import { createLimiter, parseLimit } from './rate-limit.js';
@@ -99,11 +99,18 @@ export function argsTooDeep(value, max = ARGS_MAX_DEPTH) {
   return false;
 }
 
-// True when the args are nested too deep or serialize to more than ARGS_MAX_BYTES. The depth test runs first, so the
+// The byte limit on one call's args. A capability may raise it with maxArgsBytes in its catalog entry (ocr's PDFs), but never
+// past the request body cap: args that cannot fit in a body are refused either way.
+export function argsLimitOf(cap) {
+  if (!cap || !Number.isInteger(cap.maxArgsBytes) || cap.maxArgsBytes <= 0) return ARGS_MAX_BYTES;
+  return Math.min(cap.maxArgsBytes, MAX_REQUEST_BYTES);
+}
+
+// True when the args are nested too deep or serialize to more than maxBytes. The depth test runs first, so the
 // serialization (which recurses) only ever sees args within the depth limit.
-export function argsTooLarge(value) {
+export function argsTooLarge(value, maxBytes = ARGS_MAX_BYTES) {
   if (argsTooDeep(value)) return true;
-  return encodeUtf8(JSON.stringify(value)).byteLength > ARGS_MAX_BYTES;
+  return encodeUtf8(JSON.stringify(value)).byteLength > maxBytes;
 }
 
 // The adapter registered for a connector name, or null. Only own keys count.
@@ -461,7 +468,8 @@ export async function runCall(ctx, claims, connector, action, args) {
 
   const input = args === undefined || args === null ? {} : args;
   if (!isPlainObject(input)) return { status: 400, body: { error: 'args' } };
-  if (argsTooLarge(input)) return { status: 400, body: { error: 'args', message: `args nested deeper than ${ARGS_MAX_DEPTH} levels or larger than 64 KB` } };
+  const argsLimit = argsLimitOf(cap);
+  if (argsTooLarge(input, argsLimit)) return { status: 400, body: { error: 'args', message: `args nested deeper than ${ARGS_MAX_DEPTH} levels or larger than ${Math.round(argsLimit / 1024)} KB` } };
 
   vaultKey(env); // a missing VAULT_KEY is 503 for every call, never an empty key
   // Neither an adapter nor an mcpTool (nor a generic GET): the action is not wired yet.

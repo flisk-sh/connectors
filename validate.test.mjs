@@ -27,6 +27,11 @@ test('a provider search that POSTs is allowed only with postRead on an oauth con
   assert.equal(problems('x.json', search({})).length, 1);
   assert.equal(problems('x.json', withAction({ http: 'POST /a', postRead: true })).length, 1);
 });
+test('maxArgsBytes is a whole number of bytes up to the 1 MB body cap', () => {
+  assert.deepEqual(problems('x.json', withAction({ maxArgsBytes: 1048576 })), []);
+  assert.equal(problems('x.json', withAction({ maxArgsBytes: 2 * 1024 * 1024 })).length, 1);
+  assert.equal(problems('x.json', withAction({ maxArgsBytes: 0 })).length, 1);
+});
 test('linear-oauth is a known auth', () => assert.deepEqual(problems('x.json', { ...good, auth: 'linear-oauth' }), []));
 test('slack-oauth is a known auth', () => assert.deepEqual(problems('x.json', { ...good, auth: 'slack-oauth' }), []));
 test('google-oauth is a known auth', () => assert.deepEqual(problems('x.json', { ...good, auth: 'google-oauth' }), []));
