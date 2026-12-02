@@ -257,7 +257,74 @@ describe('approvalSummary for create-page', () => {
     expect(line).not.toMatch(/[\u0000-\u001f\u007f]/);
   });
 
+  test('a double quote in the title cannot make the line read as a second parent: the line has exactly two quote marks', () => {
+    const OTHER = '2a3b4c5d-0000-4000-8000-0123456789ff';
+    const titles = ['Notes" under page ' + OTHER, '"', '""', 'a "quoted" word', 'back\\slash" and quote', 'plain'];
+    for (const title of titles) {
+      const line = approvalSummary('create-page', { title, parentPageId: PAGE_ID });
+      expect(line.split('"').length - 1).toBe(2);
+      expect(line.startsWith('Create a Notion page titled "')).toBe(true);
+      expect(line.endsWith(`" under page ${PAGE_ID}`)).toBe(true);
+    }
+    expect(approvalSummary('create-page', { title: 'Notes" under page ' + OTHER, parentPageId: PAGE_ID })).toBe(
+      `Create a Notion page titled "Notes\\u0022 under page ${OTHER}" under page ${PAGE_ID}`,
+    );
+  });
+
+  test('a title with no quote or backslash keeps its plain form', () => {
+    expect(approvalSummary('create-page', { title: 'Build checklist' })).toBe(
+      'Create a Notion page titled "Build checklist" under the first page shared with the Flisk integration',
+    );
+  });
+
   test('other actions return null (the catalog template is used)', () => {
     expect(approvalSummary('search', { query: 'plan' })).toBeNull();
+  });
+});
+
+// Bidi overrides, isolates, zero-width characters, C1 controls and the BOM are unseen: a title that carries them must read the same
+// on the approval line and in the /pages body. Before this, only C0 and DEL were replaced, so U+202E reached Notion unchanged.
+describe('unseen characters in a create title: approved line and /pages title are one string', () => {
+  const cases = [
+    ['a bidi override (U+202E)', 'Invoice‮gnp.exe', 'Invoice gnp.exe'],
+    ['a bidi isolate (U+2066..U+2069)', 'a⁦b⁩c', 'a b c'],
+    ['a zero-width space (U+200B)', 'pay​now', 'pay now'],
+    ['a BOM (U+FEFF)', '﻿Plan', ' Plan'.trim()],
+    ['a C1 control (U+009B)', 'a\u009bb', 'a b'],
+    ['a line separator (U+2028)', 'one two', 'one two'],
+  ];
+  for (const [name, raw, shown] of cases) {
+    test(`${name} is a space on both paths`, async () => {
+      const line = approvalSummary('create-page', { title: raw, parentPageId: PAGE_ID });
+      expect(line).toBe(`Create a Notion page titled "${shown}" under page ${PAGE_ID}`);
+      const s = stub({ '/pages': () => ({ id: 'new5', url: null }) });
+      const out = await call({ action: 'create-page', args: { title: raw, parentPageId: PAGE_ID }, env, fetch: s.fetch, token });
+      expect(out.title).toBe(shown);
+      expect(s.calls[0].body.properties.title.title[0].text.content).toBe(shown);
+    });
+  }
+
+  test('a title that is only unseen characters is empty once cleaned, so it is refused as a 400 and never parked', () => {
+    expect(statusOf(() => approvalSummary('create-page', { title: '‮​﻿', parentPageId: PAGE_ID }))).toBe(400);
+  });
+});
+
+// Upstream titles reach the model: unseen characters are replaced and the title is clipped to 200 characters.
+describe('search titles are cleaned and clipped', () => {
+  test('a 5000-character title is clipped to 200 characters', () => {
+    const item = { object: 'page', id: 'p6', properties: { t: { type: 'title', title: [{ plain_text: 'a'.repeat(5000) }] } } };
+    expect(Array.from(plainTitle(item)).length).toBe(200);
+  });
+
+  test('U+0007 and U+202E in a search title are replaced, not passed through', () => {
+    const item = { object: 'page', id: 'p7', properties: { t: { type: 'title', title: [{ plain_text: 'Ring\u0007 gnp\u202Eexe' }] } } };
+    expect(plainTitle(item)).toBe('Ring  gnp exe');
+  });
+
+  test('an emoji on the 200th place is kept whole', () => {
+    const item = { object: 'database', id: 'd9', title: [{ plain_text: '\u{1F370}'.repeat(250) }] };
+    const title = plainTitle(item);
+    expect(Array.from(title).length).toBe(200);
+    expect(title).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
   });
 });
