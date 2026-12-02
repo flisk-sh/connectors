@@ -172,7 +172,7 @@ A capability whose `http` is `GET https://...` (an absolute URL, with `{param}` 
 connector runs without an adapter. The gateway fills each placeholder from `args` (URL-encoded, a missing one is
 400), refuses a URL longer than 8192 characters with a 400 args error before any fetch, sends one GET with
 `redirect: 'manual'`, and returns the JSON (or `{"text": ...}` for a non-JSON body). An
-upstream status other than 2xx is a 502 (except 400, 404, 422 and 429, which pass through). No other args are sent. Writes never take this path.
+upstream status other than 2xx is a 502 (except 400, 404, 422 and 429, which pass through). A pass-through 400 or 422 is the caller's bad input, so its body is `{"error": "args", "message": "upstream HTTP 400"}` (the upstream status and message, labelled args); a pass-through 404 or 429 keeps `"error": "upstream"`. No other args are sent. Writes never take this path.
 
 Time limits (upstream.js, gateway.js): the generic GET gives the upstream 10 seconds for the whole answer, headers and body.
 The MCP run (one `initialize`, `notifications/initialized` and `tools/call`, used by OAuth MCP tools and the thor adapter)

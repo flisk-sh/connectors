@@ -344,6 +344,8 @@ async function runHttp(ctx, desc, cap, input) {
       const headers = retryAfter ? { 'retry-after': retryAfter } : undefined;
       return { status: 429, body: { error: 'upstream', message }, headers };
     }
+    // A 400 or 422 is the caller's own bad input, so it is labelled args (as the gateway labels its own refusals), with the upstream message.
+    if (r.status === 400 || r.status === 422) return { status: r.status, body: { error: 'args', message } };
     if (PASS_THROUGH_STATUS.has(r.status)) return { status: r.status, body: { error: 'upstream', message } };
     return { status: 502, body: { error: 'upstream', message } };
   }

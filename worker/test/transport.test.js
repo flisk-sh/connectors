@@ -94,6 +94,22 @@ describe('the generic GET transport', () => {
     }
   });
 
+  test('an upstream 400 or 422 (the caller input refused) is labelled error args, not upstream, so the caller can tell bad input from an outage', async () => {
+    for (const status of [400, 422]) {
+      const h = harness({ catalog: catalog(), fetch: async () => new Response('bad', { status }) });
+      const res = await h.post('/api/call', { connector: 'probe', action: 'lookup', args: { item: '1', q: 'a' } }, { auth: await appAuth(['read']) });
+      expect(res.status).toBe(status);
+      expect(await res.json()).toEqual({ error: 'args', message: `upstream HTTP ${status}` });
+    }
+  });
+
+  test('an upstream 404 stays labelled upstream: it is passed through, not reclassified', async () => {
+    const h = harness({ catalog: catalog(), fetch: async () => new Response('gone', { status: 404 }) });
+    const res = await h.post('/api/call', { connector: 'probe', action: 'lookup', args: { item: '1', q: 'a' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'upstream', message: 'upstream HTTP 404' });
+  });
+
   test('an upstream that never answers is cut off by a timeout and answered 504 in bounded time, not a hang', async () => {
     // A stub that honours the signal the way fetch does: it never settles on its own, only when aborted.
     const neverAnswers = (url, init) =>
