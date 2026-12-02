@@ -73,6 +73,11 @@ describe('find_place', () => {
     await expect(call({ action: 'find_place', args: { name: 'Outageville' }, env, fetch: html })).rejects.toMatchObject({ status: 502 });
   });
 
+  test('a 200 JSON array from the geocoder is an outage (502), never read as no matching place', async () => {
+    const arrayBody = async () => new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } });
+    await expect(call({ action: 'find_place', args: { name: 'Arrayville' }, env, fetch: arrayBody })).rejects.toMatchObject({ status: 502 });
+  });
+
   test('an empty results array is no match (null), even though the upstream answered', async () => {
     const s = stub({ [GEO]: () => ({ results: [] }) });
     expect(await call({ action: 'find_place', args: { name: 'Nowhereville' }, env, fetch: s.fetch })).toBeNull();
