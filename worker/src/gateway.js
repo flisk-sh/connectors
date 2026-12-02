@@ -479,6 +479,8 @@ export async function handleMcp(req, ctx, claims) {
     return json(400, rpcError(null, -32700, 'parse error'));
   }
   const batch = Array.isArray(body);
+  // JSON-RPC 2.0: an empty batch is an Invalid Request and gets one error response.
+  if (batch && body.length === 0) return json(200, rpcError(null, -32600, 'invalid request'));
   const replies = [];
   for (const msg of batch ? body : [body]) {
     const reply = await oneMessage(ctx, claims, msg);
