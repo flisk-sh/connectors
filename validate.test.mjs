@@ -217,3 +217,12 @@ test('public is allowed only on a read of a kind platform connector', () => {
   assert.ok(problems('x.json', pub({ public: true, access: 'write', http: 'POST /v1/prices' })).some((p) => /public is only true/.test(p)));
   assert.ok(problems('x.json', pub({ public: 'yes' })).some((p) => /public is only true/.test(p)));
 });
+
+// The README's Check section must match what check-chat-copy.mjs runs: fleet's copy was removed (ADR 0110), so no fleet comparison exists.
+import { readFileSync as readReadme } from 'node:fs';
+test('README does not claim a fleet copy check that check-chat-copy.mjs no longer runs', () => {
+  const readme = readReadme(new URL('README.md', import.meta.url), 'utf8');
+  assert.doesNotMatch(readme, /fleet\.json is also in/);
+  assert.doesNotMatch(readme, /capabilities\/fleet\.json/);
+  assert.match(readme, /studio/);
+});

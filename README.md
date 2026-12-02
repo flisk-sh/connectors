@@ -86,7 +86,7 @@ Anything can be a connector. For one with `kind: "oauth"`, the description holds
 
 `access` and `returnsSecret` are labels. Whatever uses a connector has to act on them.
 
-`fleet.json` is also in `flisk-sh/chat` as `capabilities/fleet.json`. `check-chat-copy.mjs` fails when the two differ; CI runs it on pushes, pull requests and daily. It does not copy changes.
+The only cross-repo check is the studio one. `check-chat-copy.mjs` fails when chat's `capabilities/studio.json` disagrees with `connectors/studio.json` on ids, origin or links. It reads chat's copy from a sibling checkout (or `CHAT_STUDIO_JSON`). There is no fleet comparison: fleet's copy in chat was removed by ADR 0110, so `COPIES` is empty. CI runs the script on pushes, pull requests and daily, but its checkout has no chat copy, so the studio comparison does not run in CI today and the script reports nothing to compare. The script does not copy changes.
 
 ## Check
 
