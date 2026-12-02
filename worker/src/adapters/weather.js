@@ -52,6 +52,15 @@ export const clearWeatherCache = () => mem.clear();
 
 const badInput = (message) => Object.assign(new Error(message), { status: 400 });
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+// A number, or a string that holds one. Anything else (null, '', [], true, objects) is null: Number() would read it as 0 or 1.
+const numArg = (v) => {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'string' && v.trim() !== '') {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+};
 
 // The base URLs may be overridden by platform env for staging (only https, never a secret).
 function base(env, key, fallback) {
@@ -89,15 +98,15 @@ export async function findPlace(args, { fetch: fetchImpl, env }) {
 }
 
 export async function forecast(args, { fetch: fetchImpl, env }) {
-  const lat = Number(args.latitude);
-  const lon = Number(args.longitude);
-  if (!Number.isFinite(lat) || lat < -90 || lat > 90) throw badInput('latitude must be between -90 and 90');
-  if (!Number.isFinite(lon) || lon < -180 || lon > 180) throw badInput('longitude must be between -180 and 180');
+  const lat = numArg(args.latitude);
+  const lon = numArg(args.longitude);
+  if (lat === null || lat < -90 || lat > 90) throw badInput('latitude must be between -90 and 90');
+  if (lon === null || lon < -180 || lon > 180) throw badInput('longitude must be between -180 and 180');
   const units = args.units === undefined ? 'c' : String(args.units);
   if (units !== 'c' && units !== 'f') throw badInput('units must be c or f');
-  const days = args.days === undefined ? 7 : Math.round(Number(args.days));
-  if (!Number.isFinite(days)) throw badInput('days must be a number from 1 to 7');
-  const n = Math.min(7, Math.max(1, days));
+  const days = args.days === undefined ? 7 : numArg(args.days);
+  if (days === null) throw badInput('days must be a number from 1 to 7');
+  const n = Math.min(7, Math.max(1, Math.round(days)));
   const f = units === 'f';
 
   // Coordinates are rounded to two decimals (about 1 km): the forecast does not need more.

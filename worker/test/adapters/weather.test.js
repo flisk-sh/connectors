@@ -104,6 +104,32 @@ describe('forecast', () => {
     expect(s.urls[1].url).toContain('forecast_days=7');
   });
 
+  test('a latitude or longitude that is not a number is refused 400, never read as 0 or 1', async () => {
+    const s = stub({});
+    const bad = [null, '', '   ', [], true, false, {}, 'abc'];
+    for (const v of bad) {
+      await expect(call({ action: 'forecast', args: { latitude: v, longitude: 14.51 }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+      await expect(call({ action: 'forecast', args: { latitude: 50.45, longitude: v }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    }
+    expect(s.urls.length).toBe(0);
+  });
+
+  test('a latitude or longitude sent as a numeric string is still accepted', async () => {
+    const s = stub({ [FC]: () => forecastBody });
+    const out = await call({ action: 'forecast', args: { latitude: '50.4501', longitude: ' 30.5234 ' }, env, fetch: s.fetch });
+    expect(out.days.length).toBe(7);
+    expect(s.urls[0].url).toContain('latitude=50.45');
+    expect(s.urls[0].url).toContain('longitude=30.52');
+  });
+
+  test('days that is null or empty is refused 400 instead of clamping to 1', async () => {
+    const s = stub({});
+    for (const days of [null, '', true, []]) {
+      await expect(call({ action: 'forecast', args: { latitude: 1, longitude: 2, days }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    }
+    expect(s.urls.length).toBe(0);
+  });
+
   test('a second call within ten minutes makes no upstream fetch', async () => {
     const s = stub({ [FC]: () => forecastBody });
     const args = { latitude: 50.4501, longitude: 30.5234 };
