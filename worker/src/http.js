@@ -45,3 +45,54 @@ export async function authenticate(req, env, deps, scope = null) {
 export function isBrowserCall(req, pathname) {
   return (pathname.startsWith('/api/') || pathname === '/mcp') && req.headers.has('Origin');
 }
+
+// The most bytes a request body may have on /api/call and /mcp. A larger body is refused with 413 before it is parsed.
+export const MAX_REQUEST_BYTES = 1024 * 1024;
+
+// Reads the body of a Response or Request up to max bytes and returns its text, or null when it is larger. A declared
+// content-length over the cap is refused before any byte is read, and a streamed body is cancelled as soon as it passes
+// the cap, so an oversized body is never buffered whole. A read error throws.
+export async function readCappedText(source, max) {
+  const declared = source.headers && source.headers.get ? Number(source.headers.get('content-length')) : NaN;
+  if (Number.isFinite(declared) && declared > max) return null;
+  if (!source.body) {
+    const bytes = new Uint8Array(await source.arrayBuffer());
+    return bytes.byteLength > max ? null : new TextDecoder().decode(bytes);
+  }
+  const reader = source.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+// The JSON body of a request, capped at MAX_REQUEST_BYTES. {tooLarge: true} past the cap, {invalid: true} when it is not JSON.
+export async function readJsonBody(req) {
+  let text;
+  try {
+    text = await readCappedText(req, MAX_REQUEST_BYTES);
+  } catch {
+    return { invalid: true };
+  }
+  if (text === null) return { tooLarge: true };
+  try {
+    return { body: JSON.parse(text) };
+  } catch {
+    return { invalid: true };
+  }
+}

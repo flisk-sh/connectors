@@ -119,8 +119,14 @@ async function createPage(args, { fetch: fetchImpl, token }) {
 }
 
 // The gateway calls this. action is the catalog id; anything else is refused.
+// The reason the gateway must refuse this adapter's calls now (503 at call time, never parked for approval), or null when they can run.
+export function disabledReason(env) {
+  return !env || env.NOTION_ENABLED !== 'true' ? 'Notion is not enabled yet' : null;
+}
+
 export async function call({ action, args, env, fetch: fetchImpl, token }) {
-  if (!env || env.NOTION_ENABLED !== 'true') throw fail(503, 'Notion is not enabled yet');
+  const reason = disabledReason(env);
+  if (reason) throw fail(503, reason);
   if (!token) throw fail(401, 'Notion needs a connection');
   const input = args && typeof args === 'object' ? args : {};
   const ctx = { fetch: fetchImpl, token };

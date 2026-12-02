@@ -20,7 +20,7 @@ import { CATALOG } from './catalog.generated.js';
 import { createCatalog } from './catalog.js';
 import { listConnections } from './connections.js';
 import { VaultUnavailable, revokeAll, revokeOne, vaultKey } from './vault.js';
-import { appSecrets, authenticate, isBrowserCall, json } from './http.js';
+import { appSecrets, authenticate, isBrowserCall, json, readJsonBody } from './http.js';
 import { approvePending, handleMcp, runCall } from './gateway.js';
 import { callback, clientDocument, startConnect } from './oauth.js';
 import { embedConnections, embedResponse } from './embed.js';
@@ -57,12 +57,10 @@ export async function handle(req, env, deps = {}) {
       if (req.method !== 'POST') return methodNotAllowed();
       const auth = await authenticate(req, env, d);
       if (auth.response) return auth.response;
-      let body;
-      try {
-        body = await req.json();
-      } catch {
-        return json(400, { error: 'json' });
-      }
+      const read = await readJsonBody(req);
+      if (read.tooLarge) return json(413, { error: 'too_large' });
+      if (read.invalid) return json(400, { error: 'json' });
+      const body = read.body;
       if (!body || typeof body !== 'object' || typeof body.connector !== 'string' || typeof body.action !== 'string') {
         return json(400, { error: 'connector_and_action' });
       }

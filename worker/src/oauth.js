@@ -14,8 +14,6 @@ import { loadGrant, markNeedsReconnect, openAt, saveGrant, sealAt, claimRefresh 
 
 export const PENDING_SECONDS = 600;
 export const REFRESH_MARGIN_SECONDS = 60;
-// The token endpoint gets this long to answer (the same bound as the MCP run). Past it the caller gets a 504, and the stored grant is left as it was.
-export const TOKEN_TIMEOUT_MS = 12000;
 export const cookieName = (name) => `__Host-cx_${name}`;
 export const pendingInfo = (name) => `pending:${name}`;
 
@@ -79,6 +77,9 @@ export function safeReturnUrl(raw) {
   if (u.protocol !== 'https:' || !hostOk || u.username || u.password) return null;
   return u.href;
 }
+
+// Bounded like the adapters' upstream calls: a token endpoint that never answers must not hang the request. Past it the caller gets a 504 and the stored grant is left as it was.
+export const TOKEN_TIMEOUT_MS = 5000;
 
 // Token endpoint call. Public client: only the PKCE verifier (or the refresh token) is sent, never a secret.
 // A token endpoint that does not answer within timeoutMs throws a 504 (the caller leaves the grant unchanged); any other
@@ -158,9 +159,20 @@ export async function connectStartForm(req, ctx) {
   return { claims, ret };
 }
 
+// A connector whose platformEnv names a <X>_ENABLED flag is off until that flag is exactly 'true' (the rule its
+// adapter applies to its calls). The connect flow is gated the same way, so no grant can be made while it is off.
+export function enabledFlagOff(desc, env) {
+  return (Array.isArray(desc.platformEnv) ? desc.platformEnv : []).some(
+    (name) => /_ENABLED$/.test(name) && env?.[name] !== 'true',
+  );
+}
+
 // POST /connect/<name>/start (form fields t and return). Top-level navigation: answers 302 to the provider.
 export async function startConnect(req, ctx, desc) {
   const { env, deps } = ctx;
+  if (enabledFlagOff(desc, env)) {
+    return json(503, { error: 'unavailable', message: `${desc.name} is not enabled yet` });
+  }
   const started = await connectStartForm(req, ctx);
   if (started.response) return started.response;
   const { claims, ret } = started;

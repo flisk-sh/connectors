@@ -42,6 +42,17 @@ describe('notion through the gateway', () => {
     expect((await approved.json()).result.data).toMatchObject({ id: 'new1', title: 'Build checklist' });
   });
 
+  test('a create with the connector disabled is refused 503 at call time and never parked for approval', async () => {
+    const log = [];
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: notionFetch(log) });
+    await saveGrant(h.db, ENV, 'alice', 'notion', GRANT, NOW);
+    const res = await h.post('/api/call', { connector: 'notion', action: 'create-page', args: { title: 'Build checklist' } }, { auth: await appAuth(['write']), env: ENV });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'unavailable', message: 'Notion is not enabled yet' });
+    expect(log.length).toBe(0);
+    expect((await h.db.prepare('SELECT COUNT(*) AS n FROM pending').first()).n).toBe(0);
+  });
+
   test('a create without the write scope is refused 403 and never sent', async () => {
     const log = [];
     const h = harness({ catalog: createCatalog(CATALOG), fetch: notionFetch(log) });
@@ -60,6 +71,18 @@ describe('notion through the gateway', () => {
     const body = await res.json();
     expect(body.result).toMatchObject({ untrusted: true, source: 'notion', data: { results: [{ id: 'p1', title: 'Plan', type: 'page' }] } });
     expect(log).toEqual([{ path: '/search', auth: `Bearer ${GRANT.access}` }]);
+  });
+
+  test('a search for plain text that contains subscription or mutation runs (Notion has no GraphQL to smuggle a mutation in)', async () => {
+    const log = [];
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: notionFetch(log) });
+    await saveGrant(h.db, ENV, 'alice', 'notion', GRANT, NOW);
+    for (const query of ['my subscription plan', 'mutation testing notes']) {
+      const res = await h.post('/api/call', { connector: 'notion', action: 'search', args: { query } }, { auth: await appAuth(['read']), env: ENV_ON });
+      expect(res.status).toBe(200);
+      expect((await res.json()).result.data.results).toEqual([{ id: 'p1', type: 'page', title: 'Plan', url: 'https://www.notion.so/p1', lastEditedTime: null }]);
+    }
+    expect(log.map((c) => c.path)).toEqual(['/search', '/search']);
   });
 
   test('a search with the connector disabled fails and is never sent upstream', async () => {

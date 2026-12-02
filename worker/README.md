@@ -37,9 +37,9 @@ Rules that hold on every route:
 - Any request with an `Origin` header on `/api/*` or `/mcp` is refused 403. Only server to server calls work.
 - Every JSON answer is `cache-control: no-store`.
 - Results from a provider go back wrapped as `{"untrusted": true, "source": "<connector>", "data": ...}`.
-- Actions with `returnsSecret: true` are never exposed. A read whose caller can send a GraphQL document (a GraphQL
-  capability, or an MCP or adapter transport) is refused 400 when its args mention `mutation` or `subscription`. A REST
-  read on the pinned GET path is not scanned: its path is fixed by the catalog (ADR 0004), so a page URL may contain those words.
+- Actions with `returnsSecret: true` are never exposed. A read that can carry a GraphQL document (a capability with `graphql: true` or a pinned `input.operation`, or an MCP
+  transport) is refused 400 when its args mention `mutation` or `subscription`. An adapter read that takes plain text (Notion
+  search) and a REST GET on the pinned path are not scanned: their args cannot change an operation, so a search for "subscription plan" runs.
 - An action runs through its adapter (`src/adapters/<name>.js`), an OAuth MCP tool (`mcpTool`), or the generic
   GET transport (kind `none`, see Adapters). An action with none of these answers 501 `{"error": "not wired yet"}`
   (gateway.js, first match wins). It means the action has no code path yet: nothing is run, and no pending row is
