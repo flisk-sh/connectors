@@ -158,6 +158,8 @@ async function runAdapter(ctx, desc, cap, login, input, { force = false } = {}) 
       args: input,
       env: platformEnvOf(desc, ctx.env),
       fetch: ctx.deps.fetch,
+      // The D1 binding, for adapters that keep their own rows (fleet-computers writes the fleet_pods ledger, ADR 0110).
+      db: ctx.db,
       token,
       login,
       connector: desc.name,
