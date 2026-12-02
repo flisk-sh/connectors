@@ -75,8 +75,6 @@ async function fleet(ctx, method, path, body, login) {
     redirect: 'manual',
   });
   if (res.status < 200 || res.status > 299) throw Object.assign(new Error(`fleet answered ${res.status}`), { status: 502 });
-  return res.json().catch(() => null);
-  if (res.status >= 400) throw Object.assign(new Error(`fleet answered ${res.status}`), { status: 502 });
   const data = await res.json().catch(() => null);
   return withoutSecrets(data);
 }
