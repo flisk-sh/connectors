@@ -140,6 +140,14 @@ export async function resolveChannel(raw, fetchImpl, token) {
   return found;
 }
 
+// The gateway calls this before a post_message is parked, with the same token the call would use. A #name that is not a visible channel
+// is answered 400 here (resolveChannel), so nobody is asked to approve a post that cannot be sent. Other actions need no check.
+export async function checkWrite({ action, args, fetch: fetchImpl, token }) {
+  if (action !== 'post_message') return;
+  const input = args && typeof args === 'object' ? args : {};
+  await resolveChannel(input.channel, fetchImpl, token);
+}
+
 // The approval line the gateway stores on a pending post_message. Pure: no fetch. The same text and channel checks as the
 // call, so a bad request is refused 400 at call time and no row is parked. Other actions return null (the catalog's summary is used).
 export function approvalSummary(action, args) {

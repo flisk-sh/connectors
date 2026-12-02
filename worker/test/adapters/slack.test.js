@@ -221,7 +221,7 @@ describe('catalog and gateway', () => {
     const calls = [];
     const h = harness({
       catalog: createCatalog(CATALOG),
-      fetch: async (url) => (calls.push(String(url)), new Response('{}', { status: 200 })),
+      fetch: async (url) => (calls.push(String(url)), slackOps(String(url))),
     });
     await saveGrant(h.db, ENV, 'alice', 'slack', { access: token, refresh: '', expires: null }, NOW);
     const res = await h.post(
@@ -231,13 +231,13 @@ describe('catalog and gateway', () => {
     );
     expect(res.status).toBe(202);
     expect((await res.json()).pending.connector).toBe('slack');
-    expect(calls.length).toBe(0);
+    expect(calls.some((u) => u.includes('/api/chat.postMessage'))).toBe(false);
   });
 
   test('a pending post_message carries a readable summary that names the channel and the text', async () => {
     const h = harness({
       catalog: createCatalog(CATALOG),
-      fetch: async () => new Response('{}', { status: 200 }),
+      fetch: async (url) => slackOps(String(url)),
     });
     // A write with no Slack connection is refused before it is parked, so the test connects first.
     await saveGrant(h.db, ENV, 'alice', 'slack', { access: 'xoxb-test', refresh: '', expires: null }, NOW);
@@ -294,6 +294,53 @@ describe('post_message is refused at call time, before any pending row', () => {
       expect(calls.length).toBe(0);
     });
   }
+});
+
+// The Slack answers the gateway's checkWrite needs: a channel list with #ops (C0OPS12345) and a post that succeeds.
+function slackOps(url) {
+  const path = new URL(url).pathname;
+  if (path === '/api/conversations.list') return ok({ channels: [{ id: 'C0OPS12345', name: 'ops' }], response_metadata: { next_cursor: '' } });
+  if (path === '/api/chat.postMessage') return ok({ channel: 'C0OPS12345', ts: '1' });
+  return new Response('{}', { status: 200 });
+}
+
+describe('post_message: an unknown #channel is refused 400 at call time, before any row is parked (checkWrite)', () => {
+  const pendingRows = (h) => h.db.raw.query('SELECT id, action, status FROM pending').all();
+
+  test('a #name that is not a visible channel answers 400, parks nothing, and posts nothing', async () => {
+    const calls = [];
+    const h = harness({
+      catalog: createCatalog(CATALOG),
+      fetch: async (url) => (calls.push(String(url)), slackOps(String(url))),
+    });
+    await saveGrant(h.db, ENV, 'alice', 'slack', { access: token, refresh: '', expires: null }, NOW);
+    const res = await h.post(
+      '/api/call',
+      { connector: 'slack', action: 'post_message', args: { channel: '#does-not-exist', text: 'hi' } },
+      { auth: await appAuth(['write']), env: ENV_ON },
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('args');
+    expect(pendingRows(h)).toEqual([]);
+    expect(calls.some((u) => u.includes('/api/chat.postMessage'))).toBe(false);
+  });
+
+  test('a #name that is visible is parked (202) and the channel list was read at call time', async () => {
+    const calls = [];
+    const h = harness({
+      catalog: createCatalog(CATALOG),
+      fetch: async (url) => (calls.push(String(url)), slackOps(String(url))),
+    });
+    await saveGrant(h.db, ENV, 'alice', 'slack', { access: token, refresh: '', expires: null }, NOW);
+    const res = await h.post(
+      '/api/call',
+      { connector: 'slack', action: 'post_message', args: { channel: '#ops', text: 'hi' } },
+      { auth: await appAuth(['write']), env: ENV_ON },
+    );
+    expect(res.status).toBe(202);
+    expect(calls.some((u) => u.includes('/api/conversations.list'))).toBe(true);
+    expect(calls.some((u) => u.includes('/api/chat.postMessage'))).toBe(false);
+  });
 });
 
 describe('approvalSummary for post_message', () => {
