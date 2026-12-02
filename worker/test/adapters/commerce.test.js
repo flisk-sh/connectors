@@ -62,7 +62,7 @@ describe('the commerce reads', () => {
     expect((await call({ action: 'product_get', args: { id: 'p1' }, token: GRANT, fetch: p.fetch })).product.name).toBe('Wax *Candle*');
     expect((await call({ action: 'product_price', args: { id: 'p1' }, token: GRANT, fetch: p.fetch })).product.priceText).toBe('€12.50');
     expect(p.calls.map((c) => c.body.operation)).toEqual(['ProductDetail', 'ProductPrice']);
-    await expect(call({ action: 'product_get', args: { id: 'gone' }, token: GRANT, fetch: p.fetch })).rejects.toMatchObject({ status: 502, message: 'This product is no longer available.' });
+    await expect(call({ action: 'product_get', args: { id: 'gone' }, token: GRANT, fetch: p.fetch })).rejects.toMatchObject({ status: 404, message: 'This product is no longer available.' });
   });
 
   test('collections lists Thor\'s categories through ProductGrid, with no spec needed', async () => {
@@ -167,6 +167,12 @@ describe('the shared helpers', () => {
     expect(moneyText({ centAmount: 1.5, currencyCode: 'EUR', fractionDigits: 2 })).toBe('');
     expect(moneyText({ centAmount: 1250, currencyCode: 'EUR', fractionDigits: 25 })).toBe('');
     expect(moneyText(null)).toBe('');
+  });
+
+  test('moneyText keeps every digit of a large centAmount (no float rounding)', () => {
+    expect(moneyText({ centAmount: 9007199254740991, currencyCode: 'USD', fractionDigits: 2 })).toBe('$90,071,992,547,409.91');
+    expect(moneyText({ centAmount: 4503599627370497, currencyCode: 'USD', fractionDigits: 2 })).toBe('$45,035,996,273,704.97');
+    expect(moneyText({ centAmount: -9007199254740991, currencyCode: 'USD', fractionDigits: 2 })).toBe('-$90,071,992,547,409.91');
   });
 
   test('readCapped refuses an answer whose length is over the cap', async () => {

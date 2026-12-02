@@ -65,3 +65,53 @@ describe('pod_create waits for a person (ADR 0110)', () => {
     expect((await res.json()).pending.summary).toBe('Stop pod pod-7; anything running in it ends');
   });
 });
+
+// The fleet_pods ledger (ADR 0110, migration step 2): an approved pod_create writes a row, so the hourly cron can stop a pod
+// the gateway started; a pod_stop that fleet answers 200, 404 or 410 to removes it again.
+describe('fleet_pods ledger for gateway-created pods (ADR 0110, step 2)', () => {
+  const fetchFor = (log, stopStatus) => async (url, init) => {
+    const u = new URL(String(url));
+    log.push({ method: init.method, path: u.pathname });
+    if (init.method === 'POST' && u.pathname === '/v1/pods') return json({ id: 'pod-7' });
+    if (init.method === 'DELETE' && u.pathname === '/v1/pods/pod-7') return new Response(null, { status: stopStatus });
+    throw new Error(`unexpected fleet call ${init.method} ${u.pathname}`);
+  };
+  const ledger = (h) => h.db.raw.query('SELECT id, login, created, until FROM fleet_pods').all();
+
+  async function startPod(h) {
+    const { pending } = await (await h.post('/api/call', { connector: 'fleet-computers', action: 'pod_create', args: {} }, { auth: await appAuth(['spend']), env: FLEET_ENV })).json();
+    const approved = await h.post(`/api/pending/${pending.id}/approve`, {}, { auth: await appAuth(['approve']), env: FLEET_ENV });
+    expect(approved.status).toBe(200);
+  }
+
+  test('an approved pod_create writes its row, due two hours later, as the caller', async () => {
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: fetchFor([], 200) });
+    await startPod(h);
+    const rows = ledger(h);
+    expect(rows.length).toBe(1);
+    expect(rows[0]).toMatchObject({ id: 'pod-7', login: 'alice' });
+    expect(Date.parse(rows[0].until) - Date.parse(rows[0].created)).toBe(2 * 3600_000);
+  });
+
+  for (const status of [200, 404, 410]) {
+    test(`an approved pod_stop that fleet answers ${status} removes the row`, async () => {
+      const h = harness({ catalog: createCatalog(CATALOG), fetch: fetchFor([], status) });
+      await startPod(h);
+      const res = await h.post('/api/call', { connector: 'fleet-computers', action: 'pod_stop', args: { id: 'pod-7' } }, { auth: await appAuth(['write']), env: FLEET_ENV });
+      const { pending } = await res.json();
+      const approved = await h.post(`/api/pending/${pending.id}/approve`, {}, { auth: await appAuth(['approve']), env: FLEET_ENV });
+      // Only a 200 is a success for the caller (502 for 404 and 410, as before); the row is forgotten either way.
+      expect(approved.status).toBe(status === 200 ? 200 : 502);
+      expect(ledger(h)).toEqual([]);
+    });
+  }
+
+  test('an approved pod_stop that fleet answers 500 keeps the row for the cron', async () => {
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: fetchFor([], 500) });
+    await startPod(h);
+    const res = await h.post('/api/call', { connector: 'fleet-computers', action: 'pod_stop', args: { id: 'pod-7' } }, { auth: await appAuth(['write']), env: FLEET_ENV });
+    const { pending } = await res.json();
+    await h.post(`/api/pending/${pending.id}/approve`, {}, { auth: await appAuth(['approve']), env: FLEET_ENV });
+    expect(ledger(h).map((r) => r.id)).toEqual(['pod-7']);
+  });
+});

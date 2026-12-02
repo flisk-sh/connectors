@@ -83,6 +83,15 @@ describe('refusals (400, nothing read)', () => {
     await expect(read(six)).rejects.toMatchObject({ status: 400 });
   });
 
+  test('a file name cut at 200 characters keeps an emoji whole (no lone surrogate)', async () => {
+    const name = 'a'.repeat(199) + '\u{1F642}' + 'z';
+    const out = await read([{ name, data: b64(makePdf('BT (x) Tj ET')) }]);
+    const got = out.results[0].name;
+    expect(got).toBe('a'.repeat(199) + '\u{1F642}');
+    expect(Array.from(got).length).toBe(200);
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(got)).toBe(false);
+  });
+
   test('each file needs base64 data', async () => {
     await expect(read([{ name: 'a.pdf' }])).rejects.toMatchObject({ status: 400 });
     await expect(read([{ name: 'a.pdf', data: 'not base64 !!!' }])).rejects.toMatchObject({ status: 400 });
