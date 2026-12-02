@@ -3,6 +3,10 @@
 // only ever sent to the connector's own "mcp" URL, with redirects refused.
 
 export const MCP_PROTOCOL = '2025-06-18';
+// Each MCP request (initialize, initialized, tools/call) gets this long; past it the call is a 504 timeout, never a hang.
+export const MCP_TIMEOUT_MS = 8000;
+
+const isTimeout = (e) => !!e && (e.name === 'TimeoutError' || e.name === 'AbortError');
 
 async function rpc(desc, fetchImpl, token, session, id, method, params) {
   const headers = {
@@ -13,14 +17,28 @@ async function rpc(desc, fetchImpl, token, session, id, method, params) {
   };
   if (session) headers['mcp-session-id'] = session;
   const payload = id == null ? { jsonrpc: '2.0', method, params } : { jsonrpc: '2.0', id, method, params };
-  const r = await fetchImpl(desc.mcp, { method: 'POST', headers, body: JSON.stringify(payload), redirect: 'manual' });
+  let r;
+  try {
+    r = await fetchImpl(desc.mcp, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      redirect: 'manual',
+      signal: AbortSignal.timeout(MCP_TIMEOUT_MS),
+    });
+  } catch (e) {
+    if (isTimeout(e)) return { status: 504, session, msg: null, timeout: true };
+    throw e;
+  }
   const next = r.headers.get('mcp-session-id') || session;
   if (id == null || !r.ok) return { status: r.status, session: next, msg: null };
 
   let text;
   try {
     text = await r.text();
-  } catch {
+  } catch (e) {
+    // A stalled body past the timeout is the upstream's timeout, not a bad answer.
+    if (isTimeout(e)) return { status: 504, session: next, msg: null, timeout: true };
     // The body stream failed mid-read: no answer from upstream (runTool turns a missing msg into a 502).
     return { status: 502, session: next, msg: null };
   }
@@ -46,7 +64,8 @@ async function rpc(desc, fetchImpl, token, session, id, method, params) {
 }
 
 // Runs one tool on the connector's MCP server. The caller passes only the tool name of an allowed action.
-// Returns {status: 200, result} | {status: 401} | {status: 502, error}. Never returns the token.
+// Returns {status: 200, result} | {status: 401} | {status: 504, error} (a request timed out) | {status: 502, error}.
+// Never returns the token.
 export async function runTool(desc, fetchImpl, token, toolName, args) {
   let id = 0;
   const init = await rpc(desc, fetchImpl, token, null, ++id, 'initialize', {
@@ -54,15 +73,18 @@ export async function runTool(desc, fetchImpl, token, toolName, args) {
     capabilities: {},
     clientInfo: { name: 'flisk-connectors', version: '1' },
   });
+  if (init.timeout) return { status: 504, error: 'upstream timeout' };
   if (!init.msg || !init.msg.result) {
     return init.status === 401 ? { status: 401 } : { status: 502, error: 'upstream initialize failed' };
   }
-  await rpc(desc, fetchImpl, token, init.session, null, 'notifications/initialized', {});
+  const initialized = await rpc(desc, fetchImpl, token, init.session, null, 'notifications/initialized', {});
+  if (initialized.timeout) return { status: 504, error: 'upstream timeout' };
   const call = await rpc(desc, fetchImpl, token, init.session, ++id, 'tools/call', {
     name: toolName,
     arguments: args || {},
   });
   if (call.status === 401) return { status: 401 };
+  if (call.timeout) return { status: 504, error: 'upstream timeout' };
   if (!call.msg) return { status: 502, error: 'upstream gave no answer' };
   if (call.msg.error) {
     return { status: 502, error: String(call.msg.error.message || 'upstream error').slice(0, 200) };

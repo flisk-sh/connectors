@@ -357,6 +357,7 @@ async function execute(ctx, desc, cap, login, input) {
   if (transport === 'http') return runHttp(ctx, desc, cap, input);
   if (transport === 'mcp') {
     const out = await readUpstream(ctx, desc, cap, login, input);
+    if (out.status === 504) return { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
     if (out.error) return { status: 502, body: { error: 'upstream', message: out.error } };
     const failure = toolFailure(out.result);
     if (failure !== null) return { status: 502, body: { error: 'upstream', message: failure } };
