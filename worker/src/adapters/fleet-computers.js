@@ -8,7 +8,7 @@ const DEFAULT_URL = 'https://fleet.flisk.si';
 const MAX_CONTENT_BYTES = 256 * 1024; // fleet moves at most 256 KB per call (chat's FILE_PART_CHARS keeps parts under it)
 const RUN_TIMEOUT_SECONDS = 60; // sent as "timeout" on pod_run; fleet stops the command then
 const MAX_ORDER = 10;
-// Keys and secrets never go back to the caller, even when fleet sends them.
+// Keys and secrets never go back to the caller, even when fleet sends them: fleet() strips them from every answer.
 const SECRET_NAME = /key|token|secret|password/i;
 const PROVIDER_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const ENCODER = new TextEncoder();
@@ -36,8 +36,11 @@ function base(env) {
 }
 
 // Any id without spaces or ?# (it is URL-encoded when it goes in a path, so a slash cannot change the route).
+// "." and ".." are refused too: encodeURIComponent leaves dots alone, and a dot segment would normalise the path to a non-pod route.
 function podId(v) {
-  if (typeof v !== 'string' || !/^[^\s?#]{1,200}$/.test(v)) throw bad('id must be the pod id from pod_list or pod_create');
+  if (typeof v !== 'string' || !/^[^\s?#]{1,200}$/.test(v) || v === '.' || v === '..') {
+    throw bad('id must be the pod id from pod_list or pod_create');
+  }
   return v;
 }
 
@@ -53,7 +56,9 @@ function num(v, name, lo, hi, fallback) {
   return v;
 }
 
-// One call to fleet, as the user. Any answer of 400 or more is a 502 for the caller: the body is not passed on.
+// One call to fleet, as the user. Any answer that is not 2xx is a 502 for the caller: the body is not passed on,
+// and a redirect (3xx, refused by redirect: 'manual') is never treated as success.
+// 204 has no body, so it stays a success with null.
 async function fleet(ctx, method, path, body, login) {
   const secret = ctx.env.FLEET_SERVICE_SECRET;
   if (!secret) throw unavailable('fleet is not configured');
@@ -69,8 +74,20 @@ async function fleet(ctx, method, path, body, login) {
     body: body === undefined ? undefined : JSON.stringify(body),
     redirect: 'manual',
   });
-  if (res.status >= 400) throw Object.assign(new Error(`fleet answered ${res.status}`), { status: 502 });
-  return res.json().catch(() => null);
+  if (res.status < 200 || res.status > 299) throw Object.assign(new Error(`fleet answered ${res.status}`), { status: 502 });
+  const data = await res.json().catch(() => null);
+  return withoutSecrets(data);
+}
+// Every answer from fleet goes through this: any field, at any depth, whose name looks like a key, token, secret or password is dropped.
+export function withoutSecrets(value) {
+  if (Array.isArray(value)) return value.map(withoutSecrets);
+  if (value === null || typeof value !== 'object') return value;
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (SECRET_NAME.test(k)) continue;
+    out[k] = withoutSecrets(v);
+  }
+  return out;
 }
 
 // The share URL fleet answers with, rewritten to the app host (https://name-3000.app.flisk.si instead of the provider's address).
@@ -129,8 +146,10 @@ export function approvalSummary(action, args) {
     }
     case 'pod_run': {
       const command = text(input.command, 'command', 8000);
-      const shown = command.slice(0, 200);
-      const cut = command.length > 200 ? ` [truncated: ${command.length} characters in all, first 200 shown]` : '';
+      // Cut by code points, not UTF-16 units, so an emoji is never split into a lone surrogate.
+      const chars = Array.from(command);
+      const shown = chars.slice(0, 200).join('');
+      const cut = chars.length > 200 ? ` [truncated: ${chars.length} characters in all, first 200 shown]` : '';
       return `Run a shell command in pod ${podId(input.id)} (it stops after 60 seconds): ${shown}${cut}`;
     }
     case 'pod_write_file': {
