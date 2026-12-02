@@ -15,6 +15,8 @@ export const THOR_HOST = 'https://api.thorcommerce.io';
 export const CHECKOUT_HOST = 'thorcommerce.io';
 export const PROTECTED_NOTICE = 'This store is protected; connecting protected stores is not available yet.';
 export const BAD_REQUEST = 'That request is not valid.';
+// The sentence for a product Thor answers as null (it is not in the store): a 404 not_found, never an upstream outage.
+export const NOT_FOUND = 'This product is no longer available.';
 // The most units one cart line may ask for (the capability's quantity range is 1 to this).
 export const THOR_QUANTITY_MAX = 10000;
 
@@ -212,7 +214,8 @@ function sourceOver(call, { checkout, redact = (s) => String(s) } = {}) {
     const r = await call(operation, { id });
     if (r.error) return r;
     const p = productOf(r.data?.product);
-    return p ? { product: p } : { error: 'This product is no longer available.' };
+    // Thor answered a null product: the reader reports that as notFound (the adapters settle it as a 404), not as an upstream error.
+    return p ? { product: p } : { notFound: true };
   };
   const cartAnswer = (out, fail) => {
     // Every error message, each trimmed (a blank one becomes the fallback sentence) and joined with a space, as the reference does.
