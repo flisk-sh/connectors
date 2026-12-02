@@ -15,12 +15,20 @@ import { listConnections } from './connections.js';
 import { json, NO_STORE, SIGN_IN } from './http.js';
 import { loadGrant, markNeedsReconnect, vaultKey } from './vault.js';
 import { ADAPTERS } from './adapters.generated.js';
+import { createLimiter, parseLimit } from './rate-limit.js';
 
 export const PENDING_TTL_SECONDS = 600;
 const MUTATION = /\b(mutation|subscription)\b/i;
 const ACCESS_SCOPES = { read: 'read', write: 'write', spend: 'spend' };
 const HTTP_GET = /^GET (https:\/\/\S+)$/;
 const HTTP_RESULT_LIMIT = 200_000;
+
+// Keyless public connectors (ADR 0107): their calls are rate limited per client IP and per app. Value: the env prefix
+// of the limits, e.g. MAPS_RATE_PER_IP_PER_MIN and MAPS_RATE_PER_APP_PER_MIN. A non-numeric or <= 0 value uses the default.
+export const RATE_LIMITED = Object.freeze({ maps: 'MAPS', ranker: 'RANKER' });
+export const RATE_DEFAULTS = Object.freeze({ perIpPerMin: 30, perAppPerMin: 120 });
+// One limiter per isolate. The counts are not shared between isolates, and not stored anywhere else.
+const limiter = createLimiter();
 
 export const wrap = (source, data) => ({ untrusted: true, source, data });
 
@@ -205,6 +213,23 @@ export function summaryOf(cap, input) {
   return line.slice(0, 300);
 }
 
+// A 429 when a RATE_LIMITED connector's call is over its per-IP or per-app limit for this minute; null otherwise.
+// Checks the client IP (ctx.ip, from cf-connecting-ip) first, then the app (or the login when no app is named).
+function rateLimitFor(ctx, claims, connector) {
+  if (!Object.hasOwn(RATE_LIMITED, connector)) return null;
+  const prefix = RATE_LIMITED[connector];
+  const env = ctx.env || {};
+  const perIp = parseLimit(env[`${prefix}_RATE_PER_IP_PER_MIN`], RATE_DEFAULTS.perIpPerMin);
+  const perApp = parseLimit(env[`${prefix}_RATE_PER_APP_PER_MIN`], RATE_DEFAULTS.perAppPerMin);
+  const lim = (ctx.deps && ctx.deps.rateLimiter) || limiter;
+  const over = (v) => ({ status: 429, body: { error: 'rate limited' }, headers: { 'retry-after': String(v.retryAfterSeconds) } });
+  const byIp = lim.check(`ip:${ctx.ip || 'unknown'}:${connector}`, perIp);
+  if (!byIp.ok) return over(byIp);
+  const byApp = lim.check(`app:${claims.app || claims.login || 'unknown'}:${connector}`, perApp);
+  if (!byApp.ok) return over(byApp);
+  return null;
+}
+
 // The one path for every action, used by /api/call and by the MCP "call" tool.
 // claims: {login, app, scopes}. Returns {status, body}.
 export async function runCall(ctx, claims, connector, action, args) {
@@ -226,6 +251,9 @@ export async function runCall(ctx, claims, connector, action, args) {
   vaultKey(env); // a missing VAULT_KEY is 503 for every call, never an empty key
   // Neither an adapter nor an mcpTool (nor a generic GET): the action is not wired yet.
   if (!transportOf(desc, cap)) return { status: 501, body: { error: 'not wired yet' } };
+
+  const limited = rateLimitFor(ctx, claims, connector);
+  if (limited) return limited;
 
   if (cap.access === 'read') {
     if (mentionsMutation(input)) return { status: 400, body: { error: 'mutation_refused' } };
