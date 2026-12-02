@@ -23,6 +23,8 @@ const MUTATION = /\b(mutation|subscription)\b/i;
 const ACCESS_SCOPES = { read: 'read', write: 'write', spend: 'spend' };
 const HTTP_GET = /^GET (https:\/\/\S+)$/;
 const HTTP_RESULT_LIMIT = 200_000;
+// The generic GET transport gives the upstream this long to answer; past it the caller gets a 504, never a hang.
+const HTTP_TIMEOUT_MS = 10000;
 
 // Keyless public connectors (ADR 0107): their calls are rate limited per client IP and per app. Value: the env prefix
 // of the limits, e.g. MAPS_RATE_PER_IP_PER_MIN and MAPS_RATE_PER_APP_PER_MIN. A non-numeric or <= 0 value uses the default.
@@ -239,8 +241,16 @@ async function runHttp(ctx, desc, cap, input) {
   if (bad) return { status: 400, body: { error: 'args', message: bad } };
   let r;
   try {
-    r = await ctx.deps.fetch(filled.url, { method: 'GET', headers: { accept: 'application/json' }, redirect: 'manual' });
-  } catch {
+    r = await ctx.deps.fetch(filled.url, {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+    });
+  } catch (e) {
+    if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) {
+      return { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
+    }
     return { status: 502, body: { error: 'upstream', message: 'upstream unreachable' } };
   }
   if (!r.ok) {
@@ -255,7 +265,13 @@ async function runHttp(ctx, desc, cap, input) {
     if (PASS_THROUGH_STATUS.has(r.status)) return { status: r.status, body: { error: 'upstream', message } };
     return { status: 502, body: { error: 'upstream', message } };
   }
-  const text = (await r.text()).slice(0, HTTP_RESULT_LIMIT);
+  let text;
+  try {
+    text = (await r.text()).slice(0, HTTP_RESULT_LIMIT);
+  } catch {
+    // The body stream failed mid-read (a reset, a timeout): an upstream problem, answered as a 502 and never a thrown error.
+    return { status: 502, body: { error: 'upstream', message: 'upstream body unreadable' } };
+  }
   let data;
   try {
     data = JSON.parse(text);
@@ -293,12 +309,15 @@ const guestMayRun = (desc, cap) => desc.kind === 'none' && cap.access === 'read'
 
 // A readable line for the person who approves a write or spend: the capability's summary template with {name} filled from the args.
 // Args are the caller's own text, so each value is cut short; a missing value shows as "?". Null when the capability has no template.
+// Controls (C0, DEL, C1), bidi overrides and isolates, line separators and zero-width characters: shown as spaces in an approval line.
+const UNSAFE_SUMMARY_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2028\u2029\u2060\u2066-\u2069\ufeff]/g;
+
 export function summaryOf(cap, input) {
   if (typeof cap.summary !== 'string' || !cap.summary) return null;
   const line = cap.summary.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, key) => {
     const v = input[key];
     // Control characters become spaces, so an arg cannot break the approval line in two.
-    return v === undefined || v === null || typeof v === 'object' ? '?' : String(v).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 80);
+    return v === undefined || v === null || typeof v === 'object' ? '?' : String(v).replace(UNSAFE_SUMMARY_CHARS, ' ').slice(0, 80);
   });
   return line.slice(0, 300);
 }
@@ -403,8 +422,10 @@ function adapterSummaryOf(connector, action, input) {
   const adapter = adapterOf(connector);
   if (!adapter || typeof adapter.approvalSummary !== 'function') return null;
   const line = adapter.approvalSummary(action, input);
-  // Cut by code points so an emoji straddling the 500-character line is not split into a lone surrogate.
-  return typeof line === 'string' && line ? Array.from(line).slice(0, 500).join('') : null;
+  if (typeof line !== 'string' || !line) return null;
+  // Unsafe characters (controls, bidi overrides, zero-width) become spaces first, then the line is cut by code points so an emoji
+  // straddling the 500-character line is not split into a lone surrogate.
+  return Array.from(line.replace(UNSAFE_SUMMARY_CHARS, ' ')).slice(0, 500).join('');
 }
 
 // The adapter's normalized args for a write, or the args unchanged when the adapter has no normalizeArgs.
