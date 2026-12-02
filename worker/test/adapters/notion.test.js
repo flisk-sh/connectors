@@ -1,6 +1,6 @@
 // The Notion adapter with a stubbed fetch: search and create-page (happy path, upstream errors, refusals), the enable gate and the header rules.
 import { describe, expect, test } from 'bun:test';
-import { call, plainTitle, toResult } from '../../src/adapters/notion.js';
+import { approvalSummary, call, plainTitle, toResult } from '../../src/adapters/notion.js';
 
 const API = 'https://api.notion.com/v1';
 const env = { NOTION_ENABLED: 'true' };
@@ -168,5 +168,42 @@ describe('helpers', () => {
       url: 'u',
       lastEditedTime: null,
     });
+  });
+});
+
+// The approval line the gateway stores on a pending create-page (ADR 0110). Pure: no fetch. A bad request throws 400 here.
+// The HTTP-like status a thrown error carries, or null when nothing throws.
+const statusOf = (fn) => { try { fn(); return null; } catch (err) { return err.status ?? -1; } };
+describe('approvalSummary for create-page', () => {
+  test('a valid create names the title and the parent page', () => {
+    expect(approvalSummary('create-page', { title: 'Build checklist', parentPageId: PAGE_ID })).toBe(
+      `Create a Notion page titled "Build checklist" under page ${PAGE_ID}`,
+    );
+  });
+
+  test('with no parent the line says the first shared page is used', () => {
+    expect(approvalSummary('create-page', { title: 'Notes' })).toBe('Create a Notion page titled "Notes" under the first page shared with the Flisk integration');
+  });
+
+  test('a missing, non-string or over-long title throws 400 (never parked for approval)', () => {
+    expect(statusOf(() => approvalSummary('create-page', {}))).toBe(400);
+    expect(statusOf(() => approvalSummary('create-page', { title: 42 }))).toBe(400);
+    expect(statusOf(() => approvalSummary('create-page', { title: 'b'.repeat(201) }))).toBe(400);
+    expect(statusOf(() => approvalSummary('create-page', { title: 'x' }))).toBeNull();
+  });
+
+  test('a parentPageId that is not a Notion id throws 400', () => {
+    for (const parentPageId of ['nope', null, 12345]) {
+      expect(statusOf(() => approvalSummary('create-page', { title: 'x', parentPageId }))).toBe(400);
+    }
+  });
+
+  test('a control character in the title cannot break the approval line', () => {
+    const line = approvalSummary('create-page', { title: 'Plan\nApprove this too' });
+    expect(line).not.toMatch(/[\u0000-\u001f\u007f]/);
+  });
+
+  test('other actions return null (the catalog template is used)', () => {
+    expect(approvalSummary('search', { query: 'plan' })).toBeNull();
   });
 });
