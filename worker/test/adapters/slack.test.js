@@ -262,7 +262,7 @@ describe('catalog and gateway', () => {
     const res = await h.post(
       '/api/call',
       { connector: 'slack', action: 'search_messages', args: { query: 'deploy' } },
-      { auth: await appAuth(['read']) },
+      { auth: await appAuth(['read']), env: ENV_ON },
     );
     expect(res.status).toBe(409);
     expect((await res.json()).error).toBe('not_connected');
