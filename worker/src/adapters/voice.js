@@ -16,6 +16,9 @@ export const MAX_SPEAK = 1200;
 // The most mp3 bytes one ask may collect from upstream. A 1200-character text is well under this; anything above is a
 // misbehaving or hostile upstream, so the ask stops and the caller gets a 502 instead of an unbounded base64 body.
 export const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
+// The whole-ask cap for speak. A 1200-character text takes about 77 s to speak (measured), so 60 s cut the end off
+// long replies; 120 s fits the largest text with room to spare.
+export const SPEAK_TOTAL_MS = 120000;
 const WSS = 'wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1';
 const HEADERS = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0',
@@ -89,6 +92,11 @@ export async function askOnce(words, lang, open, totalMs, openMs = OPEN_MS) {
     let overflow = false;
     let chain = Promise.resolve();
     let done = false;
+    // complete: turn.end arrived, so the audio is the whole answer. Anything else (the whole-ask cap, a dropped socket)
+    // leaves a clip that is cut short, and the caller must hear that as an error instead of a silent truncation.
+    let complete = false;
+    let timedOut = false;
+    let ending = false;
     const finish = () => {
       if (done) return;
       done = true;
@@ -97,17 +105,27 @@ export async function askOnce(words, lang, open, totalMs, openMs = OPEN_MS) {
       if (overflow) return reject(Object.assign(new Error('the voice service sent too much audio'), { status: 502 }));
       const size = chunks.reduce((n, c) => n + c.length, 0);
       if (!size) return reject(new Error('the voice service sent no audio'));
+      if (!complete) {
+        return reject(timedOut
+          ? Object.assign(new Error('the voice service did not finish in time'), { status: 504 })
+          : Object.assign(new Error('the voice service closed before the answer ended'), { status: 502 }));
+      }
       const out = new Uint8Array(size);
       let at = 0;
       for (const c of chunks) { out.set(c, at); at += c.length; }
       resolve(out);
     };
     // Frames still being read finish first, then the answer is final.
-    const end = () => { chain.then(finish, finish); };
-    const timer = setTimeout(end, left);
+    const end = () => {
+      if (ending) return;
+      ending = true;
+      chain.then(finish, finish);
+    };
+    // The whole-ask cap: running out of time before turn.end is an incomplete answer, not a finished one.
+    const timer = setTimeout(() => { if (!ending) timedOut = true; end(); }, left);
     sock.addEventListener('message', (e) => {
       if (typeof e.data === 'string') {
-        if (e.data.includes('Path:turn.end')) end();
+        if (e.data.includes('Path:turn.end')) { complete = true; end(); }
         return;
       }
       // A frame that does not parse is skipped alone: a throw here would reject the chain and drop every later frame.
@@ -139,7 +157,7 @@ export async function askOnce(words, lang, open, totalMs, openMs = OPEN_MS) {
 
 // Hedged (ADR 0111, chat's speakStream): when no answer has come 'hedgeMs' after the first ask, a second ask goes out on a
 // new connection; when the first ask fails, the second goes out at once. The first answer that comes back wins.
-export function speakBytes(text, lang = '', { open, hedgeMs = 800, totalMs = 60000, openMs = OPEN_MS } = {}) {
+export function speakBytes(text, lang = '', { open, hedgeMs = 800, totalMs = SPEAK_TOTAL_MS, openMs = OPEN_MS } = {}) {
   const words = String(text || '').trim();
   if (!words) return Promise.reject(new Error('nothing to say'));
   return new Promise((resolve, reject) => {
@@ -185,7 +203,7 @@ export async function call({ action, args, fetch: fetchImpl, ...rest }) {
   if (LONE_SURROGATE.test(text)) throw badInput('text must be valid unicode');
   const lang = typeof input.lang === 'string' ? input.lang.slice(0, 2).toLowerCase() : '';
   const open = rest.open || ((url) => openSocket(url, fetchImpl));
-  const bytes = await speakBytes(text, lang, { open });
+  const bytes = await speakBytes(text, lang, { open, totalMs: SPEAK_TOTAL_MS });
   if (bytes.length < 500) throw Object.assign(new Error('the voice service sent no audio'), { status: 502 });
   return { mime: 'audio/mpeg', base64: toBase64(bytes) };
 }

@@ -1,6 +1,6 @@
 // The voice adapter (Edge read-aloud) with an injected socket opener: SSML, voices, the token, the hedge and refusals.
 import { describe, expect, test } from 'bun:test';
-import { call, speakBytes, ssml, voiceFor, VOICE, RATE, MAX_SPEAK } from '../../src/adapters/voice.js';
+import { call, speakBytes, ssml, voiceFor, VOICE, RATE, MAX_SPEAK, SPEAK_TOTAL_MS } from '../../src/adapters/voice.js';
 import { secMsGec } from '../../src/sec-ms-gec.js';
 
 // A socket that behaves like Edge's: 'audio' answers the SSML with one audio frame and turn.end; 'silent' never answers.
@@ -200,6 +200,39 @@ describe('call (the gateway entry point)', () => {
     await expect(call({ action: 'speak', args: { text: 'ab\udc00cd' }, fetch, open })).rejects.toMatchObject({ status: 400, message: 'text must be valid unicode' });
     await expect(call({ action: 'speak', args: { text: 'ab\ud83d\ude00cd' }, fetch, open: async () => (calls.push(1), socket('audio', new Uint8Array(600).fill(7))) })).resolves.toMatchObject({ mime: 'audio/mpeg' });
     expect(calls).toHaveLength(1);
+  });
+});
+
+// A socket that sends one audio frame for the SSML and then never sends turn.end (a slow or cut-off answer).
+function partialSocket(bytes, { closeAfter = false } = {}) {
+  const listeners = {};
+  const emit = (type, ev) => (listeners[type] || []).forEach((fn) => fn(ev));
+  return {
+    addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+    send(msg) {
+      if (!msg.includes('Path:ssml')) return;
+      queueMicrotask(() => {
+        emit('message', { data: frame('Path:audio', bytes) });
+        if (closeAfter) emit('close', {});
+      });
+    },
+    close() { emit('close', {}); },
+  };
+}
+
+describe('an answer that is cut short is an error, never a silently truncated clip', () => {
+  test('the whole-ask cap for speak fits a 1200-character text (120 s)', () => {
+    expect(SPEAK_TOTAL_MS).toBe(120000);
+  });
+
+  test('when the whole-ask cap fires before turn.end, the ask rejects with 504 and does not resolve the partial audio', async () => {
+    await expect(speakBytes('hi', '', { open: async () => partialSocket(new Uint8Array(600).fill(7)), hedgeMs: 0, totalMs: 40 }))
+      .rejects.toMatchObject({ status: 504 });
+  });
+
+  test('a socket that closes before turn.end is a 502, not a clip', async () => {
+    await expect(call({ action: 'speak', args: { text: 'Hello' }, fetch, open: async () => partialSocket(new Uint8Array(600).fill(7), { closeAfter: true }) }))
+      .rejects.toMatchObject({ status: 502 });
   });
 });
 
