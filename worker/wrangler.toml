@@ -19,11 +19,11 @@ binding = "MAPS"
 service = "flisk-maps"
 
 # citable.flisk.si (citable connector, ADR 0111 step 5) and ranker.flisk.si (ranker connector, ADR 0113). Same zone, so the
-# generic GET transport reaches them through these bindings (worker/src/gateway.js HTTP_BINDINGS). Service names are unverified
-# against the deployed Workers: confirm them on staging before relying on the binding.
+# generic GET transport reaches them through these bindings (worker/src/gateway.js HTTP_BINDINGS). Service names checked
+# against the deployed Workers (citable, flisk-ranker).
 [[services]]
 binding = "CITABLE"
-service = "flisk-citable"
+service = "citable"
 
 [[services]]
 binding = "RANKER"
