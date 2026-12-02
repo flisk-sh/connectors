@@ -209,3 +209,11 @@ test('ADR 0111 says studio has a path-only http line and the studio.js adapter, 
   assert.ok(!/`studio` and `grow` have no `http` and no adapter/.test(contract), 'ADR 0111 contract still says studio has no http and no adapter');
   assert.ok(/`grow` has no `http` and no adapter/.test(contract), 'ADR 0111 contract keeps grow with no http and no adapter');
 });
+test('public is allowed only on a read of a kind platform connector', () => {
+  const platform = { ...good, service: 'x', kind: 'platform', auth: 'fleet-key', platformEnv: ['FLEET_SERVICE_SECRET'] };
+  const pub = (extra) => ({ ...platform, capabilities: [{ ...good.capabilities[0], http: 'GET /v1/prices', input: {}, ...extra }] });
+  assert.deepEqual(problems('x.json', pub({ public: true })), []);
+  assert.ok(problems('x.json', { ...withAction({ public: true }) }).some((p) => /public is only true/.test(p)));
+  assert.ok(problems('x.json', pub({ public: true, access: 'write', http: 'POST /v1/prices' })).some((p) => /public is only true/.test(p)));
+  assert.ok(problems('x.json', pub({ public: 'yes' })).some((p) => /public is only true/.test(p)));
+});
