@@ -350,7 +350,8 @@ function adapterSummaryOf(connector, action, input) {
   const adapter = adapterOf(connector);
   if (!adapter || typeof adapter.approvalSummary !== 'function') return null;
   const line = adapter.approvalSummary(action, input);
-  return typeof line === 'string' && line ? line.slice(0, 500) : null;
+  // Cut by code points so an emoji straddling the 500-character line is not split into a lone surrogate.
+  return typeof line === 'string' && line ? Array.from(line).slice(0, 500).join('') : null;
 }
 
 // POST /api/pending/<id>/approve: runs the stored call once. Expired (>10 min) or used: 410.

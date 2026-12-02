@@ -97,9 +97,13 @@ async function tokenCall(desc, fetchImpl, body) {
   return {
     access_token: t.access_token,
     refresh_token: typeof t.refresh_token === 'string' ? t.refresh_token : '',
-    expires_in: Number.isSafeInteger(t.expires_in) && t.expires_in > 0 ? t.expires_in : 3600,
+    // Absent expires_in means the provider issues a non-expiring token (GitHub OAuth apps): null, not a default.
+    expires_in: Number.isSafeInteger(t.expires_in) && t.expires_in > 0 ? t.expires_in : null,
   };
 }
+
+// The stored expiry: an epoch-seconds number when the provider said how long the token lives, else null.
+const expiryOf = (now, tokens) => (tokens.expires_in == null ? null : now + tokens.expires_in);
 
 export function exchangeCode(desc, { fetchImpl, code, verifier }) {
   const body = new URLSearchParams({
@@ -207,7 +211,7 @@ export async function callback(req, ctx, desc) {
     env,
     pending.login,
     desc.name,
-    { access: tokens.access_token, refresh: tokens.refresh_token, expires: now + tokens.expires_in },
+    { access: tokens.access_token, refresh: tokens.refresh_token, expires: expiryOf(now, tokens) },
     now,
   );
   back.searchParams.set('connected', desc.name);
@@ -223,7 +227,10 @@ export async function accessToken(ctx, desc, login, { force = false } = {}) {
   if (!loaded || !loaded.grant) throw new ConnectionError('not_connected');
   if (loaded.row.status === 'needs_reconnect') throw new ConnectionError('needs_reconnect');
   const now = deps.now();
-  if (!force && loaded.grant.expires - now > REFRESH_MARGIN_SECONDS) return loaded.grant.access;
+  // Refresh only when there is something to refresh with and a known expiry is near. A grant with no
+  // expiry (null) or no refresh token keeps its access token: the provider decides whether it still works.
+  const expiresSoon = typeof loaded.grant.expires === 'number' && loaded.grant.expires - now <= REFRESH_MARGIN_SECONDS;
+  if (!force && !(expiresSoon && loaded.grant.refresh)) return loaded.grant.access;
 
   const expected = loaded.row.refresh_version;
   const won = await claimRefresh(db, login, desc.name, expected);
@@ -250,7 +257,7 @@ export async function accessToken(ctx, desc, login, { force = false } = {}) {
     {
       access: tokens.access_token,
       refresh: tokens.refresh_token || loaded.grant.refresh,
-      expires: now + tokens.expires_in,
+      expires: expiryOf(now, tokens),
     },
     now,
   );
