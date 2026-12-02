@@ -64,6 +64,19 @@ describe('find_place', () => {
     expect(await call({ action: 'find_place', args: { name: 'Nowhereville' }, env, fetch: s.fetch })).toBeNull();
   });
 
+  test('a name that ends in an emoji or another astral character is not an error', async () => {
+    // Shortening by UTF-16 code units splits the surrogate pair; encodeURIComponent throws on the lone half.
+    for (const name of ['Kyiv\u{1F600}', 'Odesa\u{1F600}', '\u{1F327}\uFE0F\u{1F327}\uFE0F\u{1F327}\uFE0F']) {
+      const s = stub({ [GEO]: () => ({ results: [] }) });
+      await expect(call({ action: 'find_place', args: { name }, env, fetch: s.fetch })).resolves.toBeNull();
+    }
+  });
+
+  test('a name with a lone surrogate is answered null, not an error', async () => {
+    const s = stub({ [GEO]: () => ({ results: [] }) });
+    expect(await call({ action: 'find_place', args: { name: 'Kyiv\uD83D' }, env, fetch: s.fetch })).toBeNull();
+  });
+
   test('a name that is empty or longer than 120 characters is refused 400', async () => {
     const s = stub({});
     await expect(call({ action: 'find_place', args: { name: '' }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
@@ -149,6 +162,22 @@ describe('forecast', () => {
   test('an upstream that gives no forecast is a 502', async () => {
     const fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
     await expect(call({ action: 'forecast', args: { latitude: 5, longitude: 5 }, env, fetch })).rejects.toMatchObject({ status: 502 });
+  });
+
+  test('a partial upstream (daily arrays missing) is the same 502, never a raw engine error', async () => {
+    const partial = [
+      { current: {}, daily: { time: ['2026-12-02'] } },
+      { current: forecastBody.current, daily: { time: ['2026-12-02'], temperature_2m_min: [1], temperature_2m_max: [9], precipitation_probability_max: [20] } },
+      { current: forecastBody.current, daily: { time: ['2026-12-02'], temperature_2m_min: [1], temperature_2m_max: [9], weather_code: [2] } },
+      { current: forecastBody.current, daily: { time: ['2026-12-02'], temperature_2m_min: 'x', temperature_2m_max: [9], precipitation_probability_max: [20], weather_code: [2] } },
+    ];
+    for (const body of partial) {
+      clearWeatherCache();
+      const fetch = async () => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+      const err = await call({ action: 'forecast', args: { latitude: 5, longitude: 5 }, env, fetch }).catch((e) => e);
+      expect(err.status).toBe(502);
+      expect(err.message).toBe('the weather service did not answer');
+    }
   });
 
   test('WEATHER_URL from platform env is used when https; a plain http value is ignored', async () => {

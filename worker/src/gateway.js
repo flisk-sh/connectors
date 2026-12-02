@@ -10,8 +10,9 @@
 
 import { encodeUtf8, bytesToB64url } from './base64url.js';
 import { ConnectionError, accessToken } from './oauth.js';
-import { runTool } from './upstream.js';
+import { runTool, toolFailure } from './upstream.js';
 import { listConnections } from './connections.js';
+import { publicCapabilities } from './catalog.js';
 import { json, NO_STORE, SIGN_IN } from './http.js';
 import { loadGrant, markNeedsReconnect, vaultKey } from './vault.js';
 import { ADAPTERS } from './adapters.generated.js';
@@ -55,6 +56,13 @@ function mentionsMutation(value) {
   if (Array.isArray(value)) return value.some(mentionsMutation);
   if (value && typeof value === 'object') return Object.values(value).some(mentionsMutation);
   return false;
+}
+
+// A read whose caller can send a query document: a GraphQL capability, or any transport but the pinned GET (http).
+// The GET path is fixed by the catalog (ADR 0004), so its args (for example a page URL) are not scanned.
+function canCarryDocument(cap, transport) {
+  if (cap.graphql === true || (cap.input && typeof cap.input.operation === 'string')) return true;
+  return transport !== 'http';
 }
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -102,6 +110,16 @@ async function userToken(ctx, desc, login, opts = {}) {
   if (!loaded || !loaded.grant) throw new ConnectionError('not_connected');
   if (loaded.row.status === 'needs_reconnect') throw new ConnectionError('needs_reconnect');
   return loaded.grant.access;
+}
+
+// The refusal a call would get now for want of a connection, or null when it can run. Same checks as userToken, but it
+// never refreshes a token: a write or spend asks for approval only when the approved run can get past this point.
+async function connectionRefusal(ctx, desc, cap, login) {
+  if (!usesUserToken(desc) || cap.needsToken === false) return null;
+  const loaded = await loadGrant(ctx.db, ctx.env, login, desc.name);
+  if (!loaded || !loaded.grant) return 'not_connected';
+  if (loaded.row.status === 'needs_reconnect') return 'needs_reconnect';
+  return null;
 }
 
 // Runs an upstream MCP read with the connector's token, refreshing once when upstream answers 401.
@@ -153,18 +171,28 @@ async function runAdapter(ctx, desc, cap, login, input, { force = false } = {}) 
   }
 }
 
-// Fills {param} placeholders of a catalog URL from args, URL-encoded. Missing: {missing: name}.
+// A string holding an unpaired UTF-16 surrogate: encodeURIComponent throws on it, and it is the caller's bad input.
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+// Fills {param} placeholders of a catalog URL from args, URL-encoded. Missing: {missing: name}. Not valid text: {invalid: name}.
 export function fillUrl(template, args) {
   let missing = null;
+  let invalid = null;
   const url = template.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, key) => {
     const v = args[key];
     if (v === undefined || v === null || typeof v === 'object' || String(v) === '') {
       missing = missing || key;
       return '';
     }
+    if (LONE_SURROGATE.test(String(v))) {
+      invalid = invalid || key;
+      return '';
+    }
     return encodeURIComponent(String(v));
   });
-  return missing ? { missing } : { url };
+  if (missing) return { missing };
+  if (invalid) return { invalid };
+  return { url };
 }
 
 // A catalog capability may list the values a parameter takes in "enums" ({param: [values]}). A value outside its list is the
@@ -196,9 +224,11 @@ const PASS_THROUGH_STATUS = new Set([400, 404, 422]);
 
 async function runHttp(ctx, desc, cap, input) {
   const template = httpUrlOf(cap);
-  const filled = fillUrl(template, withDefaults(cap, input));
+  const merged = withDefaults(cap, input);
+  const filled = fillUrl(template, merged);
   if (filled.missing) return { status: 400, body: { error: 'args', message: `missing ${filled.missing}` } };
-  const bad = enumError(cap, input);
+  if (filled.invalid) return { status: 400, body: { error: 'args', message: `${filled.invalid} is not valid text` } };
+  const bad = enumError(cap, merged);
   if (bad) return { status: 400, body: { error: 'args', message: bad } };
   let r;
   try {
@@ -228,6 +258,12 @@ async function runHttp(ctx, desc, cap, input) {
   return { status: 200, body: { result: wrap(desc.name, data) } };
 }
 
+// True when the connector's adapter marks the action internal-only (INTERNAL_ONLY): the gateway never runs or parks it.
+export function internalOnly(connector, action) {
+  const adapter = adapterOf(connector);
+  return !!adapter && adapter.INTERNAL_ONLY instanceof Set && adapter.INTERNAL_ONLY.has(action);
+}
+
 // Runs one action now through its transport. Returns {status, body}; may throw ConnectionError.
 async function execute(ctx, desc, cap, login, input) {
   const transport = transportOf(desc, cap);
@@ -236,6 +272,8 @@ async function execute(ctx, desc, cap, login, input) {
   if (transport === 'mcp') {
     const out = await readUpstream(ctx, desc, cap, login, input);
     if (out.error) return { status: 502, body: { error: 'upstream', message: out.error } };
+    const failure = toolFailure(out.result);
+    if (failure !== null) return { status: 502, body: { error: 'upstream', message: failure } };
     return { status: 200, body: { result: wrap(desc.name, out.result) } };
   }
   return { status: 501, body: { error: 'not wired yet' } };
@@ -295,13 +333,16 @@ export async function runCall(ctx, claims, connector, action, args) {
 
   vaultKey(env); // a missing VAULT_KEY is 503 for every call, never an empty key
   // Neither an adapter nor an mcpTool (nor a generic GET): the action is not wired yet.
-  if (!transportOf(desc, cap)) return { status: 501, body: { error: 'not wired yet' } };
+  const transport = transportOf(desc, cap);
+  if (!transport) return { status: 501, body: { error: 'not wired yet' } };
+  // Internal-only actions (e.g. the App's own writes) never run or park for a caller: nothing a requester approves can check them.
+  if (internalOnly(connector, action)) return { status: 403, body: { error: 'internal_only' } };
 
   const limited = rateLimitFor(ctx, claims, connector);
   if (limited) return limited;
 
   if (cap.access === 'read') {
-    if (mentionsMutation(input)) return { status: 400, body: { error: 'mutation_refused' } };
+    if (canCarryDocument(cap, transport) && mentionsMutation(input)) return { status: 400, body: { error: 'mutation_refused' } };
     try {
       return await execute(ctx, desc, cap, claims.login, input);
     } catch (err) {
@@ -318,11 +359,16 @@ export async function runCall(ctx, claims, connector, action, args) {
     if (err && err.status === 400) return { status: 400, body: { error: 'args', message: String(err.message || '').slice(0, 200) } };
     throw err;
   }
+  // Refused up front, the same as a read: nobody is asked to approve a call that cannot run (it would burn the pending row).
+  const refused = await connectionRefusal(ctx, desc, cap, claims.login);
+  if (refused) return refusedBody(refused);
+  // The adapter's normalized args are what is stored, hashed and later run, so the approval matches the call.
+  const stored = normalizedArgsOf(connector, action, input);
   const id = bytesToB64url(crypto.getRandomValues(new Uint8Array(18)));
-  const argsJson = canonicalJson(input);
+  const argsJson = canonicalJson(stored);
   const argsHash = await sha256Hex(argsJson);
   await insertPending(db, [id, claims.login, claims.app, connector, action, argsJson, argsHash, deps.now()], summary);
-  return { status: 202, body: { pending: { id, connector, action, args: input, summary } } };
+  return { status: 202, body: { pending: { id, connector, action, args: stored, summary } } };
 }
 
 // migrations/0002_pending_summary.sql adds pending.summary, and nothing runs it on deploy. A worker deployed before that migration
@@ -350,7 +396,15 @@ function adapterSummaryOf(connector, action, input) {
   const adapter = adapterOf(connector);
   if (!adapter || typeof adapter.approvalSummary !== 'function') return null;
   const line = adapter.approvalSummary(action, input);
-  return typeof line === 'string' && line ? line.slice(0, 500) : null;
+  // Cut by code points so an emoji straddling the 500-character line is not split into a lone surrogate.
+  return typeof line === 'string' && line ? Array.from(line).slice(0, 500).join('') : null;
+}
+
+// The adapter's normalized args for a write, or the args unchanged when the adapter has no normalizeArgs.
+function normalizedArgsOf(connector, action, input) {
+  const adapter = adapterOf(connector);
+  if (!adapter || typeof adapter.normalizeArgs !== 'function') return input;
+  return adapter.normalizeArgs(action, input) ?? input;
 }
 
 // POST /api/pending/<id>/approve: runs the stored call once. Expired (>10 min) or used: 410.
@@ -372,6 +426,11 @@ export async function approvePending(ctx, claims, id) {
     .run();
   const changed = claimed && claimed.meta ? claimed.meta.changes : (claimed && claimed.changes) || 0;
   if (changed !== 1) return { status: 410, body: { error: 'expired_or_used' } };
+  // A row parked before an action became internal-only is refused here, and never reaches the adapter.
+  if (internalOnly(row.connector, row.action)) {
+    await db.prepare("UPDATE pending SET status = 'failed' WHERE id = ?").bind(id).run();
+    return { status: 403, body: { error: 'internal_only' } };
+  }
 
   if ((await sha256Hex(row.args_json)) !== row.args_hash) {
     await db.prepare("UPDATE pending SET status = 'failed' WHERE id = ?").bind(id).run();
@@ -448,7 +507,7 @@ async function toolCall(ctx, claims, name, args) {
         name: desc.name,
         kind: desc.kind,
         title: desc.title || desc.service || desc.name,
-        actions: (Array.isArray(desc.capabilities) ? desc.capabilities : [])
+        actions: publicCapabilities(desc)
           .filter((c) => c.returnsSecret !== true)
           .map(({ id, title, does, access, input }) => ({ id, title, does, access, input: input || {} })),
       },

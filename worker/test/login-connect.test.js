@@ -6,6 +6,7 @@ import { CATALOG } from '../src/catalog.generated.js';
 import { COMMERCE_BASE } from '../src/adapters/commerce.js';
 import { signAppToken } from '../src/app-token.js';
 import { isLoginBrokered } from '../src/login-connect.js';
+import { saveGrant } from '../src/vault.js';
 import { appAuth, ENV, harness, NOW, SECRETS, URL_BASE } from './support.js';
 
 const NAME = 'commerce';
@@ -25,6 +26,9 @@ function proxy() {
 }
 
 const harnessFor = (fetch) => harness({ catalog: createCatalog(CATALOG), fetch });
+
+// The stored commerce grant for alice: a cart write is refused up front without one, so the approval tests need it.
+const seedGrant = (h) => saveGrant(h.db, ENV, 'alice', NAME, { access: GRANT, refresh: '', expires: null }, NOW);
 
 // login signs its own token for the consenting login with the "login" app secret. Chat's secret is not a login secret.
 const LOGIN_SECRET = 'login-secret-value';
@@ -202,6 +206,7 @@ describe('a cart write waits for an approval that says what it does', () => {
   test('cart_add_line answers 202 with a readable summary built from its args', async () => {
     const p = proxy();
     const h = harnessFor(p.fetch);
+    await seedGrant(h);
     const res = await h.post(
       '/api/call',
       { connector: NAME, action: 'cart_add_line', args: { cartId: 'cart-1', variantId: 'v1', quantity: 2 } },
@@ -215,6 +220,7 @@ describe('a cart write waits for an approval that says what it does', () => {
 
   test('cart_create has its own approval line, and a cart_add_line missing an arg is refused 400 before it is parked', async () => {
     const h = harnessFor(proxy().fetch);
+    await seedGrant(h);
     const res = await h.post('/api/call', { connector: NAME, action: 'cart_create', args: {} }, { auth: await appAuth(['read', 'write']) });
     expect((await res.json()).pending.summary).toBe("Create a new empty cart on the shop's Thor store");
     const line = await h.post('/api/call', { connector: NAME, action: 'cart_add_line', args: { cartId: 'c' } }, { auth: await appAuth(['read', 'write']) });
