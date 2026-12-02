@@ -121,9 +121,11 @@ async function readUpstream(ctx, desc, cap, login, args) {
 
 // An adapter call. The adapter may throw an Error with status 400 (bad input) or 401 (token refused).
 // A refused token is refreshed once (oauth), then the connection needs a reconnect.
+// A capability with needsToken: false makes no call upstream (e.g. google-drive open_drive), so it runs with no token and needs no connection.
 async function runAdapter(ctx, desc, cap, login, input, { force = false } = {}) {
   const adapter = adapterOf(desc.name);
-  const token = usesUserToken(desc) ? await userToken(ctx, desc, login, { force }) : null;
+  const needsToken = usesUserToken(desc) && cap.needsToken !== false;
+  const token = needsToken ? await userToken(ctx, desc, login, { force }) : null;
   try {
     const data = await adapter.call({
       action: cap.id,
