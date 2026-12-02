@@ -414,6 +414,35 @@ describe('read (a public page or feed, with the private-address guard)', () => {
     expect(calls).toEqual(['https://example.com/go']);
   });
 
+  test('read refuses a name whose only address is an IPv4-mapped loopback', async () => {
+    let calls = 0;
+    const fetch = async () => { calls++; return html('x'); };
+    for (const ip of ['::ffff:7f00:1', '::ffff:a9fe:a9fe', '::7f00:1', '64:ff9b::7f00:1']) {
+      await expect(call({ action: 'read', args: { url: 'https://rebind.example.org/' }, env: {}, fetch, resolve: async () => [ip] })).rejects.toMatchObject({ status: 400 });
+    }
+    expect(calls).toBe(0);
+  });
+
+  test('read refuses a redirect hop to such a name', async () => {
+    const calls = [];
+    const fetch = async (u) => {
+      calls.push(String(u));
+      return new Response(null, { status: 302, headers: { location: 'https://hop-bad.example.org/' } });
+    };
+    const resolve = async (name) => (name === 'hop-bad.example.org' ? ['::ffff:a9fe:a9fe'] : ['93.184.216.34']);
+    await expect(call({ action: 'read', args: { url: 'https://example.com/go' }, env: {}, fetch, resolve })).rejects.toMatchObject({ status: 400 });
+    expect(calls).toEqual(['https://example.com/go']);
+  });
+
+  test('isPrivateAddress reads IPv4-mapped, IPv4-compatible, NAT64 and 6to4 forms', () => {
+    for (const ip of ['::ffff:7f00:1', '::ffff:a9fe:a9fe', '::ffff:a00:1', '::7f00:1', '64:ff9b::7f00:1', '64:ff9b::10.0.0.1', '2002:7f00:1::', '::ffff:127.0.0.1', '0:0:0:0:0:ffff:7f00:0001']) {
+      expect([ip, isPrivateAddress(ip)]).toEqual([ip, true]);
+    }
+    for (const ip of ['::ffff:808:808', '64:ff9b::808:808', '2002:5db8:d822::', '::ffff:5db8:d822', '2606:4700::1111']) {
+      expect([ip, isPrivateAddress(ip)]).toEqual([ip, false]);
+    }
+  });
+
   test('a name that cannot be resolved is a 502 and is never fetched', async () => {
     let calls = 0;
     const fetch = async () => { calls++; return html('x'); };
