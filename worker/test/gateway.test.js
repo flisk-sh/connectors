@@ -138,6 +138,20 @@ describe('MCP endpoint', () => {
     expect(unknown.error.code).toBe(-32601);
   });
 
+  test('an empty JSON-RPC batch is one Invalid Request error with status 200, not 202', async () => {
+    const h = harness({ fetch: createUpstream().fetch });
+    const res = await h.post('/mcp', [], { auth: await appAuth(['read']) });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toEqual({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'invalid request' } });
+  });
+
+  test('a batch made only of notifications still answers 202', async () => {
+    const h = harness({ fetch: createUpstream().fetch });
+    const res = await h.post('/mcp', [{ jsonrpc: '2.0', method: 'notifications/initialized' }], { auth: await appAuth(['read']) });
+    expect(res.status).toBe(202);
+  });
+
   test('tools/call list_connections and describe answer inside MCP text content', async () => {
     const h = harness({ fetch: createUpstream().fetch });
     const auth = await appAuth(['read']);

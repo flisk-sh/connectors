@@ -7,7 +7,8 @@
 //   POST /connect/<name>/done?s=<state>  login's form post: field flisk_<connect>_grant (must start with t1.) and
 //                                         field flisk_token (an fa1 token signed with env.APP_SECRETS.login, app "login",
 //                                         naming the login that consented). The token's login must be the starter's login.
-//                                         Needs the state cookie set by start AND the same state. 303 to return.
+//                                         Needs the state cookie set by start AND the same state. 303 to return. The state is
+//                                         single-use: a successful done claims it (connect_states), and a repeat answers 400 state.
 //
 // The state cookie is SameSite=None: login's form post back is cross-site and a Lax cookie would not be sent with it.
 
@@ -90,7 +91,14 @@ export async function loginConnectDone(req, ctx, desc) {
     return new Response(null, { status: 303, headers });
   }
 
+  // Single-use: the first successful done claims the state. INSERT OR IGNORE changes no row when it was already used, so a
+  // repeat (or a concurrent one) is refused before the grant is stored again.
   const now = deps.now();
+  await db.prepare('DELETE FROM connect_states WHERE expires <= ?').bind(now).run();
+  const claimed = await db.prepare('INSERT OR IGNORE INTO connect_states (state, expires) VALUES (?, ?)').bind(pending.state, pending.e).run();
+  const changed = claimed && claimed.meta ? claimed.meta.changes : (claimed && claimed.changes) || 0;
+  if (changed !== 1) return json(400, { error: 'state' });
+
   await saveGrant(db, env, pending.login, desc.name, { access: grant, refresh: '', expires: null }, now);
   back.searchParams.set('connected', desc.name);
   headers.set('location', back.href);

@@ -86,6 +86,18 @@ describe('approvalSummary for the other write actions', () => {
     expect(() => approvalSummary('pod_share', { id: 'p1', port: 0 })).toThrow();
   });
 
+  test('pod_share with a startup over 2000 characters is 400 before anything is parked', () => {
+    const args = { id: 'p1', port: 3000, startup: 'x'.repeat(2001) };
+    expect(() => approvalSummary('pod_share', args)).toThrow();
+    try {
+      approvalSummary('pod_share', args);
+    } catch (err) {
+      expect(err.status).toBe(400);
+      expect(err.message).toBe('startup must be 1 to 2000 characters');
+    }
+    expect(approvalSummary('pod_share', { id: 'p1', port: 3000, startup: 'x'.repeat(2000) })).toBe('Give port 3000 of pod p1 a public link');
+  });
+
   test('a read action has no approval line', () => {
     expect(approvalSummary('pod_list', {})).toBeNull();
     expect(approvalSummary('connections', {})).toBeNull();

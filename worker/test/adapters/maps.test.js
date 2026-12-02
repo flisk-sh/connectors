@@ -182,6 +182,12 @@ describe('day_out', () => {
     expect(cleanDayOut({ near: 'Breda', kids: '3, 7', want: 'swimming,sights' })).toMatchObject({ kids: [3, 7], want: ['swimming', 'sights'] });
   });
 
+  test('a bare scalar kids or want is refused 400, not silently dropped', () => {
+    expect(() => cleanDayOut({ near: 'Breda', kids: 5 })).toThrow(/kids must be ages/);
+    expect(() => cleanDayOut({ near: 'Breda', want: 5 })).toThrow(/want must be a list/);
+    expect(() => cleanDayOut({ near: 'Breda', kids: true })).toThrow(/kids must be ages/);
+  });
+
   test('the base URL may be an https staging override; a plain http one is ignored', async () => {
     const staging = stub({ 'https://staging.example/api/dayout': () => json(dayoutBody) });
     await call({ action: 'day_out', args: { near: 'Breda' }, env: { MAPS_URL: 'https://staging.example' }, fetch: staging.fetch });
@@ -213,6 +219,8 @@ describe('day_out', () => {
       { near: 'Breda', date: SOON.replace(/^\d{4}/, '2099') },
       { near: 'Breda', adults: 99 },
       { near: 'Breda', kids: [3, 18] },
+      { near: 'Breda', kids: 5 },
+      { near: 'Breda', want: 5 },
       { near: 'Breda', km: 7 },
       { near: 'Breda', indoor: 'yes' },
     ];
@@ -313,5 +321,40 @@ describe('MAPS service binding (ADR 0107)', () => {
       expect(out.places[0].name).toBe('Ptuj');
       expect(s.seen[0].url).toBe(MCP);
     }
+  });
+});
+
+// The documented length limits are refusals (400) before any upstream call, never a silent cut. The limits are
+// the catalog's: q 1 to 200, from and to 1 to 120, near 1 to 100. The edge lengths are still accepted.
+describe('documented string lengths are refused, not truncated', () => {
+  const none = () => stub({});
+
+  test('find_place q over 200 characters is a 400 with no upstream call', async () => {
+    const s = none();
+    await expect(call({ action: 'find_place', args: { q: 'P'.repeat(201) }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    expect(s.seen.length).toBe(0);
+  });
+
+  test('directions from or to over 120 characters is a 400 with no upstream call', async () => {
+    const s = none();
+    await expect(call({ action: 'directions', args: { from: 'L'.repeat(121), to: 'Bled' }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    await expect(call({ action: 'directions', args: { from: 'L', to: 'B'.repeat(121) }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    expect(s.seen.length).toBe(0);
+  });
+
+  test('day_out near over 100 characters is a 400 with no upstream call', async () => {
+    const s = none();
+    await expect(call({ action: 'day_out', args: { near: 'B'.repeat(101) }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    expect(s.seen.length).toBe(0);
+  });
+
+  test('the limits are inclusive: 200, 120 and 100 characters are accepted', async () => {
+    const s = stub({
+      [MCP]: () => json(rpc('Route\n1. Go (5 m)', { structuredContent: { places: [] } })),
+      [DAYOUT]: () => json(dayoutBody),
+    });
+    await expect(call({ action: 'find_place', args: { q: 'P'.repeat(200) }, env, fetch: s.fetch })).resolves.toMatchObject({ places: [] });
+    await expect(call({ action: 'directions', args: { from: 'L'.repeat(120), to: 'B'.repeat(120) }, env, fetch: s.fetch })).resolves.toMatchObject({ from: 'L'.repeat(120) });
+    await expect(call({ action: 'day_out', args: { near: 'B'.repeat(100) }, env, fetch: s.fetch })).resolves.toMatchObject({ near: 'Breda' });
   });
 });

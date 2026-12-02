@@ -163,6 +163,18 @@ export function fillUrl(template, args) {
   return missing ? { missing } : { url };
 }
 
+// A catalog capability may list the values a parameter takes in "enums" ({param: [values]}). A value outside its list is the
+// caller's mistake, so it is a 400 args error before any fetch. Returns the message, or null when every listed value is allowed.
+export function enumError(cap, input) {
+  if (!isPlainObject(cap.enums)) return null;
+  for (const [key, values] of Object.entries(cap.enums)) {
+    const v = input[key];
+    if (v === undefined || v === null) continue;
+    if (!Array.isArray(values) || typeof v !== 'string' || !values.includes(v)) return `${key} must be one of ${values.join(', ')}`;
+  }
+  return null;
+}
+
 // The generic GET transport: kind none, a read, the catalog's own URL. Redirects are refused.
 // A capability may declare "defaults": {param: value} for its placeholders. A parameter the caller leaves out (or sends
 // empty) takes its default; a value the caller sends always wins.
@@ -175,17 +187,33 @@ export function withDefaults(cap, input) {
   return out;
 }
 
+// Upstream statuses that are the caller's own input error, passed to the caller unchanged by the generic GET transport.
+const PASS_THROUGH_STATUS = new Set([400, 404, 422]);
+
 async function runHttp(ctx, desc, cap, input) {
   const template = httpUrlOf(cap);
   const filled = fillUrl(template, withDefaults(cap, input));
   if (filled.missing) return { status: 400, body: { error: 'args', message: `missing ${filled.missing}` } };
+  const bad = enumError(cap, input);
+  if (bad) return { status: 400, body: { error: 'args', message: bad } };
   let r;
   try {
     r = await ctx.deps.fetch(filled.url, { method: 'GET', headers: { accept: 'application/json' }, redirect: 'manual' });
   } catch {
     return { status: 502, body: { error: 'upstream', message: 'upstream unreachable' } };
   }
-  if (!r.ok) return { status: 502, body: { error: 'upstream', message: `upstream HTTP ${r.status}` } };
+  if (!r.ok) {
+    // A 400, 404 or 422 means the caller's input was refused upstream, and a 429 is a rate limit: both pass through so the caller
+    // can act on them. Any other upstream failure (5xx, 401, 403, ...) is an upstream problem and stays a 502.
+    const message = `upstream HTTP ${r.status}`;
+    if (r.status === 429) {
+      const retryAfter = r.headers && r.headers.get ? r.headers.get('retry-after') : null;
+      const headers = retryAfter ? { 'retry-after': retryAfter } : undefined;
+      return { status: 429, body: { error: 'upstream', message }, headers };
+    }
+    if (PASS_THROUGH_STATUS.has(r.status)) return { status: r.status, body: { error: 'upstream', message } };
+    return { status: 502, body: { error: 'upstream', message } };
+  }
   const text = (await r.text()).slice(0, HTTP_RESULT_LIMIT);
   let data;
   try {
@@ -220,7 +248,8 @@ export function summaryOf(cap, input) {
   if (typeof cap.summary !== 'string' || !cap.summary) return null;
   const line = cap.summary.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, key) => {
     const v = input[key];
-    return v === undefined || v === null || typeof v === 'object' ? '?' : String(v).slice(0, 80);
+    // Control characters become spaces, so an arg cannot break the approval line in two.
+    return v === undefined || v === null || typeof v === 'object' ? '?' : String(v).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 80);
   });
   return line.slice(0, 300);
 }
@@ -465,6 +494,8 @@ export async function handleMcp(req, ctx, claims) {
     return json(400, rpcError(null, -32700, 'parse error'));
   }
   const batch = Array.isArray(body);
+  // JSON-RPC 2.0: an empty batch is an Invalid Request and gets one error response.
+  if (batch && body.length === 0) return json(200, rpcError(null, -32600, 'invalid request'));
   const replies = [];
   for (const msg of batch ? body : [body]) {
     const reply = await oneMessage(ctx, claims, msg);

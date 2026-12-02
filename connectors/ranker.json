@@ -14,6 +14,9 @@
       "input": {
         "period": "daily, weekly, monthly or yearly"
       },
+      "enums": {
+        "period": ["daily", "weekly", "monthly", "yearly"]
+      },
       "asks": ["what is trending on GitHub this week", "top products gaining stars today"],
       "needsComputer": false
     },
@@ -38,6 +41,9 @@
         "period": "daily, weekly, monthly or yearly; default daily"
       },
       "defaults": {"period": "daily"},
+      "enums": {
+        "period": ["daily", "weekly", "monthly", "yearly"]
+      },
       "asks": ["find a ranked product about invoicing", "search the ranker for CRM tools"],
       "needsComputer": false
     }

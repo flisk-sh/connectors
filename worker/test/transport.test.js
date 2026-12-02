@@ -85,6 +85,23 @@ describe('the generic GET transport', () => {
     expect(calls[0].init.redirect).toBe('manual');
   });
 
+  test('an upstream 400, 404 or 422 is passed through with the same status, so a bad caller input is not reported as a 502', async () => {
+    for (const status of [400, 404, 422]) {
+      const h = harness({ catalog: catalog(), fetch: async () => new Response('bad', { status }) });
+      const res = await h.post('/api/call', { connector: 'probe', action: 'lookup', args: { item: '1', q: 'a' } }, { auth: await appAuth(['read']) });
+      expect(res.status).toBe(status);
+      expect((await res.json()).message).toBe(`upstream HTTP ${status}`);
+    }
+  });
+
+  test('an upstream 429 is a 429 for the caller and forwards Retry-After, not a 502 outage', async () => {
+    const h = harness({ catalog: catalog(), fetch: async () => new Response('slow', { status: 429, headers: { 'retry-after': '12' } }) });
+    const res = await h.post('/api/call', { connector: 'probe', action: 'lookup', args: { item: '1', q: 'a' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('12');
+    expect((await res.json()).message).toBe('upstream HTTP 429');
+  });
+
   test('a missing parameter is a 400 and nothing is fetched', async () => {
     const calls = [];
     const h = harness({ catalog: catalog(), fetch: async (url) => (calls.push(url), json({})) });
@@ -168,6 +185,42 @@ describe('ranker, a kind none read with a relative catalog path, through the gat
     const res = await h.post('/api/call', { connector: 'ranker', action: 'search_products', args: { q: 'ranker', period: 'yearly' } }, { auth: await appAuth(['read']) });
     expect(res.status).toBe(200);
     expect(calls[0]).toBe('https://ranker.flisk.si/api/search?q=ranker&period=yearly');
+  });
+});
+
+describe('ranker, a period outside the catalog list is a 400 args error, not an upstream 502', () => {
+  test('trending with period hourly is refused before the fetch', async () => {
+    const calls = [];
+    const h = harness({
+      catalog: createCatalog(CATALOG),
+      fetch: async (url) => (calls.push(String(url)), json([])),
+    });
+    const res = await h.post('/api/call', { connector: 'ranker', action: 'trending', args: { period: 'hourly' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'args', message: 'period must be one of daily, weekly, monthly, yearly' });
+    expect(calls).toEqual([]);
+  });
+
+  test('search_products with an invalid period is refused before the fetch', async () => {
+    const calls = [];
+    const h = harness({
+      catalog: createCatalog(CATALOG),
+      fetch: async (url) => (calls.push(String(url)), json({})),
+    });
+    const res = await h.post('/api/call', { connector: 'ranker', action: 'search_products', args: { q: 'crm', period: 'hourly' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(400);
+    expect(calls).toEqual([]);
+  });
+
+  test('a listed period still reaches the ranker', async () => {
+    const calls = [];
+    const h = harness({
+      catalog: createCatalog(CATALOG),
+      fetch: async (url) => (calls.push(String(url)), json([])),
+    });
+    const res = await h.post('/api/call', { connector: 'ranker', action: 'trending', args: { period: 'yearly' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(200);
+    expect(calls).toEqual(['https://ranker.flisk.si/api/trending?period=yearly']);
   });
 });
 
