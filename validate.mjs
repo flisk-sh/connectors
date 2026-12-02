@@ -1,6 +1,6 @@
 // Checks every connectors/*.json. Run: node validate.mjs
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const AUTH = ['none', 'login.flisk.si', 'fleet-key', 'host-key', 'github-oauth', 'linear-oauth', 'google-oauth', 'google-api-key', 'notion-oauth', 'github-app', 'slack-oauth'];
@@ -9,6 +9,9 @@ export const ACCESS = ['read', 'write', 'spend'];
 // platform: Flisk's own key, held by that service's vault. none: no auth.
 export const KINDS = ['oauth', 'user-key', 'platform', 'none'];
 // A GraphQL read must name its operation, and the name must not look like a mutation.
+// A connector with no adapter (worker/src/adapters/<name>.js) runs its reads through the generic GET transport, which
+// takes only an absolute https URL. A relative GET path would answer 501 "not wired yet" at run time.
+const hasAdapter = (name) => existsSync(join(dirname(fileURLToPath(import.meta.url)), 'worker', 'src', 'adapters', `${name}.js`));
 export const MUTATION_NAME = /^(Cart|Create|Add|Update|Remove|Delete|Set|Checkout|Pay|Order|Place|Submit)/i;
 
 export function problems(file, m) {
@@ -36,6 +39,8 @@ export function problems(file, m) {
     if (seen.has(c.id)) out.push(`${c.id}: id is used twice`);
     seen.add(c.id);
     if (!/^(GET|POST|PUT|PATCH|DELETE) (\/|https:\/\/)/.test(c.http || '')) out.push(`${c.id}: http must be a method and a path, or GET and an absolute https URL`);
+    // A kind none connector with no adapter runs its GET reads through the generic transport, which takes only an absolute URL.
+    if (m.kind === 'none' && /^GET \//.test(c.http || '') && !hasAdapter(m.service)) out.push(`${c.id}: a kind none connector with no adapter needs an absolute https GET (the generic transport does not resolve a relative path)`);
     // An absolute URL is the generic GET transport (kind none, a read, no mcpTool): only GET, only read, only kind none.
     if (/^[A-Z]+ https:\/\//.test(c.http || '') && (!/^GET https:\/\//.test(c.http) || c.access !== 'read' || m.kind !== 'none' || c.mcpTool !== undefined)) out.push(`${c.id}: an absolute https http must be a GET read on a kind none connector with no mcpTool`);
     if (!ACCESS.includes(c.access)) out.push(`${c.id}: access must be read, write or spend`);

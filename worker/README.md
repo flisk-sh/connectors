@@ -168,6 +168,8 @@ connector runs without an adapter. The gateway fills each placeholder from `args
 400), sends one GET with `redirect: 'manual'`, and returns the JSON (or `{"text": ...}` for a non-JSON body). An
 upstream status other than 2xx is a 502. No other args are sent. Writes never take this path.
 
+A kind `none` connector with no adapter must write its GET as an absolute https URL. A relative path such as `GET /api/x` is refused by `validate.mjs`, because the generic transport would answer 501 "not wired yet".
+
 ### The weather template
 
 `connectors/weather.json` with `src/adapters/weather.js` is the worked example: `find_place` (geocode) and

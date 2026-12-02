@@ -10,7 +10,7 @@
       "title": "Trending products",
       "does": "The top GitHub products by stars gained over a period: rank, slug, name, repo, stars, gain, verified and period, as a JSON list.",
       "access": "read",
-      "http": "GET /api/trending?period={period}",
+      "http": "GET https://ranker.flisk.si/api/trending?period={period}",
       "input": {
         "period": "daily, weekly, monthly or yearly"
       },
@@ -22,7 +22,7 @@
       "title": "List products",
       "does": "Every product the ranker lists, as a JSON list of slug and repo.",
       "access": "read",
-      "http": "GET /api/repos",
+      "http": "GET https://ranker.flisk.si/api/repos",
       "input": {},
       "asks": ["which products does the ranker track", "list ranked repos"],
       "needsComputer": false
@@ -32,7 +32,7 @@
       "title": "Search products",
       "does": "Finds products by name, tagline or topics among about 880 listed. The answer is html, a rendered fragment and not data, plus the counts n and total.",
       "access": "read",
-      "http": "GET /api/search?q={q}&period={period}",
+      "http": "GET https://ranker.flisk.si/api/search?q={q}&period={period}",
       "input": {
         "q": "text to match against name, tagline and topics",
         "period": "daily, weekly, monthly or yearly; default daily"

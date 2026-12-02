@@ -120,6 +120,35 @@ describe('the generic GET transport', () => {
   });
 });
 
+describe('ranker, a kind none read with a relative catalog path, through the gateway', () => {
+  test('list_products runs the generic GET against the ranker origin and is not 501', async () => {
+    const calls = [];
+    const h = harness({
+      catalog: createCatalog(CATALOG),
+      fetch: async (url, init) => {
+        calls.push({ url: String(url), init });
+        return json([{ slug: 'a', repo: 'o/a' }]);
+      },
+    });
+    const res = await h.post('/api/call', { connector: 'ranker', action: 'list_products', args: {} }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(200);
+    expect((await res.json()).result).toEqual({ untrusted: true, source: 'ranker', data: [{ slug: 'a', repo: 'o/a' }] });
+    expect(calls[0].url).toBe('https://ranker.flisk.si/api/repos');
+    expect(calls[0].init.method).toBe('GET');
+  });
+
+  test('trending fills its period parameter into the ranker URL', async () => {
+    const calls = [];
+    const h = harness({
+      catalog: createCatalog(CATALOG),
+      fetch: async (url) => (calls.push(String(url)), json([])),
+    });
+    const res = await h.post('/api/call', { connector: 'ranker', action: 'trending', args: { period: 'weekly' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(200);
+    expect(calls[0]).toBe('https://ranker.flisk.si/api/trending?period=weekly');
+  });
+});
+
 describe('the 501 when neither an adapter nor an mcpTool exists', () => {
   test('a platform connector without an adapter still answers 501', async () => {
     const h = harness({ catalog: createCatalog(CATALOG), fetch: async () => json({}) });

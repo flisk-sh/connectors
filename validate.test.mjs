@@ -2,16 +2,23 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { problems } from './validate.mjs';
 
-const good = { service: 'x', kind: 'none', origin: 'https://x.flisk.si', auth: 'none', capabilities: [{ id: 'a', title: 'A', does: 'Reads.', access: 'read', http: 'GET /a' }] };
+const good = { service: 'x', kind: 'none', origin: 'https://x.flisk.si', auth: 'none', capabilities: [{ id: 'a', title: 'A', does: 'Reads.', access: 'read', http: 'GET https://x.flisk.si/a' }] };
 const withAction = (change) => ({ ...good, capabilities: [{ ...good.capabilities[0], ...change }] });
 const readOp = { operation: 'Things' };
 
 test('a good file has no problems', () => assert.deepEqual(problems('x.json', good), []));
-test('an action without access is refused', () => assert.equal(problems('x.json', withAction({ access: undefined })).length, 1));
+test('an action without access is refused', () => assert.ok(problems('x.json', withAction({ access: undefined })).some((p) => /access must be/.test(p))));
 test('a read action that changes things is refused', () => assert.equal(problems('x.json', withAction({ http: 'DELETE /a' })).length, 1));
 test('an unknown auth is refused', () => assert.equal(problems('x.json', { ...good, auth: 'magic' }).length, 1));
 test('a wrong file name is refused', () => assert.equal(problems('y.json', good).length, 1));
 test('a GraphQL read may POST when it says so', () => assert.deepEqual(problems('x.json', withAction({ http: 'POST /graphql', graphql: true, input: readOp })), []));
+test('a relative GET path on a kind none connector with no adapter is refused', () => {
+  assert.equal(problems('x.json', withAction({ http: 'GET /a' })).length, 1);
+  assert.equal(problems('x.json', withAction({ http: 'GET /api/trending?period={period}' })).length, 1);
+});
+test('a relative GET path is allowed on a kind none connector that has an adapter', () => {
+  assert.deepEqual(problems('weather.json', { ...good, service: 'weather', capabilities: [{ ...good.capabilities[0], http: 'GET /a' }] }), []);
+});
 test('a read that POSTs without graphql is refused', () => assert.equal(problems('x.json', withAction({ http: 'POST /a' })).length, 1));
 test('a provider search that POSTs is allowed only with postRead on an oauth connector', () => {
   const oauth = { ...good, kind: 'oauth', oauth: { authorize: 'https://a.example/auth', token: 'https://a.example/token', pkce: 'S256', client: 'https://c.example/x', redirect: 'https://c.example/y' }, auth: 'notion-oauth' };
@@ -44,7 +51,7 @@ test('commerce refuses a price in an input', () => {
 test('a POST read needs graphql: true, a GET read does not', () => {
   assert.deepEqual(problems('x.json', withAction({ http: 'POST /storefront/graphql', graphql: true, input: readOp })), []);
   assert.equal(problems('x.json', withAction({ http: 'POST /storefront/graphql' })).length, 1);
-  assert.deepEqual(problems('x.json', withAction({ http: 'GET /categories' })), []);
+  assert.deepEqual(problems('x.json', withAction({ http: 'GET https://x.flisk.si/categories' })), []);
 });
 
 // Login-run OAuth connectors (thor): the flow's addresses live here, never a secret, and every read names its MCP tool.
@@ -57,7 +64,8 @@ test('a read without its mcpTool is refused', () => assert.ok(problems('thor.jso
 test('thor has no write tool', () => assert.ok(thor.capabilities.every((c) => c.access === 'read' && c.mcpTool !== 'mutate_graphql')));
 
 // Kinds: every connector file declares one, and the kind decides what else it may hold.
-const kinded = (kind, change = {}) => ({ ...good, kind, ...change });
+// Only kind none may hold an absolute GET read, so the other kinds keep the relative path they always had.
+const kinded = (kind, change = {}) => ({ ...good, kind, capabilities: [{ ...good.capabilities[0], http: kind === 'none' ? 'GET https://x.flisk.si/a' : 'GET /a' }], ...change });
 const oauthBlock = { authorize: 'https://p.example/authorize', token: 'https://p.example/token', pkce: 'S256', client: 'https://connectors.flisk.si/oauth/x-client.json', redirect: 'https://connectors.flisk.si/oauth/x/callback' };
 test('kind is required', () => assert.ok(problems('x.json', { ...good, kind: undefined }).some((p) => /kind is required/.test(p))));
 test('an unknown kind is refused', () => assert.ok(problems('x.json', kinded('magic')).some((p) => /kind is required/.test(p))));
