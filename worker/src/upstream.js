@@ -17,7 +17,13 @@ async function rpc(desc, fetchImpl, token, session, id, method, params) {
   const next = r.headers.get('mcp-session-id') || session;
   if (id == null || !r.ok) return { status: r.status, session: next, msg: null };
 
-  const text = await r.text();
+  let text;
+  try {
+    text = await r.text();
+  } catch {
+    // The body stream failed mid-read: no answer from upstream (runTool turns a missing msg into a 502).
+    return { status: 502, session: next, msg: null };
+  }
   let msg = null;
   if ((r.headers.get('content-type') || '').includes('text/event-stream')) {
     for (const line of text.split('\n')) {
