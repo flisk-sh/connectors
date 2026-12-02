@@ -121,6 +121,9 @@ async function findPlace(input, ctx) {
   return { q, places };
 }
 
+// Absent, text or a list are the only shapes day_out accepts for kids and want; anything else would be silently dropped.
+const isListOrText = (v) => v === undefined || v === null || typeof v === 'string' || Array.isArray(v);
+
 // The day-out inputs, checked the way the gateway needs them. kids and want may be lists or comma separated text.
 export function cleanDayOut(input) {
   const near = str(input.near, 100);
@@ -138,6 +141,8 @@ export function cleanDayOut(input) {
   const adults = input.adults === undefined ? 2 : Number(input.adults);
   if (!Number.isInteger(adults) || adults < 0 || adults > 20) throw badInput('adults must be a whole number, 0 to 20');
 
+  // A bare number (kids: 5) is refused, not dropped: only text or a list says who is coming.
+  if (!isListOrText(input.kids)) throw badInput('kids must be ages, whole numbers 0 to 17, as a list or comma separated text');
   const kidList = typeof input.kids === 'string' ? input.kids.split(',').map((k) => k.trim()).filter(Boolean).map(Number) : Array.isArray(input.kids) ? input.kids : [];
   const kids = kidList.slice(0, 12);
   if (!kids.every((k) => Number.isInteger(k) && k >= 0 && k <= 17)) throw badInput('kids must be ages, whole numbers 0 to 17');
@@ -145,6 +150,7 @@ export function cleanDayOut(input) {
   const km = input.km === undefined ? 25 : Number(input.km);
   if (!KM.includes(km)) throw badInput('km must be 5, 10, 25, 50 or 100');
 
+  if (!isListOrText(input.want)) throw badInput('want must be a list of interests, or comma separated text');
   const wantList = typeof input.want === 'string' ? input.want.split(',').map((w) => w.trim()) : Array.isArray(input.want) ? input.want : [];
   const want = wantList.map((w) => String(w).toLowerCase()).filter((w) => INTERESTS.includes(w));
 
