@@ -10,7 +10,7 @@ describe('approvalSummary for post_pr_comment', () => {
     const line = approvalSummary('post_pr_comment', GOOD);
     expect(line).toContain('owner/repo');
     expect(line).toContain('#1');
-    expect(line).toContain('1 characters');
+    expect(line).toContain('1 UTF-16 code units');
   });
 
   test('refuses a repo that is not owner/repo with 400, before anything is parked', () => {
@@ -21,6 +21,15 @@ describe('approvalSummary for post_pr_comment', () => {
       expect(err.status).toBe(400);
       expect(err.message).toBe('repo must be owner/repo');
     }
+  });
+
+  test('reports the body size in UTF-16 code units, not characters, so an emoji counts as 2', () => {
+    // 'Гарний PR, дякую 🙏 — перевірте тест.' is 37 UTF-16 units but 36 code points.
+    const body = 'Гарний PR, дякую 🙏 — перевірте тест.';
+    const line = approvalSummary('post_pr_comment', { ...GOOD, body });
+    expect(body.length).toBe(37);
+    expect(line).toContain('37 UTF-16 code units');
+    expect(line).not.toContain('characters');
   });
 
   test('refuses an empty body with 400', () => {

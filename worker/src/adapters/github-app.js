@@ -121,7 +121,7 @@ function pullTarget(input) {
 // The write actions also carry a body.
 function target(input) {
   const t = pullTarget(input);
-  if (typeof input.body !== 'string' || !input.body.trim() || input.body.length > BODY_MAX) throw badInput(`body must be 1 to ${BODY_MAX} characters`);
+  if (typeof input.body !== 'string' || !input.body.trim() || input.body.length > BODY_MAX) throw badInput(`body must be 1 to ${BODY_MAX} UTF-16 code units`);
   return { ...t, body: input.body };
 }
 
@@ -147,11 +147,11 @@ export function approvalSummary(action, args) {
   const input = args && typeof args === 'object' ? args : {};
   if (action === 'post_pr_review') {
     const t = reviewArgs(input);
-    return `Post a ${t.event} review on ${t.repo} pull request #${t.number} as the Flisk GitHub App (${t.body.length} characters of body).`;
+    return `Post a ${t.event} review on ${t.repo} pull request #${t.number} as the Flisk GitHub App (${t.body.length} UTF-16 code units of body).`;
   }
   if (action === 'post_pr_comment') {
     const t = target(input);
-    return `Post a comment on ${t.repo} pull request #${t.number} as the Flisk GitHub App (${t.body.length} characters).`;
+    return `Post a comment on ${t.repo} pull request #${t.number} as the Flisk GitHub App (${t.body.length} UTF-16 code units).`;
   }
   return null;
 }
