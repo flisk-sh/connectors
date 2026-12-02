@@ -99,9 +99,12 @@ async function ghGet(fetchImpl, token, path, accept = 'application/vnd.github+js
 }
 
 export const validRepo = (r) => typeof r === 'string' && /^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(r) && r.split('/').every((x) => !/^\.+$/.test(x));
+// One bound for both the number form and the string form (at most 9 digits), so a value that passes as a JSON number
+// passes as a string too and the stored args always hold the integer that runs.
+const NUMBER_MAX = 999999999;
 const numberField = (v, what) => {
-  const n = typeof v === 'string' && /^\d{1,9}$/.test(v.trim()) ? Number(v) : v;
-  if (!Number.isInteger(n) || n < 1) throw badInput(`${what} must be a whole number, 1 or more`);
+  const n = typeof v === 'string' && /^\d{1,9}$/.test(v.trim()) ? Number(v.trim()) : v;
+  if (!Number.isInteger(n) || n < 1 || n > NUMBER_MAX) throw badInput(`${what} must be a whole number, 1 to ${NUMBER_MAX}`);
   return n;
 };
 
@@ -121,7 +124,7 @@ function pullTarget(input) {
 // The write actions also carry a body.
 function target(input) {
   const t = pullTarget(input);
-  if (typeof input.body !== 'string' || !input.body.trim() || input.body.length > BODY_MAX) throw badInput(`body must be 1 to ${BODY_MAX} characters`);
+  if (typeof input.body !== 'string' || !input.body.trim() || input.body.length > BODY_MAX) throw badInput(`body must be 1 to ${BODY_MAX} UTF-16 code units`);
   return { ...t, body: input.body };
 }
 
@@ -144,17 +147,33 @@ function reviewArgs(input) {
   return { ...t, event: input.event };
 }
 
+// The args the gateway stores on a pending write: the installation and number as the integers that will run, so the
+// stored args, the approval line and the args hash all match the call. Bad args throw 400, as approvalSummary does.
+// Other actions return the args unchanged.
+export function normalizeArgs(action, args) {
+  const input = args && typeof args === 'object' ? args : {};
+  if (action === 'post_pr_review') {
+    const t = reviewArgs(input);
+    return { ...input, installation: t.installation, repo: t.repo, number: t.number, event: t.event, body: t.body };
+  }
+  if (action === 'post_pr_comment') {
+    const t = target(input);
+    return { ...input, installation: t.installation, repo: t.repo, number: t.number, body: t.body };
+  }
+  return input;
+}
+
 // The approval line the gateway stores on a pending write (ADR 0110). Pure: no fetch. Bad args throw 400 (status) so
 // the gateway answers 400 and never parks them. Other actions return null (the catalog's summary is used).
 export function approvalSummary(action, args) {
   const input = args && typeof args === 'object' ? args : {};
   if (action === 'post_pr_review') {
     const t = reviewArgs(input);
-    return `Post a ${t.event} review on ${t.repo} pull request #${t.number} as the Flisk GitHub App (${t.body.length} characters of body).`;
+    return `Post a ${t.event} review on ${t.repo} pull request #${t.number} as the Flisk GitHub App (${t.body.length} UTF-16 code units of body).`;
   }
   if (action === 'post_pr_comment') {
     const t = target(input);
-    return `Post a comment on ${t.repo} pull request #${t.number} as the Flisk GitHub App (${t.body.length} characters).`;
+    return `Post a comment on ${t.repo} pull request #${t.number} as the Flisk GitHub App (${t.body.length} UTF-16 code units).`;
   }
   return null;
 }

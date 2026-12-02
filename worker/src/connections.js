@@ -3,6 +3,7 @@
 //         "available" for platform and none (Flisk's own key or no auth),
 //         "not_wired" for a platform connector with no adapter: every action answers 501 (README "Adapters").
 import { ADAPTERS } from './adapters.generated.js';
+import { publicCapabilities } from './catalog.js';
 
 // Mirrors gateway.js adapterOf: an adapter module with a call function exists for this connector.
 const hasAdapter = (name) => Object.hasOwn(ADAPTERS, name) && typeof ADAPTERS[name]?.call === 'function';
@@ -30,7 +31,7 @@ export async function listConnections(db, login, catalog, { anon = false } = {})
       kind: desc.kind,
       title: desc.title || desc.service || name,
       status: statusOf(desc.kind, rows.get(name), hasAdapter(name)),
-      actions: Array.isArray(desc.capabilities) ? desc.capabilities.length : 0,
+      actions: publicCapabilities(desc).length,
     };
   });
 }

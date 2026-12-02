@@ -12,6 +12,7 @@ import { encodeUtf8, bytesToB64url } from './base64url.js';
 import { ConnectionError, accessToken } from './oauth.js';
 import { runTool } from './upstream.js';
 import { listConnections } from './connections.js';
+import { publicCapabilities } from './catalog.js';
 import { json, NO_STORE, SIGN_IN } from './http.js';
 import { loadGrant, markNeedsReconnect, vaultKey } from './vault.js';
 import { ADAPTERS } from './adapters.generated.js';
@@ -326,11 +327,13 @@ export async function runCall(ctx, claims, connector, action, args) {
     if (err && err.status === 400) return { status: 400, body: { error: 'args', message: String(err.message || '').slice(0, 200) } };
     throw err;
   }
+  // The adapter's normalized args are what is stored, hashed and later run, so the approval matches the call.
+  const stored = normalizedArgsOf(connector, action, input);
   const id = bytesToB64url(crypto.getRandomValues(new Uint8Array(18)));
-  const argsJson = canonicalJson(input);
+  const argsJson = canonicalJson(stored);
   const argsHash = await sha256Hex(argsJson);
   await insertPending(db, [id, claims.login, claims.app, connector, action, argsJson, argsHash, deps.now()], summary);
-  return { status: 202, body: { pending: { id, connector, action, args: input, summary } } };
+  return { status: 202, body: { pending: { id, connector, action, args: stored, summary } } };
 }
 
 // migrations/0002_pending_summary.sql adds pending.summary, and nothing runs it on deploy. A worker deployed before that migration
@@ -360,6 +363,13 @@ function adapterSummaryOf(connector, action, input) {
   const line = adapter.approvalSummary(action, input);
   // Cut by code points so an emoji straddling the 500-character line is not split into a lone surrogate.
   return typeof line === 'string' && line ? Array.from(line).slice(0, 500).join('') : null;
+}
+
+// The adapter's normalized args for a write, or the args unchanged when the adapter has no normalizeArgs.
+function normalizedArgsOf(connector, action, input) {
+  const adapter = adapterOf(connector);
+  if (!adapter || typeof adapter.normalizeArgs !== 'function') return input;
+  return adapter.normalizeArgs(action, input) ?? input;
 }
 
 // POST /api/pending/<id>/approve: runs the stored call once. Expired (>10 min) or used: 410.
@@ -462,7 +472,7 @@ async function toolCall(ctx, claims, name, args) {
         name: desc.name,
         kind: desc.kind,
         title: desc.title || desc.service || desc.name,
-        actions: (Array.isArray(desc.capabilities) ? desc.capabilities : [])
+        actions: publicCapabilities(desc)
           .filter((c) => c.returnsSecret !== true)
           .map(({ id, title, does, access, input }) => ({ id, title, does, access, input: input || {} })),
       },
