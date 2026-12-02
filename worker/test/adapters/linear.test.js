@@ -226,7 +226,7 @@ describe('checkWrite refuses a close or assign that Linear would refuse', () => 
       IssueForUpdate: () => ({ data: { issue: base } }),
       FindUsers: () => ({ data: { users: { nodes: [{ id: 'a', name: 'Anna K' }, { id: 'b', name: 'Anna Z' }] } } }),
     });
-    await expect(out).rejects.toMatchObject({ status: 400, message: 'More than one person matches "Anna": Anna K, Anna Z. Use the full name.' });
+    await expect(out).rejects.toMatchObject({ status: 400, message: 'More than one person matches "Anna" (2 people). Use the full name.' });
   });
 
   test('assign to a name with one match, to "me", or to nobody passes', async () => {
