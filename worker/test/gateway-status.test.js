@@ -1,4 +1,5 @@
-// Gateway: an adapter's 501 passes through as 501 not_wired; any other adapter error stays 502 upstream.
+// Gateway: an adapter's 501 passes through as 501 not_wired and its 503 (a connector that is not enabled yet) as 503
+// unavailable; any other adapter error stays 502 upstream.
 import { afterEach, describe, expect, test } from 'bun:test';
 import { appAuth, harness } from './support.js';
 import { createCatalog } from '../src/catalog.js';
@@ -35,6 +36,13 @@ describe('adapter error status', () => {
     const res = await probe(harness({ catalog }));
     expect(res.status).toBe(501);
     expect(await res.json()).toEqual({ error: 'not_wired', message: 'thor_write_api_unconfirmed' });
+  });
+
+  test('an adapter error with status 503 (not enabled yet) answers 503 unavailable with its message, not 502', async () => {
+    mockAdapter(Object.assign(new Error('Google Drive is not enabled yet'), { status: 503 }));
+    const res = await probe(harness({ catalog }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'unavailable', message: 'Google Drive is not enabled yet' });
   });
 
   test('a plain adapter error (no status) still answers 502 upstream', async () => {
