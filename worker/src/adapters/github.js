@@ -49,6 +49,9 @@ async function ghGet(fetchImpl, token, path) {
   return { status: res.status, data: res.ok ? await res.json().catch(() => null) : null };
 }
 
+// A 200 whose body is not the JSON we asked for is no answer at all, so it is reported as one (no status code).
+const searchStatus = (r) => (r.status === 200 && Array.isArray(r.data?.items) ? 200 : r.status === 200 ? 0 : r.status);
+
 // The message for an upstream answer that is not 200. Gateway turns any plain Error into 502 upstream.
 function failed(status, what) {
   if (status === 404) return new Error(`${what} was not found. Only repositories the user can see are read.`);
@@ -78,7 +81,7 @@ async function myPullRequests(fetchImpl, token) {
   const login = await viewerLogin(fetchImpl, token);
   const search = (extra) => ghGet(fetchImpl, token, `/search/issues?q=${encodeURIComponent(`is:pr is:open ${extra}`)}&sort=updated&per_page=${LIST_LIMIT}`);
   const [mine, review] = await Promise.all([search(`author:${login}`), search(`review-requested:${login}`)]);
-  if (mine.status !== 200) throw failed(mine.status, 'Your pull requests');
+  if (searchStatus(mine) !== 200) throw failed(searchStatus(mine), 'Your pull requests');
   // A failed "waiting for your review" search is not fatal: the authored list still answers.
   const items = (r) => (r.status === 200 && Array.isArray(r.data?.items) ? r.data.items.slice(0, LIST_LIMIT).map(shapeItem) : []);
   return { login, authored: items(mine), reviewRequested: items(review) };
@@ -157,8 +160,8 @@ async function findItemRepo(fetchImpl, token, number, kind) {
   let incomplete = false;
   for (let page = 1; page <= SEARCH_PAGES; page += 1) {
     const r = await ghGet(fetchImpl, token, `/search/issues?q=${q}&sort=updated&per_page=${SEARCH_PAGE}&page=${page}`);
-    if (r.status !== 200) {
-      if (page === 1) throw failed(r.status, 'Your pull requests and issues');
+    if (searchStatus(r) !== 200) {
+      if (page === 1) throw failed(searchStatus(r), 'Your pull requests and issues');
       incomplete = true; // a later page failed: the hits read so far still answer, flagged as partial
       break;
     }
