@@ -253,6 +253,8 @@ async function runAdapter(ctx, desc, cap, login, input, { refused = null } = {})
       const headers = retryAfter ? { 'retry-after': retryAfter } : undefined;
       return { status: 429, body: { error: 'upstream', message: String(err.message).slice(0, 200) }, headers };
     }
+    // An upstream refusal (a 403 for a private or forbidden resource) passes through as a 403 with its own message.
+    if (status === 403) return { status: 403, body: { error: 'upstream', message: String(err.message).slice(0, 200) } };
     return { status: 502, body: { error: 'upstream', message: String((err && err.message) || 'adapter failed').slice(0, 200) } };
   }
 }
