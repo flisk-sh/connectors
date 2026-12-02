@@ -61,6 +61,21 @@ describe('the public storefront reads', () => {
     ]);
   });
 
+  test('collections with no spec lists Thor\'s categories, so a shop with no spec still sees them', async () => {
+    const s = anonymous(() => reply({ data: grid }));
+    const out = await call({ action: 'collections', args: store, fetch: s.fetch });
+    expect(out).toEqual([{ name: 'Candles', slug: '', blurb: '', categoryId: 'cat-1' }]);
+  });
+
+  test('a Thor category that no spec entry matches still appears in collections', async () => {
+    const s = anonymous(() => reply({ data: grid }));
+    const out = await call({ action: 'collections', args: { ...store, spec: [{ name: 'Rugs', slug: 'r' }] }, fetch: s.fetch });
+    expect(out).toEqual([
+      { name: 'Rugs', slug: 'r', blurb: '', categoryId: null },
+      { name: 'Candles', slug: '', blurb: '', categoryId: 'cat-1' },
+    ]);
+  });
+
   test('product_get and product_price run their documents', async () => {
     const s = anonymous((b) => reply({ data: { product } }));
     expect((await call({ action: 'product_get', args: { ...store, id: 'p1' }, fetch: s.fetch })).product.id).toBe('p1');

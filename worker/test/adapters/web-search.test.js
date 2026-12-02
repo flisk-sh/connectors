@@ -134,6 +134,22 @@ describe('search through the local fan-out (WEB_SEARCH_BACKEND=local)', () => {
     expect(cache.m.size).toBe(0);
   });
 
+  test('every outbound request of the local backend carries a user-agent (Wikipedia, GitHub, StackExchange answer 403 without one)', async () => {
+    const seen = [];
+    const base = internet();
+    const fetch = async (url, init) => {
+      seen.push({ url: String(url), ua: new Headers(init?.headers).get('user-agent') });
+      return base(url, init);
+    };
+    await call({ action: 'search', args: { query: 'latest bun release' }, env: local, fetch });
+    const hosts = new Set(seen.map((s) => new URL(s.url).host));
+    expect(hosts.has('en.wikipedia.org')).toBe(true);
+    expect(hosts.has('api.github.com')).toBe(true);
+    expect(hosts.has('api.stackexchange.com')).toBe(true);
+    expect(hosts.has('export.arxiv.org')).toBe(true);
+    for (const s of seen) expect(s.ua, s.url).toBeTruthy();
+  });
+
   test('when every source fails the answer is a 502', async () => {
     const fetch = async () => html('down', 500);
     await expect(call({ action: 'search', args: { query: 'bun release' }, env: local, fetch })).rejects.toMatchObject({ status: 502 });
@@ -286,6 +302,18 @@ describe('read (a public page or feed, with the private-address guard)', () => {
     expect(await call({ action: 'read', args: { url: 'https://example.com/page' }, env: {}, fetch })).toEqual({
       url: 'https://example.com/page', host: 'example.com', items: [], text: 'Hello & welcome Text here',
     });
+  });
+
+  test('numeric and named character references in a page are decoded, nbsp included', async () => {
+    const fetch = async () => html('<html><body><p>Hello &amp; &lt;world&gt; &#1055;&#1088;&#1080;&#1074;&#1110;&#1090;. It&#8217;s &#39;ok&#39;&nbsp;now &#x41;</p></body></html>');
+    const out = await call({ action: 'read', args: { url: 'https://example.com/entities' }, env: {}, fetch });
+    expect(out.text).toBe('Hello & world Привіт. It\u2019s \'ok\' now A');
+  });
+
+  test('numeric references in feed titles are decoded too, and &amp;lt; is decoded once only', async () => {
+    const body = '<rss><channel><item><title>Ціна &#8217;сьогодні&#8217; &amp;lt;x&amp;gt;</title><link>https://news.example/9</link></item></channel></rss>';
+    const out = await call({ action: 'read', args: { url: 'https://news.example/feed2' }, env: {}, fetch: async () => new Response(body, { status: 200 }) });
+    expect(out.items).toEqual([{ title: 'Ціна \u2019сьогодні\u2019 &lt;x&gt;', link: 'https://news.example/9' }]);
   });
 
   test('a feed comes back as its titles with links', async () => {

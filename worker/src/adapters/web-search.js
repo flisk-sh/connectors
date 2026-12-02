@@ -34,7 +34,9 @@ export const cleanQuery = (q) => String(q ?? '').replace(/[\u0000-\u001f]/g, ' '
 
 // Plain text from a snippet that may hold HTML: tags are removed until none are left, entities are decoded in ONE pass
 // (so "&amp;lt;" stays "&lt;"), and any angle bracket that is left is dropped.
-const ENTITIES = { amp: '&', quot: '"', lt: '<', gt: '>', apos: "'" };
+const ENTITIES = { amp: '&', quot: '"', lt: '<', gt: '>', apos: "'", nbsp: '\u00a0' };
+// One pattern for every entity the readers decode, numeric ones included, so search snippets and read pages agree.
+const ENTITY_RE = /&(amp|quot|lt|gt|apos|nbsp|#\d{1,7}|#[xX][0-9a-fA-F]{1,6});/g;
 const decodeEntity = (whole, e) => {
   if (e[0] !== '#') return ENTITIES[e.toLowerCase()] ?? whole;
   const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
@@ -46,7 +48,7 @@ export const text = (s, n) => {
     prev = t;
     t = t.replace(/<[^>]*>/g, '');
   }
-  return t.replace(/&(amp|quot|lt|gt|apos|#\d{1,7}|#[xX][0-9a-fA-F]{1,6});/g, decodeEntity).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, n);
+  return t.replace(ENTITY_RE, decodeEntity).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, n);
 };
 
 // Only http(s) links, so a result can never become a javascript: link on the page.
@@ -231,7 +233,12 @@ async function cachePut(cache, q, results) {
 async function searchLocal(q, { fetch, cache }) {
   const names = Object.keys(SOURCES);
   const failed = [];
-  const timed = (url, init = {}) => fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(SOURCE_TIMEOUT_MS) });
+  // Every source gets our User-Agent: Wikipedia, GitHub and StackExchange answer 403 to a request with none (a source may still set its own).
+  const timed = (url, init = {}) => {
+    const headers = new Headers({ 'user-agent': UA });
+    new Headers(init.headers).forEach((v, k) => headers.set(k, v));
+    return fetch(url, { ...init, headers, redirect: 'manual', signal: AbortSignal.timeout(SOURCE_TIMEOUT_MS) });
+  };
   // A blocked or rate-limited source (429, 403...) answers without throwing: count that as a failure too.
   const get = (n) => async (url, init) => {
     const r = await timed(url, init);
@@ -429,7 +436,7 @@ export const isPrivateHost = (raw) => {
 };
 
 const isWebUrl = (u) => /^https?:$/.test(u.protocol) && !isPrivateHost(u.hostname);
-const decodeXml = (t) => t.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
+const decodeXml = (t) => t.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, '').replace(ENTITY_RE, decodeEntity).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
 
 // {url} -> {url, host, items: [{title, link}], text}. Every redirect hop is checked: a public page cannot send the
 // connector to a private address.
