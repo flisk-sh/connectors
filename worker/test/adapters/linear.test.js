@@ -124,6 +124,18 @@ describe('create_issue', () => {
     expect(s.calls.some((c) => c.op === 'CreateIssue')).toBe(false);
   });
 
+  test('no team at all is refused 400 with the no-team message, not the several-teams one, nothing is created', async () => {
+    const { s, out } = run('create_issue', { title: 'Fix login' }, {
+      LinearTeams: () => ({ data: teams([]) }),
+      CreateIssue: () => { throw new Error('must not create'); },
+    });
+    const err = await out.catch((e) => e);
+    expect(err).toMatchObject({ status: 400 });
+    expect(err.message).toBe('Your Linear account has no team to create an issue in.');
+    expect(err.message).not.toContain('more than one');
+    expect(s.calls.some((c) => c.op === 'CreateIssue')).toBe(false);
+  });
+
   test('an unknown team is refused 400 and lists the teams', async () => {
     const { out } = run('create_issue', { title: 'x', team: 'NOPE' }, { LinearTeams: () => ({ data: teams([{ id: 't1', key: 'ENG' }]) }) });
     await expect(out).rejects.toThrow('Linear has no team NOPE. Your teams: ENG.');
