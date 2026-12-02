@@ -87,6 +87,14 @@ describe('find_place', () => {
     expect(await call({ action: 'find_place', args: { q: 'zzz' }, env, fetch: s.fetch })).toEqual({ notice: 'No such place' });
   });
 
+  test('a tool notice cut at 300 characters never leaves a lone surrogate', async () => {
+    // 299 letters then an emoji (two UTF-16 units): a unit cut at 300 would keep the high surrogate alone.
+    const s = stub({ [MCP]: () => json(rpc('a'.repeat(299) + '\u{1F600}', { isError: true })) });
+    const { notice } = await call({ action: 'find_place', args: { q: 'zzz' }, env, fetch: s.fetch });
+    expect(notice).toBe('a'.repeat(299) + '\u{1F600}');
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(notice)).toBe(false);
+  });
+
   test('an SSE answer is read from its data line', async () => {
     const body = `event: message\ndata: ${JSON.stringify(rpc('x', { structuredContent: { places: [{ name: 'Kranj' }] } }))}\n\n`;
     const s = stub({ [MCP]: () => new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }) });

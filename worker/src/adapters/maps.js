@@ -74,7 +74,7 @@ export async function mcpCall(fetchImpl, base, tool, args) {
   const out = j && j.result;
   if (!out) throw upstream(str(j && j.error && j.error.message, 100) || 'no result');
   const text = (out.content || []).filter((c) => c && c.type === 'text').map((c) => c.text).join('\n');
-  if (out.isError) return { notice: text.slice(0, 300) || 'nothing found' };
+  if (out.isError) return { notice: str(text, 300) || 'nothing found' };
   let data = out.structuredContent;
   if (!data) {
     try {
