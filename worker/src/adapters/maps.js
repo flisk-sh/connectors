@@ -200,6 +200,9 @@ async function dayOut(input, ctx) {
     throw upstream('maps.flisk.si did not answer');
   }
   const d = await r.json().catch(() => null);
+  // 400, 404 and 422 are the caller's input (an unknown place, a bad parameter): the upstream message goes back as a 400.
+  // Any other non-2xx is the upstream failing, so it stays a 502.
+  if (!r.ok && [400, 404, 422].includes(r.status)) throw badInput(str(d && d.error, 200) || 'maps.flisk.si refused the request');
   if (!r.ok) throw upstream(d && d.error ? `maps.flisk.si: ${str(d.error, 200)}` : 'maps.flisk.si did not answer');
   if (!d || !Array.isArray(d.places)) throw upstream('maps.flisk.si sent no places');
 
