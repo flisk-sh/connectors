@@ -103,3 +103,11 @@ describe('approvalSummary for the other write actions', () => {
     expect(approvalSummary('connections', {})).toBeNull();
   });
 });
+
+describe('approvalSummary refuses dot-segment pod ids', () => {
+  test('pod_stop with id ".." or "." throws 400, so the gateway never parks it', () => {
+    for (const id of ['..', '.']) {
+      expect(() => approvalSummary('pod_stop', { id })).toThrow();
+    }
+  });
+});

@@ -36,8 +36,11 @@ function base(env) {
 }
 
 // Any id without spaces or ?# (it is URL-encoded when it goes in a path, so a slash cannot change the route).
+// "." and ".." are refused too: encodeURIComponent leaves dots alone, and a dot segment would normalise the path to a non-pod route.
 function podId(v) {
-  if (typeof v !== 'string' || !/^[^\s?#]{1,200}$/.test(v)) throw bad('id must be the pod id from pod_list or pod_create');
+  if (typeof v !== 'string' || !/^[^\s?#]{1,200}$/.test(v) || v === '.' || v === '..') {
+    throw bad('id must be the pod id from pod_list or pod_create');
+  }
   return v;
 }
 

@@ -230,3 +230,23 @@ describe('friendlyUrl', () => {
     expect(friendlyUrl('https://abc-8080.preview.box.upstash.com/', 'bad host!')).toBe('https://abc-8080.preview.box.upstash.com/');
   });
 });
+
+// Dot segments are not pod ids: encodeURIComponent leaves "." alone, so "..": would normalise the path to a non-pod fleet route.
+describe('pod ids that are dot segments are refused before any fetch', () => {
+  for (const id of ['.', '..']) {
+    test(`pod_run, pod_write_file, pod_read_file, pod_share and pod_stop answer 400 for id ${JSON.stringify(id)}`, async () => {
+      const s = stub();
+      const calls = [
+        ['pod_run', { id, command: 'ls' }],
+        ['pod_write_file', { id, path: 'a.txt', content: 'b' }],
+        ['pod_read_file', { id, path: 'a.txt' }],
+        ['pod_share', { id, port: 3000 }],
+        ['pod_stop', { id }],
+      ];
+      for (const [action, args] of calls) {
+        await expect(run(action, args, ENV, s.fetch)).rejects.toMatchObject({ status: 400 });
+      }
+      expect(s.calls.length).toBe(0);
+    });
+  }
+});
