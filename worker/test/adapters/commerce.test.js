@@ -276,3 +276,32 @@ describe('through the gateway', () => {
     expect(p.calls.length).toBe(0);
   });
 });
+
+describe('approvalSummary for cart_create (checked before it is parked)', () => {
+  test('a marketId Thor would refuse is a 400 before anything is parked', async () => {
+    const { approvalSummary } = await import('../../src/adapters/commerce.js');
+    let err;
+    try {
+      approvalSummary('cart_create', { marketId: 'x'.repeat(201) });
+    } catch (e) {
+      err = e;
+    }
+    expect(err?.status).toBe(400);
+  });
+
+  test('a valid marketId is named in the approval line, and no marketId keeps the catalog line', async () => {
+    const { approvalSummary } = await import('../../src/adapters/commerce.js');
+    expect(approvalSummary('cart_create', { marketId: 'mkt-1' })).toBe("Create a new empty cart for market mkt-1 on the shop's Thor store");
+    expect(approvalSummary('cart_create', {})).toBeNull();
+  });
+
+  test('through the gateway a cart_create with a bad marketId is refused 400 at call time: no pending row, nothing sent', async () => {
+    const p = proxy(() => reply({}));
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: p.fetch });
+    const res = await h.post('/api/call', { connector: 'commerce', action: 'cart_create', args: { marketId: 12345 } }, { auth: await appAuth(['read', 'write']) });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'args' });
+    expect(h.db.raw.query('SELECT id FROM pending').all()).toEqual([]);
+    expect(p.calls.length).toBe(0);
+  });
+});
