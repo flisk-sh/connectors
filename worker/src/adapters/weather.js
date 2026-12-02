@@ -124,7 +124,8 @@ export async function forecast(args, { fetch: fetchImpl, env }) {
   // Only a string counts: String(['f']) is 'f', so an array would otherwise pass as fahrenheit.
   const units = args.units === undefined || args.units === null ? 'c' : args.units;
   if (typeof units !== 'string' || (units !== 'c' && units !== 'f')) throw badInput('units must be c or f');
-  const days = args.days === undefined ? 7 : numArg(args.days);
+  // An omitted or null days takes the default 7, like units. A number outside 1 to 7 is clamped (0 gives 1, 99 gives 7).
+  const days = args.days === undefined || args.days === null ? 7 : numArg(args.days);
   if (days === null) throw badInput('days must be a number from 1 to 7');
   const n = Math.min(7, Math.max(1, Math.round(days)));
   const f = units === 'f';

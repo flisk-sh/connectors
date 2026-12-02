@@ -187,6 +187,7 @@ A kind `none` connector with no adapter must write its GET as an absolute https 
 
 `connectors/weather.json` with `src/adapters/weather.js` is the worked example: `find_place` (geocode) and
 `forecast` (Open-Meteo), with its tests in `test/adapters/weather.test.js` and `test/transport.test.js`.
+`forecast` `days` takes 1 to 7 (default 7 when omitted or null). A number outside that range is clamped, not refused: 0 gives 1 day and 99 gives 7. Empty strings, booleans and arrays are refused 400.
 
 Tests for an adapter stub `fetch` and call `call()` directly, as `test/adapters/weather.test.js` does.
 

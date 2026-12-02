@@ -198,9 +198,16 @@ describe('forecast', () => {
     expect(s.urls[0].url).toContain('temperature_unit=celsius');
   });
 
-  test('days that is null or empty is refused 400 instead of clamping to 1', async () => {
+  test('days that is null takes the default 7, the same as units that is null takes c', async () => {
+    const s = stub({ [FC]: () => forecastBody });
+    const out = await call({ action: 'forecast', args: { latitude: 50.4501, longitude: 30.5234, days: null }, env, fetch: s.fetch });
+    expect(out.days.length).toBe(7);
+    expect(s.urls[0].url).toContain('forecast_days=7');
+  });
+
+  test('days that is empty, boolean or an array is refused 400 instead of clamping to 1', async () => {
     const s = stub({});
-    for (const days of [null, '', true, []]) {
+    for (const days of ['', true, []]) {
       await expect(call({ action: 'forecast', args: { latitude: 1, longitude: 2, days }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
     }
     expect(s.urls.length).toBe(0);
