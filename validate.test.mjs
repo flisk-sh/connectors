@@ -145,26 +145,23 @@ test('the README commerce row counts the actions in commerce.json and names the 
   assert.match(row, /product_publish.*product_update.*501/);
 });
 
-// Chat's copy of studio (capabilities/studio.json) used the ids photo-editor and pdf-tools, so chat's calls to the gateway got 404.
+// Chat's copy of studio (capabilities/studio.json) keeps its own ids (photo-editor, pdf-tools) and only opens links, so the
+// check compares origin and links, not ids.
 import { studioCopyProblems } from './studio-copy.mjs';
 const gatewayStudio = JSON.parse(readFileSync(new URL('./connectors/studio.json', import.meta.url), 'utf8'));
-const chatStudio = (ids) => ({
+const chatStudio = (links) => ({
   service: 'studio', origin: 'https://studio.flisk.si', auth: 'none',
   capabilities: [
-    { id: ids[0], title: 'Photo editor', link: 'https://studio.flisk.si/#editor' },
-    { id: ids[1], title: 'PDF tools', link: 'https://studio.flisk.si/#merge' },
+    { id: 'photo-editor', title: 'Photo editor', link: links[0] },
+    { id: 'pdf-tools', title: 'PDF tools', link: links[1] },
   ],
 });
-test('chat and the gateway agree on the studio action ids and links', () => assert.deepEqual(studioCopyProblems(chatStudio(['open_editor', 'open_pdf_tools']), gatewayStudio), []));
-test('chat copy with its own ids (photo-editor, pdf-tools) is refused', () => {
-  const found = studioCopyProblems(chatStudio(['photo-editor', 'pdf-tools']), gatewayStudio);
-  assert.ok(found.some((p) => /photo-editor is not a studio gateway action/.test(p)));
-  assert.ok(found.some((p) => /gateway action open_editor is missing from chat/.test(p)));
-});
-test('a chat link that differs from the adapter link is refused', () => {
-  const chat = chatStudio(['open_editor', 'open_pdf_tools']);
-  chat.capabilities[1].link = 'https://studio.flisk.si/#pdf';
-  assert.equal(studioCopyProblems(chat, gatewayStudio).length, 1);
+test('chat with its own ids and the adapter links has no problems', () => assert.deepEqual(studioCopyProblems(chatStudio(['https://studio.flisk.si/#editor', 'https://studio.flisk.si/#merge']), gatewayStudio), []));
+test('chat ids are not compared with the gateway ids', () => assert.deepEqual(studioCopyProblems({ ...chatStudio(['https://studio.flisk.si/#editor']), capabilities: [] }, gatewayStudio), []));
+test('a chat link the adapter does not answer is refused', () => {
+  const found = studioCopyProblems(chatStudio(['https://studio.flisk.si/#editor', 'https://studio.flisk.si/#pdf']), gatewayStudio);
+  assert.equal(found.length, 1);
+  assert.match(found[0], /pdf-tools links to .*#pdf/);
 });
 
 // A write or spend shows the approver a readable line. host_start (spend) and host_stop (write) have no adapter approvalSummary
