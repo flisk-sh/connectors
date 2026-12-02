@@ -96,9 +96,12 @@ describe('find_place', () => {
     }
   });
 
-  test('a name with a lone surrogate is answered null, not an error', async () => {
-    const s = stub({ [GEO]: () => ({ results: [] }) });
-    expect(await call({ action: 'find_place', args: { name: 'Kyiv\uD83D' }, env, fetch: s.fetch })).toBeNull();
+  test('a name with a lone surrogate is refused 400 before any fetch, never answered 200 null', async () => {
+    for (const name of ['Kyiv\uD83D', '\uD800Kyiv', 'Kyiv\uDE00 ']) {
+      const s = stub({ [GEO]: () => ({ results: [] }) });
+      await expect(call({ action: 'find_place', args: { name }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+      expect(s.urls.length).toBe(0);
+    }
   });
 
   test('a name that is empty or longer than 120 characters is refused 400', async () => {

@@ -75,6 +75,7 @@ function base(env, key, fallback) {
 export async function findPlace(args, { fetch: fetchImpl, env }) {
   const name = typeof args.name === 'string' ? args.name.trim() : '';
   if (!name || name.length > 120) throw badInput('name must be 1 to 120 characters');
+  if (!wellFormed(name)) throw badInput('name is not valid text');
   const minPop = args.minPopulation === undefined ? 0 : Number(args.minPopulation);
   if (!Number.isFinite(minPop) || minPop < 0) throw badInput('minPopulation must be a number, 0 or more');
 
