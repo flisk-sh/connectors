@@ -68,7 +68,7 @@ describe('linear through the gateway', () => {
     const res = await h.post('/api/call', { connector: 'linear', action: 'create_issue', args: { title: 'Fix login' } }, { auth: await appAuth(['write']) });
     expect(res.status).toBe(202);
     const { pending } = await res.json();
-    expect(pending.summary).toBe('Create a Linear issue titled "Fix login" in your Linear team');
+    expect(pending.summary).toBe('Create a Linear issue titled "Fix login" in your default Linear team (the only team you are in)');
   });
 
   test('a create in several teams with no team named is refused 400 at the request and never parked', async () => {

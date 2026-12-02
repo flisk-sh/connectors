@@ -359,4 +359,15 @@ describe('approvalSummary for cart_create (checked before it is parked)', () => 
     expect(h.db.raw.query('SELECT id FROM pending').all()).toEqual([]);
     expect(p.calls.length).toBe(0);
   });
+  // marketId is declared only for cart_create (connectors/commerce.json). A cart_add_line that carries one must not send it to Thor,
+  // because its approval line does not name a market, so the approver would see one market and Thor would get another.
+  test('cart_add_line ignores an undeclared marketId: nothing sends it, and the approval line names no market', async () => {
+    const { approvalSummary } = await import('../../src/adapters/commerce.js');
+    const args = { cartId: 'cart-1', variantId: 'v1', quantity: 1, marketId: 'OTHER-MARKET' };
+    expect(approvalSummary('cart_add_line', args)).not.toContain('OTHER-MARKET');
+    const p = proxy(() => reply({ data: { cartLineItemsAdd: { cart: cart() } } }));
+    const out = await call({ action: 'cart_add_line', args, token: GRANT, fetch: p.fetch });
+    expect(out.cart.id).toBe('cart-1');
+    expect(p.calls[0].body.marketId).toBeUndefined();
+  });
 });
