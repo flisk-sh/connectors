@@ -54,6 +54,7 @@ const PAGE_SCRIPT = `
     if (status === 'not_connected') return 'Not connected';
     if (status === 'available') return 'Available';
     if (status === 'not_wired') return 'Not available yet';
+    if (status === 'not_available') return 'Not available yet';
     return status;
   }
 
@@ -140,6 +141,7 @@ export function embedPage() {
   .status { color: var(--muted); font-size: 12px; }
   .status-connected { color: #1e7e34; }
   .status-needs_reconnect { color: #b35c00; }
+  .status-not_available { color: var(--muted); }
   button { font: inherit; font-size: 13px; color: var(--accent); background: transparent; border: 1px solid var(--accent); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
   #msg { color: var(--muted); padding: 8px 0; min-height: 1em; }
 </style>

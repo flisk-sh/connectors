@@ -40,9 +40,16 @@ describe('find_place', () => {
   test('a Russian spelling is aliased and the biggest match wins', async () => {
     const s = stub({ [GEO]: () => ({ results: [kyivVillage, kyiv] }) });
     const place = await call({ action: 'find_place', args: { name: 'Киев' }, env, fetch: s.fetch });
-    expect(place).toEqual({ name: 'Київ', country: 'Ukraine', latitude: 50.45, longitude: 30.52, population: 2950000 });
+    expect(place).toEqual({ name: 'Київ', admin1: '', country: 'Ukraine', latitude: 50.45, longitude: 30.52, population: 2950000 });
     expect(s.urls.some((u) => u.url.includes(`name=${encodeURIComponent('Київ')}`))).toBe(true);
     expect(s.urls.every((u) => u.url.includes('language=uk'))).toBe(true);
+  });
+
+  test('the region (admin1) comes back so two places of one name can be told apart', async () => {
+    const bled = { name: 'Bled', admin1: 'Municipality of Bled', country: 'Slovenia', country_code: 'SI', latitude: 46.37, longitude: 14.12, population: 5181 };
+    const s = stub({ [GEO]: () => ({ results: [bled] }) });
+    const place = await call({ action: 'find_place', args: { name: 'Bled' }, env, fetch: s.fetch });
+    expect(place.admin1).toBe('Municipality of Bled');
   });
 
   test('a Latin name asks in English', async () => {
@@ -71,6 +78,39 @@ describe('find_place', () => {
     const s = stub({ [GEO]: () => ({ results: [kyivVillage] }) });
     expect(await call({ action: 'find_place', args: { name: 'Kyivka', minPopulation: 100000 }, env, fetch: s.fetch })).toBeNull();
     expect((await call({ action: 'find_place', args: { name: 'Kyivka' }, env, fetch: stub({ [GEO]: () => ({ results: [kyivVillage] }) }).fetch })).name).toBe('Kyivka');
+  });
+
+  test('a mistyped Latin name is not shortened into a real place (Atlantis-xyz, Parisqqq, Londonxyz are null)', async () => {
+    // The geocoder knows only the real names: a shortened prefix would find Atlantis Island, Paris, London.
+    const known = {
+      'Atlantis': { name: 'Atlantis Island', country: 'United States', latitude: 1, longitude: 2 },
+      'Paris': { name: 'Paris', country: 'France', latitude: 48.85, longitude: 2.35, population: 2100000 },
+      'London': { name: 'London', country: 'United Kingdom', latitude: 51.5, longitude: -0.12, population: 8900000 },
+    };
+    const routes = Object.fromEntries(
+      Object.entries(known).map(([n, r]) => [`${GEO}?name=${n}&`, () => ({ results: [r] })]),
+    );
+    routes[GEO] = () => ({ results: [] });
+    for (const name of ['Atlantis-xyz', 'Parisqqq', 'Londonxyz']) {
+      const s = stub(routes);
+      expect(await call({ action: 'find_place', args: { name }, env, fetch: s.fetch })).toBeNull();
+      // Only the name as typed is asked upstream: no shortened prefix for Latin input.
+      expect(s.urls.map((u) => new URL(u.url).searchParams.get('name'))).toEqual([name]);
+    }
+  });
+
+  test('a Latin name with no population matches only when the name is exact', async () => {
+    const atlantis = { name: 'Atlantis Island', country: 'United States', latitude: 1, longitude: 2, population: null };
+    const exact = stub({ [GEO]: () => ({ results: [{ ...atlantis, name: 'Atlantis' }] }) });
+    expect((await call({ action: 'find_place', args: { name: 'atlantis' }, env, fetch: exact.fetch }))?.name).toBe('Atlantis');
+    const loose = stub({ [GEO]: () => ({ results: [atlantis] }) });
+    expect(await call({ action: 'find_place', args: { name: 'Atlantis' }, env, fetch: loose.fetch })).toBeNull();
+  });
+
+  test('a Cyrillic prefix hit with no population is not a place either', async () => {
+    // "Дніпрові" is not in the alias list, so its shortened prefix "Дніпро" is the only way to a hit: a size-less one is no place.
+    const s = stub({ [GEO]: () => ({ results: [{ name: 'Дніпро', country: 'Ukraine', latitude: 48.46, longitude: 35.04, population: null }] }) });
+    expect(await call({ action: 'find_place', args: { name: 'Дніпрові' }, env, fetch: s.fetch })).toBeNull();
   });
 
   test('no match answers null, not an error', async () => {
@@ -198,9 +238,16 @@ describe('forecast', () => {
     expect(s.urls[0].url).toContain('temperature_unit=celsius');
   });
 
-  test('days that is null or empty is refused 400 instead of clamping to 1', async () => {
+  test('days that is null takes the default 7, the same as units that is null takes c', async () => {
+    const s = stub({ [FC]: () => forecastBody });
+    const out = await call({ action: 'forecast', args: { latitude: 50.4501, longitude: 30.5234, days: null }, env, fetch: s.fetch });
+    expect(out.days.length).toBe(7);
+    expect(s.urls[0].url).toContain('forecast_days=7');
+  });
+
+  test('days that is empty, boolean or an array is refused 400 instead of clamping to 1', async () => {
     const s = stub({});
-    for (const days of [null, '', true, []]) {
+    for (const days of ['', true, []]) {
       await expect(call({ action: 'forecast', args: { latitude: 1, longitude: 2, days }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
     }
     expect(s.urls.length).toBe(0);

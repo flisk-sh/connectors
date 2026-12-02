@@ -3,7 +3,8 @@ import { createFakeD1 } from './fake-d1.js';
 import { ENV, NOW, URL_BASE, testCatalog, token } from './support.js';
 import { handle } from '../src/index.js';
 import { saveGrant } from '../src/vault.js';
-import { EMBED_CSP, EMBED_PARENT_ORIGINS } from '../src/embed.js';
+import { EMBED_CSP, EMBED_PARENT_ORIGINS, embedPage } from '../src/embed.js';
+import { statusOf } from '../src/connections.js';
 
 const deps = { now: () => NOW, catalog: testCatalog(), fetch: () => Promise.reject(new Error('no network in tests')) };
 const GRANT = { access: 'a', refresh: 'r', expires: NOW + 3600 };
@@ -169,5 +170,24 @@ describe('POST /embed/api/connections: the body-token route', () => {
       env: { APP_SECRETS: ENV.APP_SECRETS },
     });
     expect(res.status).toBe(503);
+  });
+});
+
+describe('the widget labels every status the server can send', () => {
+  test('each status statusOf() returns has a label in the page script, and not_available has a style', () => {
+    const statuses = new Set();
+    for (const kind of ['oauth', 'user-key', 'platform', 'none']) {
+      for (const wired of [true, false]) {
+        for (const enabled of [true, false]) {
+          for (const row of [undefined, { revoked_at: 1 }, { status: 'needs_reconnect' }, { status: 'ok', grant_enc: 'x' }, { status: 'pending' }]) {
+            statuses.add(statusOf(kind, row, wired, enabled));
+          }
+        }
+      }
+    }
+    expect(statuses.has('not_available')).toBe(true);
+    const html = embedPage();
+    for (const status of statuses) expect(html).toContain(`status === '${status}'`);
+    expect(html).toContain('.status-not_available {');
   });
 });
