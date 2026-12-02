@@ -195,7 +195,9 @@ async function resolvePerson(ctx, to) {
   const exact = people.filter((x) => String(x.name).toLowerCase() === to.toLowerCase());
   const one = people.length === 1 ? people[0] : exact.length === 1 ? exact[0] : null;
   if (!one) {
-    throw badInput(people.length ? `More than one person matches "${to}": ${people.map((x) => x.name).join(', ')}. Use the full name.` : `Nobody in Linear matches "${to}".`);
+    // The names are not echoed: Linear users set their own display names, so they are upstream text that would reach the calling model
+    // unwrapped in this 400 message. The count and the caller's own text are enough to ask for the full name.
+    throw badInput(people.length ? `More than one person matches "${to}" (${people.length} people). Use the full name.` : `Nobody in Linear matches "${to}".`);
   }
   return one;
 }

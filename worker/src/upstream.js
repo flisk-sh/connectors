@@ -116,9 +116,22 @@ export async function runTool(desc, fetchImpl, token, toolName, args, { timeoutM
   if (call.tooLarge) return { status: 502, error: 'upstream answer too large' };
   if (!call.msg) return { status: 502, error: 'upstream gave no answer' };
   if (call.msg.error) {
-    return { status: 502, error: String(call.msg.error.message || 'upstream error').slice(0, 200) };
+    return { status: 502, error: redact(String(call.msg.error.message || 'upstream error'), token).slice(0, 200) };
   }
-  return { status: 200, result: call.msg.result ?? null };
+  return { status: 200, result: redactFailure(call.msg.result ?? null, token) };
+}
+
+// Replaces every occurrence of the caller's token in upstream text with [redacted], so an echoed token never reaches a caller.
+function redact(text, token) {
+  if (!token) return text;
+  return text.split(token).join('[redacted]');
+}
+
+// A tools/call result the server marks isError carries its failure text in its text parts; those parts are redacted. Other results pass unchanged.
+function redactFailure(result, token) {
+  if (!result || result.isError !== true || !token || !Array.isArray(result.content)) return result;
+  const content = result.content.map((c) => (c && c.type === 'text' && typeof c.text === 'string' ? { ...c, text: redact(c.text, token) } : c));
+  return { ...result, content };
 }
 
 // The failure text of a tools/call result that the MCP server marks with isError: true (its first text part, at most 200

@@ -90,10 +90,12 @@ async function search(args, { fetch: fetchImpl, token }) {
 
 // The checks a create-page call makes on its args, shared by the call path and approvalSummary so a bad request is refused 400
 // at call time and never parked for approval. parentId is '' when no parent is named (absent or null).
-// Control characters in the title become spaces here, before the length check, so the approval line and the title sent to Notion are one string.
-const CONTROL = /[\u0000-\u001f\u007f]/g;
+// Characters a person cannot see as text: C0, DEL and C1 controls, bidi overrides and isolates, zero-width and line/paragraph
+// separators, the word joiner and the BOM. This is the set gateway.js replaces in an approval line (UNSAFE_SUMMARY_CHARS).
+// Here they become spaces before the length check and before the title is sent, so the approval line and the title Notion
+// receives are one string. Left in, a bidi override would show the page with reversed text the person never approved.
 function createPageArgs(args) {
-  const title = text(typeof args.title === 'string' ? args.title.replace(CONTROL, ' ') : args.title, 'title');
+  const title = text(typeof args.title === 'string' ? args.title.replace(UNSEEN, ' ') : args.title, 'title');
   const parentId = args.parentPageId == null ? '' : String(args.parentPageId).trim();
   if (parentId && !ID.test(parentId)) throw fail(400, 'parentPageId must be a Notion page id');
   return { title, parentId };

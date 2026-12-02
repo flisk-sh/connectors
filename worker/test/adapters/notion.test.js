@@ -282,6 +282,33 @@ describe('approvalSummary for create-page', () => {
   });
 });
 
+// Bidi overrides, isolates, zero-width characters, C1 controls and the BOM are unseen: a title that carries them must read the same
+// on the approval line and in the /pages body. Before this, only C0 and DEL were replaced, so U+202E reached Notion unchanged.
+describe('unseen characters in a create title: approved line and /pages title are one string', () => {
+  const cases = [
+    ['a bidi override (U+202E)', 'Invoice‮gnp.exe', 'Invoice gnp.exe'],
+    ['a bidi isolate (U+2066..U+2069)', 'a⁦b⁩c', 'a b c'],
+    ['a zero-width space (U+200B)', 'pay​now', 'pay now'],
+    ['a BOM (U+FEFF)', '﻿Plan', ' Plan'.trim()],
+    ['a C1 control (U+009B)', 'a\u009bb', 'a b'],
+    ['a line separator (U+2028)', 'one two', 'one two'],
+  ];
+  for (const [name, raw, shown] of cases) {
+    test(`${name} is a space on both paths`, async () => {
+      const line = approvalSummary('create-page', { title: raw, parentPageId: PAGE_ID });
+      expect(line).toBe(`Create a Notion page titled "${shown}" under page ${PAGE_ID}`);
+      const s = stub({ '/pages': () => ({ id: 'new5', url: null }) });
+      const out = await call({ action: 'create-page', args: { title: raw, parentPageId: PAGE_ID }, env, fetch: s.fetch, token });
+      expect(out.title).toBe(shown);
+      expect(s.calls[0].body.properties.title.title[0].text.content).toBe(shown);
+    });
+  }
+
+  test('a title that is only unseen characters is empty once cleaned, so it is refused as a 400 and never parked', () => {
+    expect(statusOf(() => approvalSummary('create-page', { title: '‮​﻿', parentPageId: PAGE_ID }))).toBe(400);
+  });
+});
+
 // Upstream titles reach the model: unseen characters are replaced and the title is clipped to 200 characters.
 describe('search titles are cleaned and clipped', () => {
   test('a 5000-character title is clipped to 200 characters', () => {
