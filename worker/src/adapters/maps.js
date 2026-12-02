@@ -11,6 +11,8 @@ const PROFILES = ['car', 'bike', 'foot'];
 const KM = [5, 10, 25, 50, 100];
 const INTERESTS = ['rides', 'swimming', 'animals', 'museum', 'skating', 'christmas', 'fairytales', 'playground', 'bowling', 'active', 'sights'];
 const DAY_AHEAD_MAX = 60;
+const MAX_STEPS = 100;
+const STEP_TEXT_MAX = 200;
 
 const badInput = (message) => Object.assign(new Error(message), { status: 400 });
 const upstream = (message) => Object.assign(new Error(message), { status: 502 });
@@ -20,9 +22,10 @@ const upstreamFailure = (res, message) => (res.status === 429 ? rateLimited(mess
 // Cut by code points, so an emoji at the limit is kept whole rather than left as a lone surrogate.
 const str = (v, n) => (typeof v === 'string' ? Array.from(v.trim()).slice(0, n).join('') : '');
 // A request string checked against its documented limit: refused with a 400 when over, never cut short.
+// The limit counts characters (code points), so an emoji is one character, not the two UTF-16 units .length would count.
 const inputStr = (v, n, label) => {
   const s = typeof v === 'string' ? v.trim() : '';
-  if (s.length > n) throw badInput(`${label} must be 1 to ${n} characters`);
+  if (Array.from(s).length > n) throw badInput(`${label} must be 1 to ${n} characters`);
   return s;
 };
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -74,7 +77,7 @@ export async function mcpCall(fetchImpl, base, tool, args) {
   const out = j && j.result;
   if (!out) throw upstream(str(j && j.error && j.error.message, 100) || 'no result');
   const text = (out.content || []).filter((c) => c && c.type === 'text').map((c) => c.text).join('\n');
-  if (out.isError) return { notice: text.slice(0, 300) || 'nothing found' };
+  if (out.isError) return { notice: str(text, 300) || 'nothing found' };
   let data = out.structuredContent;
   if (!data) {
     try {
@@ -97,10 +100,12 @@ async function directions(input, ctx) {
   if (r.notice) return { notice: r.notice };
   const lines = String(r.text || '').split('\n');
   const meters = (l) => Number((/\((\d+) m\)\s*$/.exec(l) || [])[1] || 0);
+  // Upstream routes can run to thousands of steps: at most MAX_STEPS come back, each text cut to STEP_TEXT_MAX.
+  // The metres are read from the full line before the text is cut.
   const steps = lines
     .filter((l) => /^\d+\. /.test(l))
-    .map((l) => l.replace(/^\d+\. /, ''))
-    .map((text) => ({ text, meters: meters(text) }));
+    .slice(0, MAX_STEPS)
+    .map((l) => ({ text: str(l.replace(/^\d+\. /, ''), STEP_TEXT_MAX), meters: meters(l.replace(/^\d+\. /, '')) }));
   const link = (lines.find((l) => l.startsWith('Open on the map:')) || '').replace('Open on the map:', '').trim();
   return {
     summary: str(lines[0], 200),
