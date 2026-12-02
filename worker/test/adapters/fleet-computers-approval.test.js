@@ -29,7 +29,7 @@ describe('approvalSummary for pod_create (spend)', () => {
   });
 
   test('bad args throw 400 and no summary is made', () => {
-    for (const args of [{ cpu: 0 }, { ram: 'big' }, { public: 'yes' }, { order: ['Bad Id!'] }, { provider: 'Not Valid' }]) {
+    for (const args of [{ cpu: 0 }, { cpu: 2.5, ram: 4.5 }, { ram: 4.5 }, { ram: 'big' }, { public: 'yes' }, { order: ['Bad Id!'] }, { provider: 'Not Valid' }]) {
       expect(() => approvalSummary('pod_create', args)).toThrow();
       try {
         approvalSummary('pod_create', args);
@@ -119,5 +119,25 @@ describe('approvalSummary refuses dot-segment pod ids', () => {
     for (const id of ['..', '.']) {
       expect(() => approvalSummary('pod_stop', { id })).toThrow();
     }
+  });
+});
+
+describe('approvalSummary keeps control and bidi characters out of the line', () => {
+  test('pod_run replaces CR, LF and bidi overrides in the quoted command', () => {
+    const line = approvalSummary('pod_run', { id: 'p', command: 'echo ok\r\rfake-line‮' });
+    expect(/[\u0000-\u001f\u007f-\u009f]/.test(line)).toBe(false);
+    expect(/[‪-‮⁦-⁩]/.test(line)).toBe(false);
+    expect(line).toContain('echo ok');
+    expect(line).toContain('fake-line');
+  });
+
+  test('pod_run removes zero-width characters from the quoted command', () => {
+    const line = approvalSummary('pod_run', { id: 'p', command: 'rm​ -rf⁠ /﻿' });
+    expect(/[​-‏⁠﻿]/.test(line)).toBe(false);
+  });
+
+  test('pod_stop removes a bidi override from the pod id', () => {
+    const line = approvalSummary('pod_stop', { id: 'abc‮evil' });
+    expect(/[‪-‮⁦-⁩]/.test(line)).toBe(false);
   });
 });

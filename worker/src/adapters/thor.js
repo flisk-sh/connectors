@@ -19,6 +19,8 @@ export const DISCOVER_QUERY = 'query DiscoverStore { stores { nodes { id name } 
 async function mcp(fetchImpl, token, tool, args) {
   const out = await runTool(desc, fetchImpl, token, tool, args);
   if (out.status === 401) throw Object.assign(new Error('upstream rejected the token'), { status: 401 });
+  // A run that ran out of its deadline is a 504 (the caller says it timed out), not a bad answer.
+  if (out.status === 504) throw Object.assign(new Error('upstream timeout'), { status: 504 });
   if (out.status !== 200) throw Object.assign(new Error(out.error || `upstream HTTP ${out.status}`), { status: 502 });
   const failure = toolFailure(out.result);
   if (failure !== null) throw Object.assign(new Error(failure), { status: 502 });
@@ -52,10 +54,20 @@ async function discoverStore(fetchImpl, token, input) {
   return { project, data: jsonOf(result) };
 }
 
+// The GraphQL operation a pass-through read runs is the one its catalog capability pins (input.operation, ADR 0004). The caller may
+// repeat it, never change it: any other value is refused 400 before the upstream call, and the pinned value is what goes upstream.
+function pinnedArgs(action, input) {
+  const cap = (Array.isArray(desc.capabilities) ? desc.capabilities : []).find((c) => c.id === action);
+  const pinned = cap && cap.input ? cap.input.operation : undefined;
+  if (typeof pinned !== 'string') return input;
+  if (input.operation !== undefined && input.operation !== pinned) throw bad(`operation is fixed to ${pinned} for ${action}`);
+  return { ...input, operation: pinned };
+}
+
 export async function call({ action, args, token, fetch: fetchImpl }) {
   const input = args && typeof args === 'object' ? args : {};
   if (!token) throw bad('This connection has no token.');
-  if (action in PASS_THROUGH) return mcp(fetchImpl, token, PASS_THROUGH[action], input);
+  if (action in PASS_THROUGH) return mcp(fetchImpl, token, PASS_THROUGH[action], pinnedArgs(action, input));
   if (action === 'discover_store') return discoverStore(fetchImpl, token, input);
   throw bad(`unknown thor action: ${action}`);
 }

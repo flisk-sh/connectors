@@ -126,6 +126,22 @@ export async function claimRefresh(db, login, connector, expected) {
   return changesOf(res) > 0;
 }
 
+// Store the grant a refresh just obtained. Only lands while the row is still unrevoked and still at the
+// refresh_version this refresh claimed (claimed + 1), so a revoke or a reconnect that happened during the
+// refresh is never undone by it. Returns false when nothing was stored.
+export async function saveRefreshedGrant(db, env, login, connector, grant, now, claimedVersion) {
+  const sealed = await sealGrant(env, login, connector, grant);
+  const expires = typeof grant.expires === 'number' ? Math.floor(grant.expires) : null;
+  const res = await db
+    .prepare(
+      `UPDATE grants SET grant_enc = ?, key_version = 1, access_expires_at = ?, status = 'ok', last_error = NULL, updated = ?
+       WHERE login = ? AND connector = ? AND refresh_version = ? AND revoked_at IS NULL`,
+    )
+    .bind(sealed, expires, isoOf(now), login, connector, claimedVersion + 1)
+    .run();
+  return changesOf(res) > 0;
+}
+
 export async function markNeedsReconnect(db, login, connector, error, now) {
   await db
     .prepare("UPDATE grants SET status = 'needs_reconnect', last_error = ?, updated = ? WHERE login = ? AND connector = ?")
@@ -138,7 +154,7 @@ export async function markNeedsReconnect(db, login, connector, error, now) {
 export async function revokeAll(db, login, now) {
   const res = await db
     .prepare(
-      "UPDATE grants SET grant_enc = NULL, status = 'revoked', revoked_at = ?, updated = ? WHERE login = ? AND status != 'revoked'",
+      "UPDATE grants SET grant_enc = NULL, status = 'revoked', revoked_at = ?, updated = ?, refresh_version = refresh_version + 1 WHERE login = ? AND status != 'revoked'",
     )
     .bind(isoOf(now), isoOf(now), login)
     .run();
@@ -149,7 +165,7 @@ export async function revokeAll(db, login, now) {
 export async function revokeOne(db, login, connector, now) {
   const res = await db
     .prepare(
-      "UPDATE grants SET grant_enc = NULL, status = 'revoked', revoked_at = ?, updated = ? WHERE login = ? AND connector = ?",
+      "UPDATE grants SET grant_enc = NULL, status = 'revoked', revoked_at = ?, updated = ?, refresh_version = refresh_version + 1 WHERE login = ? AND connector = ?",
     )
     .bind(isoOf(now), isoOf(now), login, connector)
     .run();
