@@ -191,11 +191,21 @@ describe('get_pull_request', () => {
     expect(JSON.stringify(out)).not.toMatch(/\\ud[89a-f][0-9a-f]{2}(?!\\udc)/i);
   });
 
-  test('upstream 404 says the repository was not found (plain Error, gateway 502)', async () => {
+  test('upstream 404 says the repository was not found, with status 404 (the gateway passes it to the caller, not 502)', async () => {
     const s = stub({ 'GET /repos/a/b/pulls/9': () => ({ status: 404 }) });
     const err = await call({ action: 'get_pull_request', args: { repo: 'a/b', number: 9 }, token: TOKEN, fetch: s.fetch }).catch((e) => e);
     expect(err.message).toMatch(/a\/b#9 was not found/);
-    expect(err.status).toBeUndefined();
+    expect(err.status).toBe(404);
+  });
+
+  test('upstream 404 on an issue is status 404 too', async () => {
+    const s = stub({ 'GET /repos/a/b/issues/9': () => ({ status: 404 }) });
+    await expect(call({ action: 'get_issue', args: { repo: 'a/b', number: 9 }, token: TOKEN, fetch: s.fetch })).rejects.toMatchObject({ status: 404 });
+  });
+
+  test('an upstream rate limit is status 429, so the gateway answers 429 (a plain 403 is a refusal, tested below)', async () => {
+    const s = stub({ 'GET /repos/a/b/pulls/9': () => ({ status: 429 }) });
+    await expect(call({ action: 'get_pull_request', args: { repo: 'a/b', number: 9 }, token: TOKEN, fetch: s.fetch })).rejects.toMatchObject({ status: 429 });
   });
 
   test('upstream 500 is an error, not a partial answer', async () => {
@@ -377,5 +387,29 @@ describe('upstream failures keep their status', () => {
     expect(err).toMatchObject({ status: 403 });
     expect(err.message).not.toMatch(/limiting requests/);
     expect(err.message).toMatch(/refused access/);
+  });
+});
+
+// A GitHub that never answers in time: fetch rejects with the timeout its AbortSignal.timeout raises. The caller gets the
+// upstream timeout (a 504 status and its plain message), never the raw DOMException text.
+describe('a GitHub call that times out', () => {
+  const timingOut = async () => {
+    throw new DOMException('The operation timed out.', 'TimeoutError');
+  };
+
+  test('get_pull_request throws a 504 "upstream timeout", not the raw DOMException text', async () => {
+    const err = await call({ action: 'get_pull_request', args: { repo: 'flisk-sh/chat', number: 12 }, token: TOKEN, fetch: timingOut }).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err.status).toBe(504);
+    expect(err.message).toBe('upstream timeout');
+  });
+
+  test('a user-initiated abort is the same upstream timeout', async () => {
+    const abortingFetch = async () => {
+      throw new DOMException('This operation was aborted', 'AbortError');
+    };
+    const err = await call({ action: 'my_pull_requests', args: {}, token: TOKEN, fetch: abortingFetch }).catch((e) => e);
+    expect(err.status).toBe(504);
+    expect(err.message).toBe('upstream timeout');
   });
 });

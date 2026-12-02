@@ -244,7 +244,8 @@ async function runAdapter(ctx, desc, cap, login, input, { refused = null } = {})
     if (status === 400) return { status: 400, body: { error: 'args', message: String(err.message || '').slice(0, 200) } };
     if (status === 501) return { status: 501, body: { error: 'not_wired', message: String(err.message).slice(0, 200) } };
     if (status === 503) return { status: 503, body: { error: 'unavailable', message: String(err.message).slice(0, 200) } };
-    if (status === 504) return { status: 504, body: { error: 'timeout', message: String(err.message).slice(0, 200) } };
+    // An adapter's upstream timeout is the documented 504 upstream timeout (README, time limits), the same body as the transports.
+    if (status === 504) return { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
     // An adapter's "not found" (a product the store does not have) is the caller's 404, not an upstream outage.
     if (status === 404) return { status: 404, body: { error: 'not_found', message: String(err.message).slice(0, 200) } };
     // An upstream rate limit passes through as a 429 with its retry-after, the same as the generic GET transport does.

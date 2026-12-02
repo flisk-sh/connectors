@@ -34,17 +34,24 @@ const repoOf = (item) => String(item?.repository_url || '').split('/repos/')[1] 
 // One GET. A 401 from upstream is thrown with status 401 (the gateway refreshes the token once, then asks to reconnect).
 // Any other status comes back to the caller, which decides what it means.
 async function ghGet(fetchImpl, token, path) {
-  const res = await fetchImpl(`${API}${path}`, {
-    method: 'GET',
-    headers: {
-      accept: 'application/vnd.github+json',
-      'x-github-api-version': '2022-11-28',
-      'user-agent': 'flisk-connectors',
-      authorization: `Bearer ${token}`,
-    },
-    redirect: 'manual',
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  let res;
+  try {
+    res = await fetchImpl(`${API}${path}`, {
+      method: 'GET',
+      headers: {
+        accept: 'application/vnd.github+json',
+        'x-github-api-version': '2022-11-28',
+        'user-agent': 'flisk-connectors',
+        authorization: `Bearer ${token}`,
+      },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (err) {
+    // The deadline passed (AbortSignal.timeout, or an abort): a 504 upstream timeout, never the raw DOMException text.
+    if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) throw Object.assign(new Error('upstream timeout'), { status: 504 });
+    throw err;
+  }
   if (res.status === 401) throw Object.assign(new Error('GitHub refused the sign-in'), { status: 401 });
   return { status: res.status, data: res.ok ? await res.json().catch(() => null) : null, headers: res.headers };
 }
@@ -58,7 +65,7 @@ const rateLimited = (headers) => !!headers && (headers.get('x-ratelimit-remainin
 // The error for an upstream answer that is not 200. Gateway turns a plain Error into 502 upstream, so the status is carried:
 // a rate limit is 429 (with the retry-after GitHub sent, when it sent one), a refusal is 403, and the rest stay plain.
 function failed(status, what, headers = null) {
-  if (status === 404) return new Error(`${what} was not found. Only repositories the user can see are read.`);
+  if (status === 404) return Object.assign(new Error(`${what} was not found. Only repositories the user can see are read.`), { status: 404 });
   if (status === 429 || (status === 403 && rateLimited(headers))) {
     const retryAfter = headers?.get('retry-after');
     return Object.assign(new Error('GitHub is limiting requests right now. Try again in a minute.'), {
