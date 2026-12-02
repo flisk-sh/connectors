@@ -93,6 +93,9 @@ describe('pod_create (spend)', () => {
   test('bad input is 400 and nothing is sent', async () => {
     const s = stub();
     await expect(run('pod_create', { cpu: 0 }, ENV, s.fetch)).rejects.toMatchObject({ status: 400 });
+    await expect(run('pod_create', { cpu: 2.5, ram: 4.5 }, ENV, s.fetch)).rejects.toMatchObject({ status: 400 });
+    await expect(run('pod_create', { cpu: 2, ram: 4.5 }, ENV, s.fetch)).rejects.toMatchObject({ status: 400 });
+    await expect(run('pod_create', { cpu: 2.5, ram: 4 }, ENV, s.fetch)).rejects.toMatchObject({ status: 400 });
     await expect(run('pod_create', { ram: 'big' }, ENV, s.fetch)).rejects.toMatchObject({ status: 400 });
     await expect(run('pod_create', { public: 'yes' }, ENV, s.fetch)).rejects.toMatchObject({ status: 400 });
     await expect(run('pod_create', { order: ['Bad Id!'] }, ENV, s.fetch)).rejects.toMatchObject({ status: 400 });

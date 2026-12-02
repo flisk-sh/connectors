@@ -49,10 +49,10 @@ function text(v, name, max) {
   return v;
 }
 
-// A number from lo to hi, or the default when the caller left it out.
+// A whole number from lo to hi, or the default when the caller left it out. Fractions are refused: cpu and ram are whole vCPUs and GB.
 function num(v, name, lo, hi, fallback) {
   if (v === undefined) return fallback;
-  if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) throw bad(`${name} must be a number from ${lo} to ${hi}`);
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < lo || v > hi) throw bad(`${name} must be a whole number from ${lo} to ${hi}`);
   return v;
 }
 
