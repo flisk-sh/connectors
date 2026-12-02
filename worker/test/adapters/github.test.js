@@ -191,11 +191,23 @@ describe('get_pull_request', () => {
     expect(JSON.stringify(out)).not.toMatch(/\\ud[89a-f][0-9a-f]{2}(?!\\udc)/i);
   });
 
-  test('upstream 404 says the repository was not found (plain Error, gateway 502)', async () => {
+  test('upstream 404 says the repository was not found, with status 404 (the gateway passes it to the caller, not 502)', async () => {
     const s = stub({ 'GET /repos/a/b/pulls/9': () => ({ status: 404 }) });
     const err = await call({ action: 'get_pull_request', args: { repo: 'a/b', number: 9 }, token: TOKEN, fetch: s.fetch }).catch((e) => e);
     expect(err.message).toMatch(/a\/b#9 was not found/);
-    expect(err.status).toBeUndefined();
+    expect(err.status).toBe(404);
+  });
+
+  test('upstream 404 on an issue is status 404 too', async () => {
+    const s = stub({ 'GET /repos/a/b/issues/9': () => ({ status: 404 }) });
+    await expect(call({ action: 'get_issue', args: { repo: 'a/b', number: 9 }, token: TOKEN, fetch: s.fetch })).rejects.toMatchObject({ status: 404 });
+  });
+
+  test('upstream rate limit (429 or 403) is status 429, so the gateway answers 429', async () => {
+    for (const code of [429, 403]) {
+      const s = stub({ 'GET /repos/a/b/pulls/9': () => ({ status: code }) });
+      await expect(call({ action: 'get_pull_request', args: { repo: 'a/b', number: 9 }, token: TOKEN, fetch: s.fetch })).rejects.toMatchObject({ status: 429 });
+    }
   });
 
   test('upstream 500 is an error, not a partial answer', async () => {
