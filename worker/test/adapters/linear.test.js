@@ -1,6 +1,6 @@
 // The Linear adapter with a stubbed fetch: every action (happy path, upstream error, refusals), the header rule, 401 mapping.
 import { describe, expect, test } from 'bun:test';
-import { approvalSummary, authorization, call } from '../../src/adapters/linear.js';
+import { approvalSummary, authorization, call, checkWrite } from '../../src/adapters/linear.js';
 
 const API = 'https://api.linear.app/graphql';
 
@@ -139,6 +139,34 @@ describe('create_issue', () => {
   test('an unknown team is refused 400 and lists the teams', async () => {
     const { out } = run('create_issue', { title: 'x', team: 'NOPE' }, { LinearTeams: () => ({ data: teams([{ id: 't1', key: 'ENG' }]) }) });
     await expect(out).rejects.toThrow('Linear has no team NOPE. Your teams: ENG.');
+  });
+
+  test('several teams and no team named is refused 400 by the same check the approval uses', async () => {
+    const { out } = run('create_issue', { title: 'Fix login' }, {
+      LinearTeams: () => ({ data: teams([{ id: 't1', key: 'ENG' }, { id: 't2', key: 'OPS' }]) }),
+    });
+    await expect(out).rejects.toMatchObject({ status: 400 });
+    const s = stub({ LinearTeams: () => ({ data: teams([{ id: 't1', key: 'ENG' }, { id: 't2', key: 'OPS' }]) }) });
+    await expect(checkWrite({ action: 'create_issue', args: { title: 'Fix login' }, fetch: s.fetch, token: TOKEN })).rejects.toThrow('You are in more than one Linear team (ENG, OPS). Name the team key.');
+  });
+
+  test('checkWrite refuses an unknown team with the team list and passes a known one', async () => {
+    const s = stub({ LinearTeams: () => ({ data: teams([{ id: 't1', key: 'ENG' }]) }) });
+    await expect(checkWrite({ action: 'create_issue', args: { title: 'x', team: 'NOPE' }, fetch: s.fetch, token: TOKEN })).rejects.toThrow('Linear has no team NOPE. Your teams: ENG.');
+    await expect(checkWrite({ action: 'create_issue', args: { title: 'x', team: 'eng' }, fetch: s.fetch, token: TOKEN })).resolves.toBeUndefined();
+    await expect(checkWrite({ action: 'create_issue', args: { title: 'x' }, fetch: s.fetch, token: TOKEN })).resolves.toBeUndefined();
+    expect(s.calls.every((c) => c.op === 'LinearTeams')).toBe(true);
+  });
+
+  test('a person in no team is refused 400, and the message does not name an empty list', async () => {
+    const { out } = run('create_issue', { title: 'x' }, { LinearTeams: () => ({ data: teams([]) }) });
+    await expect(out).rejects.toThrow('Your Linear account has no team to create an issue in.');
+  });
+
+  test('checkWrite makes no read for the other writes', async () => {
+    const s = stub({});
+    await expect(checkWrite({ action: 'close_issue', args: { key: 'ENG-1' }, fetch: s.fetch, token: TOKEN })).resolves.toBeUndefined();
+    expect(s.calls.length).toBe(0);
   });
 
   test('a team that is not a string is refused 400 before any call, nothing is created', async () => {

@@ -1,6 +1,7 @@
 // Linear (GraphQL at api.linear.app). Ported from chat's src/connectors.js runLinear (ADR 0101).
 // Reads: list_my_issues (MyIssues), get_issue (GetIssue). Writes: create_issue, close_issue, assign_issue.
 // Every query and mutation is pinned here by name: the catalog names the read operations, nothing else goes upstream.
+// A write gets checkWrite first: one read for the team a create uses, so a refusal is answered before anything is parked.
 // The gateway runs writes only after the person approves them (pending), then calls this adapter once.
 // The fetch is the one the gateway passes in, so tests stub it. Redirects are never followed.
 
@@ -122,18 +123,26 @@ async function getIssue(args, ctx) {
   };
 }
 
-// The team: the one named, or the only team the person is in. Several teams and no name is a refusal (ask which).
+// The team a create uses: the one named, or the only team the person is in. One read (LinearTeams). Anything else is a refusal (400)
+// that lists the person's teams, so the same check answers at request time (checkWrite) and at approve time.
+async function resolveTeam(ctx, args) {
+  const want = teamWanted(args.team);
+  const teams = ((await gql(ctx.fetch, ctx.token, 'LinearTeams')).teams?.nodes) || [];
+  const keys = teams.map((x) => x.key).join(', ');
+  if (want) {
+    const named = teams.find((x) => String(x.key).toUpperCase() === want);
+    if (!named) throw badInput(teams.length ? `Linear has no team ${want}. Your teams: ${keys}.` : `Linear has no team ${want}. You are not in any Linear team.`);
+    return named;
+  }
+  if (teams.length === 0) throw badInput('Your Linear account has no team to create an issue in.');
+  if (teams.length > 1) throw badInput(`You are in more than one Linear team (${keys}). Name the team key.`);
+  return teams[0];
+}
+
 async function createIssue(args, ctx) {
   const title = clip(typeof args.title === 'string' ? args.title.trim() : '', MAX_TITLE);
   if (!title) throw badInput('title is required');
-  const want = teamWanted(args.team);
-  const teams = ((await gql(ctx.fetch, ctx.token, 'LinearTeams')).teams?.nodes) || [];
-  const team = want ? teams.find((x) => String(x.key).toUpperCase() === want) : teams.length === 1 ? teams[0] : null;
-  if (!team) {
-    if (teams.length === 0) throw badInput('Your Linear account has no team to create an issue in.');
-    const keys = teams.map((x) => x.key).join(', ');
-    throw badInput(want ? `Linear has no team ${want}. Your teams: ${keys}.` : `You are in more than one Linear team (${keys}). Name the team key.`);
-  }
+  const team = await resolveTeam(ctx, args);
   const d = await gql(ctx.fetch, ctx.token, 'CreateIssue', { input: { teamId: team.id, title } });
   const n = d.issueCreate?.issue;
   if (!d.issueCreate?.success || !n) throw new Error('Linear did not create the issue.');
@@ -193,7 +202,8 @@ async function assignIssue(args, ctx) {
 }
 
 // The line a person reads before approving a Linear write (stored on the pending record, ADR 0110). Pure: no fetch. It checks the
-// args the way the call does and throws 400 for bad args, so a write Linear would refuse is never parked for approval.
+// args the way the call does and throws 400 for bad args. The team is not known here: checkWrite resolves it with a read before the
+// write is parked, so an approval line is only ever shown for a create that has a team.
 // Reads and unknown actions return null (the catalog's summary is used, and the call path refuses unknown actions).
 // Values from the caller are shown on one line: control characters become spaces, and each value is cut short.
 const oneLine = (s, n) => Array.from(String(s).replace(/[\u0000-\u001f\u007f]/g, ' ')).slice(0, n).join('');
@@ -217,6 +227,18 @@ export function approvalSummary(action, args) {
     return to ? `Assign Linear issue ${key} to ${/^me$/i.test(to) ? 'you' : to}` : `Clear the assignee of Linear issue ${key}`;
   }
   return null;
+}
+
+// The gateway calls this before a write is parked, with the same token the call would use. It reads what the write needs (the team of a
+// create) and throws 400 when Linear would refuse it, so nobody approves a line that cannot succeed. Reads and the other writes need no
+// read here and return nothing.
+export async function checkWrite({ action, args, fetch: fetchImpl, token }) {
+  if (action !== 'create_issue') return;
+  const input = args && typeof args === 'object' ? args : {};
+  if (!token) throw reconnect();
+  const title = typeof input.title === 'string' ? input.title.trim() : '';
+  if (!title) throw badInput('title is required');
+  await resolveTeam({ fetch: fetchImpl, token }, input);
 }
 
 // The gateway calls this. action is the catalog id; anything else is refused. token is the user's Linear token.

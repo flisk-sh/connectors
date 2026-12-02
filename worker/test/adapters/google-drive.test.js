@@ -38,9 +38,23 @@ describe('search_files', () => {
     const params = new URL(url).searchParams;
     expect(params.get('q')).toBe("fullText contains 'O\\'Brien \\\\ notes' and trashed = false");
     expect(params.get('pageSize')).toBe('10');
+    // The catalog promises newest first, so Drive must be asked to sort by modified time, newest first.
+    expect(params.get('orderBy')).toBe('modifiedTime desc');
     expect(init.method).toBe('GET');
     expect(init.redirect).toBe('manual');
     expect(init.headers.authorization).toBe(`Bearer ${token}`);
+  });
+
+  test('the answer is capped at 10 files even when Google returns more (pageSize is ignored upstream)', async () => {
+    const many = { files: Array.from({ length: 25 }, (_, i) => ({ id: `f${i}`, name: `File ${i}` })) };
+    const out = await call({ action: 'search_files', args: { query: 'a' }, env, fetch: stub(200, many).fetch, token });
+    expect(out.files.length).toBe(10);
+    expect(out.files.map((f) => f.id)).toEqual(Array.from({ length: 10 }, (_, i) => `f${i}`));
+  });
+
+  test('an upstream body over 1 MB is a 502 and is not read or parsed in full', async () => {
+    const huge = { files: [{ id: 'f1', name: 'a'.repeat(2 * 1024 * 1024) }] };
+    await expect(call({ action: 'search_files', args: { query: 'a' }, env, fetch: stub(200, huge).fetch, token })).rejects.toMatchObject({ status: 502 });
   });
 
   test('no files answers an empty list', async () => {

@@ -13,7 +13,7 @@ import { ConnectionError, accessToken } from './oauth.js';
 import { runTool, toolFailure, withDeadline } from './upstream.js';
 import { listConnections } from './connections.js';
 import { publicCapabilities } from './catalog.js';
-import { json, NO_STORE, SIGN_IN } from './http.js';
+import { json, NO_STORE, SIGN_IN, readCappedText, readJsonBody } from './http.js';
 import { loadGrant, markNeedsReconnect, vaultKey } from './vault.js';
 import { ADAPTERS } from './adapters.generated.js';
 import { createLimiter, parseLimit } from './rate-limit.js';
@@ -24,6 +24,8 @@ const ACCESS_SCOPES = { read: 'read', write: 'write', spend: 'spend' };
 const HTTP_GET = /^GET (https:\/\/\S+)$/;
 // The most upstream body bytes the generic GET transport reads. A larger body is refused with a 502, never truncated.
 const HTTP_RESULT_LIMIT = 200_000;
+// The longest URL the generic GET transport sends. A longer one is the caller's oversized input, refused before any fetch.
+export const HTTP_URL_LIMIT = 8192;
 // The generic GET transport gives the upstream this long to answer; past it the caller gets a 504, never a hang.
 const HTTP_TIMEOUT_MS = 10000;
 
@@ -67,11 +69,12 @@ function mentionsMutation(value, underDocumentKey = false) {
   return false;
 }
 
-// A read whose caller can send a query document: a GraphQL capability, or any transport but the pinned GET (http).
-// The GET path is fixed by the catalog (ADR 0004), so its args (for example a page URL) are not scanned.
+// A read whose caller can send a GraphQL document: a capability that declares graphql: true (or a pinned input.operation),
+// or an MCP tool, whose server may forward a query to a GraphQL backend. An adapter read without either takes plain text
+// (Notion search, for one): its args are not scanned, so a search for "subscription plan" runs. The pinned GET (http) is never scanned.
 function canCarryDocument(cap, transport) {
   if (cap.graphql === true || (cap.input && typeof cap.input.operation === 'string')) return true;
-  return transport !== 'http';
+  return transport === 'mcp';
 }
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -173,6 +176,31 @@ async function readUpstream(ctx, desc, cap, login, args) {
   return out;
 }
 
+// Runs the adapter's checkWrite (when it has one) with the token the call would use. Resolves to null when the write can go ahead, or to the
+// response to send now: 400 for args Linear would refuse, 409 when the token is refused (the connection then needs a reconnect).
+async function checkWriteOf(ctx, desc, cap, login, input, { force = false } = {}) {
+  const adapter = adapterOf(desc.name);
+  if (!adapter || typeof adapter.checkWrite !== 'function') return null;
+  const needsToken = usesUserToken(desc) && cap.needsToken !== false;
+  const token = needsToken ? await userToken(ctx, desc, login, { force }) : null;
+  try {
+    await adapter.checkWrite({ action: cap.id, args: input, env: platformEnvOf(desc, ctx.env), fetch: ctx.deps.fetch, token, login, connector: desc.name });
+    return null;
+  } catch (err) {
+    const status = err && typeof err.status === 'number' ? err.status : 0;
+    const message = String((err && err.message) || '').slice(0, 200);
+    if (status === 401 && token !== null) {
+      if (!force && desc.kind === 'oauth') return checkWriteOf(ctx, desc, cap, login, input, { force: true });
+      await markNeedsReconnect(ctx.db, login, desc.name, 'upstream rejected the token', ctx.deps.now());
+      return refusedBody('needs_reconnect');
+    }
+    if (status === 400) return { status: 400, body: { error: 'args', message } };
+    if (status === 503) return { status: 503, body: { error: 'unavailable', message } };
+    if (status === 504) return { status: 504, body: { error: 'timeout', message } };
+    return { status: 502, body: { error: 'upstream', message: message || 'adapter failed' } };
+  }
+}
+
 // An adapter call. The adapter may throw an Error with status 400 (bad input), 401 (token refused), 501 (not wired)
 // or 503 (connector not enabled yet, e.g. a GDRIVE_ENABLED gate) or 504 (upstream timed out). Those pass through; any other status is a 502 upstream.
 // A refused token is refreshed once (oauth), then the connection needs a reconnect.
@@ -180,7 +208,14 @@ async function readUpstream(ctx, desc, cap, login, args) {
 async function runAdapter(ctx, desc, cap, login, input, { force = false } = {}) {
   const adapter = adapterOf(desc.name);
   const needsToken = usesUserToken(desc) && cap.needsToken !== false;
-  const token = needsToken ? await userToken(ctx, desc, login, { force }) : null;
+  let token = null;
+  try {
+    token = needsToken ? await userToken(ctx, desc, login, { force }) : null;
+  } catch (err) {
+    // The token endpoint did not answer in time (a 504 from oauth): the call is a timeout, and the grant is left as it was.
+    if (err && err.status === 504) return { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
+    throw err;
+  }
   try {
     const data = await adapter.call({
       action: cap.id,
@@ -206,6 +241,8 @@ async function runAdapter(ctx, desc, cap, login, input, { force = false } = {}) 
     if (status === 501) return { status: 501, body: { error: 'not_wired', message: String(err.message).slice(0, 200) } };
     if (status === 503) return { status: 503, body: { error: 'unavailable', message: String(err.message).slice(0, 200) } };
     if (status === 504) return { status: 504, body: { error: 'timeout', message: String(err.message).slice(0, 200) } };
+    // An adapter's "not found" (a product the store does not have) is the caller's 404, not an upstream outage.
+    if (status === 404) return { status: 404, body: { error: 'not_found', message: String(err.message).slice(0, 200) } };
     // An upstream rate limit passes through as a 429 with its retry-after, the same as the generic GET transport does.
     if (status === 429) {
       const retryAfter = typeof err.retryAfter === 'string' ? err.retryAfter : '';
@@ -264,38 +301,6 @@ export function withDefaults(cap, input) {
   return out;
 }
 
-// Reads an upstream body up to HTTP_RESULT_LIMIT bytes and returns its text, or null when it is larger. A declared
-// content-length over the cap is refused before any byte is read, and a streamed body is cancelled as soon as it passes
-// the cap, so a large upstream answer is never buffered whole.
-async function readCappedText(r) {
-  const declared = r.headers && r.headers.get ? Number(r.headers.get('content-length')) : NaN;
-  if (Number.isFinite(declared) && declared > HTTP_RESULT_LIMIT) return null;
-  if (!r.body) {
-    const bytes = new Uint8Array(await r.arrayBuffer());
-    return bytes.byteLength > HTTP_RESULT_LIMIT ? null : new TextDecoder().decode(bytes);
-  }
-  const reader = r.body.getReader();
-  const chunks = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > HTTP_RESULT_LIMIT) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(bytes);
-}
-
 // Upstream statuses that are the caller's own input error, passed to the caller unchanged by the generic GET transport.
 const PASS_THROUGH_STATUS = new Set([400, 404, 422]);
 
@@ -305,6 +310,7 @@ async function runHttp(ctx, desc, cap, input) {
   const filled = fillUrl(template, merged);
   if (filled.missing) return { status: 400, body: { error: 'args', message: `missing ${filled.missing}` } };
   if (filled.invalid) return { status: 400, body: { error: 'args', message: `${filled.invalid} is not valid text` } };
+  if (filled.url.length > HTTP_URL_LIMIT) return { status: 400, body: { error: 'args', message: `url is longer than ${HTTP_URL_LIMIT} characters` } };
   const bad = enumError(cap, merged);
   if (bad) return { status: 400, body: { error: 'args', message: bad } };
   const signal = AbortSignal.timeout(HTTP_TIMEOUT_MS);
@@ -338,7 +344,7 @@ async function runHttp(ctx, desc, cap, input) {
   }
   let text;
   try {
-    text = await withDeadline(signal, readCappedText(r));
+    text = await withDeadline(signal, readCappedText(r, HTTP_RESULT_LIMIT));
   } catch {
     // The body stream stalled past the deadline: a 504. Any other mid-read failure (a reset) is an upstream problem, a 502. Never a thrown error.
     if (signal.aborted) return timedOut;
@@ -368,7 +374,14 @@ async function execute(ctx, desc, cap, login, input) {
   if (transport === 'adapter') return runAdapter(ctx, desc, cap, login, input);
   if (transport === 'http') return runHttp(ctx, desc, cap, input);
   if (transport === 'mcp') {
-    const out = await readUpstream(ctx, desc, cap, login, input);
+    let out;
+    try {
+      out = await readUpstream(ctx, desc, cap, login, input);
+    } catch (err) {
+      // The token endpoint did not answer in time: a timeout, not a connection problem.
+      if (err && err.status === 504) return { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
+      throw err;
+    }
     if (out.status === 504) return { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
     if (out.error) return { status: 502, body: { error: 'upstream', message: out.error } };
     const failure = toolFailure(out.result);
@@ -466,8 +479,14 @@ export async function runCall(ctx, claims, connector, action, args) {
     throw err;
   }
   // Refused up front, the same as a read: nobody is asked to approve a call that cannot run (it would burn the pending row).
+  // A connector that is not enabled yet (its adapter's gate, e.g. NOTION_ENABLED) answers 503 now, before anything is parked.
+  const disabled = adapterDisabledReason(connector, ctx.env);
+  if (disabled) return { status: 503, body: { error: 'unavailable', message: disabled } };
   const refused = await connectionRefusal(ctx, desc, cap, claims.login);
   if (refused) return refusedBody(refused);
+  // An adapter that can tell now that the write would fail (checkWrite) is asked before the row is parked: a refusal is answered here.
+  const checked = await checkWriteOf(ctx, desc, cap, claims.login, input);
+  if (checked) return checked;
   // The adapter's normalized args are what is stored, hashed and later run, so the approval matches the call.
   const stored = normalizedArgsOf(connector, action, input);
   const id = bytesToB64url(crypto.getRandomValues(new Uint8Array(18)));
@@ -495,6 +514,13 @@ async function insertPending(db, [id, login, app, connector, action, argsJson, a
       .bind(id, login, app, connector, action, argsJson, argsHash, created, 'waiting')
       .run();
   }
+}
+
+// The reason an adapter's connector is not enabled (its env gate is closed), or null. The adapter decides; the gateway only asks.
+function adapterDisabledReason(connector, env) {
+  const adapter = adapterOf(connector);
+  if (!adapter || typeof adapter.disabledReason !== 'function') return null;
+  return adapter.disabledReason(env) ?? null;
 }
 
 // The adapter's approval line for a write or spend, or null (then the catalog's summary template is used). It may throw a 400 for bad args (see approvalSummary in the adapter).
@@ -605,7 +631,7 @@ const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: isValidRpcId(id) 
 async function toolCall(ctx, claims, name, args) {
   const { catalog } = ctx;
   if (name === 'list_connections') {
-    return { status: 200, body: { connections: await listConnections(ctx.db, claims.login, catalog, { anon: claims.anon }) } };
+    return { status: 200, body: { connections: await listConnections(ctx.db, claims.login, catalog, { anon: claims.anon, env: ctx.env }) } };
   }
   if (name === 'describe') {
     const desc = catalog.get(args.connector);
@@ -651,7 +677,9 @@ async function oneMessage(ctx, claims, msg) {
   if (method === 'ping') return { jsonrpc: '2.0', id, result: {} };
   if (method === 'tools/list') return { jsonrpc: '2.0', id, result: { tools: MCP_TOOLS } };
   if (method === 'tools/call') {
-    const name = params && params.name;
+    if (!isPlainObject(params)) return rpcError(id, -32602, 'missing params');
+    const name = params.name;
+    if (typeof name !== 'string' || name === '') return rpcError(id, -32602, 'missing tool name');
     if (!MCP_TOOLS.some((t) => t.name === name)) return rpcError(id, -32602, 'unknown tool');
     const args = isPlainObject(params.arguments) ? params.arguments : {};
     const out = await toolCall(ctx, claims, name, args);
@@ -665,12 +693,10 @@ async function oneMessage(ctx, claims, msg) {
 }
 
 export async function handleMcp(req, ctx, claims) {
-  let body;
-  try {
-    body = await req.json();
-  } catch {
-    return json(400, rpcError(null, -32700, 'parse error'));
-  }
+  const read = await readJsonBody(req);
+  if (read.tooLarge) return json(413, rpcError(null, -32600, 'request too large'));
+  if (read.invalid) return json(400, rpcError(null, -32700, 'parse error'));
+  const body = read.body;
   const batch = Array.isArray(body);
   // JSON-RPC 2.0: an empty batch is an Invalid Request and gets one error response.
   if (batch && body.length === 0) return json(200, rpcError(null, -32600, 'invalid request'));

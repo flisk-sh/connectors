@@ -17,7 +17,8 @@ const upstream = (message) => Object.assign(new Error(message), { status: 502 })
 // A rate limit from maps.flisk.si: a 429 that keeps the upstream retry-after, so the caller can back off (as the generic GET path does).
 const rateLimited = (message, retryAfter) => Object.assign(new Error(message), { status: 429, retryAfter: retryAfter || '' });
 const upstreamFailure = (res, message) => (res.status === 429 ? rateLimited(message, res.headers && res.headers.get ? res.headers.get('retry-after') : '') : upstream(message));
-const str = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+// Cut by code points, so an emoji at the limit is kept whole rather than left as a lone surrogate.
+const str = (v, n) => (typeof v === 'string' ? Array.from(v.trim()).slice(0, n).join('') : '');
 // A request string checked against its documented limit: refused with a 400 when over, never cut short.
 const inputStr = (v, n, label) => {
   const s = typeof v === 'string' ? v.trim() : '';

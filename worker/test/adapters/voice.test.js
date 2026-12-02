@@ -103,6 +103,19 @@ describe('speakBytes (the hedged ask)', () => {
     expect(opened).toHaveLength(2);
   });
 
+  test('a connect that never completes gives up as a 504 on both asks, and does not hang the caller', async () => {
+    const hang = () => new Promise(() => {});
+    await expect(speakBytes('hi', '', { open: hang, hedgeMs: 5, openMs: 30, totalMs: 60000 })).rejects.toMatchObject({ status: 504 });
+  });
+
+  test('a connect that arrives after the caller gave up is closed, not leaked', async () => {
+    const late = socket('audio');
+    const open = () => new Promise((ok) => setTimeout(() => ok(late), 60));
+    await expect(speakBytes('hi', '', { open, hedgeMs: 0, openMs: 20, totalMs: 60000 })).rejects.toMatchObject({ status: 504 });
+    await new Promise((r) => setTimeout(r, 150));
+    expect(late.closed).toBe(true);
+  });
+
   test('upstream errors on every ask reject with the last error, and no audio rejects', async () => {
     await expect(speakBytes('hi', '', { open: opener(['fail', 'fail']).open, hedgeMs: 20 })).rejects.toThrow('refused');
     await expect(speakBytes('hi', '', { open: opener(['silent', 'silent']).open, hedgeMs: 0, totalMs: 20 })).rejects.toThrow('sent no audio');
@@ -123,6 +136,31 @@ describe('call (the gateway entry point)', () => {
     expect(Buffer.from(out.base64, 'base64').length).toBe(600);
   });
 
+  test('an upstream that streams more than the audio cap is a 502, not an unbounded body', async () => {
+    // Twelve 1 MB audio frames (12 MB, over the 8 MB cap) then turn.end, as in the reported repro.
+    const frames = Array.from({ length: 12 }, () => new Uint8Array(1024 * 1024).fill(9));
+    const streaming = () => {
+      const listeners = {};
+      const emit = (type, ev) => (listeners[type] || []).forEach((fn) => fn(ev));
+      return {
+        sent: [],
+        closed: false,
+        addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+        send(msg) {
+          this.sent.push(msg);
+          if (msg.includes('Path:ssml')) {
+            queueMicrotask(() => {
+              for (const f of frames) emit('message', { data: frame('Path:audio', f) });
+              emit('message', { data: 'X-RequestId:x\r\nPath:turn.end\r\n' });
+            });
+          }
+        },
+        close() { this.closed = true; emit('close', {}); },
+      };
+    };
+    await expect(call({ action: 'speak', args: { text: 'Hi' }, fetch, open: async () => streaming() })).rejects.toMatchObject({ status: 502, message: 'the voice service sent too much audio' });
+  });
+
   test('a short answer from upstream is a 502, not audio', async () => {
     await expect(call({ action: 'speak', args: { text: 'Hi' }, fetch, open: socketWithBytes(new Uint8Array(10)) })).rejects.toMatchObject({ status: 502 });
   });
@@ -141,6 +179,20 @@ describe('call (the gateway entry point)', () => {
     expect(calls).toHaveLength(0);
   });
 
+  test('the limit counts characters (code points), not UTF-16 units: 1200 emoji are accepted, 1201 are not', async () => {
+    const emoji = '\u{1F600}';
+    const ok = await call({ action: 'speak', args: { text: emoji.repeat(MAX_SPEAK) }, fetch, open: async () => socket('audio', new Uint8Array(600).fill(7)) });
+    expect(ok).toMatchObject({ mime: 'audio/mpeg' });
+    await expect(call({ action: 'speak', args: { text: emoji.repeat(MAX_SPEAK + 1) }, fetch, open: async () => socket('audio') })).rejects.toMatchObject({ status: 400 });
+    await expect(call({ action: 'speak', args: { text: 'a'.repeat(MAX_SPEAK + 1) }, fetch, open: async () => socket('audio') })).rejects.toMatchObject({ status: 400 });
+  });
+
+  test('ssml never cuts an emoji in half when the text is long', () => {
+    const x = ssml('\u{1F600}'.repeat(MAX_SPEAK), 'en');
+    expect(x).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+    expect(Array.from(x.match(/\u{1F600}/gu)).length).toBe(MAX_SPEAK);
+  });
+
   test('text with a lone UTF-16 surrogate is a 400 (malformed input), not an upstream 502, and nothing is opened', async () => {
     const calls = [];
     const open = async () => (calls.push(1), socket('audio'));
@@ -155,3 +207,41 @@ describe('call (the gateway entry point)', () => {
 function socketWithBytes(bytes) {
   return async () => socket('audio', bytes);
 }
+
+// A socket that answers the SSML with the given raw frames (binary ArrayBuffers or text), then turn.end.
+function socketWithFrames(frames) {
+  const listeners = {};
+  const emit = (type, ev) => (listeners[type] || []).forEach((fn) => fn(ev));
+  return {
+    addEventListener(type, fn) {
+      (listeners[type] ||= []).push(fn);
+    },
+    send(msg) {
+      if (!msg.includes('Path:ssml')) return;
+      queueMicrotask(() => {
+        for (const data of frames) emit('message', { data });
+        emit('message', { data: 'X-RequestId:x\r\nPath:turn.end\r\n' });
+      });
+    },
+    close() {
+      emit('close', {});
+    },
+  };
+}
+
+describe('malformed binary frames do not cost the audio that follows', () => {
+  const audio = frame('Path:audio', new Uint8Array(600).fill(7));
+
+  test('a 1-byte binary frame is skipped and the later audio still counts', async () => {
+    const sock = socketWithFrames([new Uint8Array([0x07]).buffer, audio]);
+    const out = await call({ action: 'speak', args: { text: 'Hello' }, fetch, open: async () => sock });
+    expect(Buffer.from(out.base64, 'base64').length).toBe(600);
+  });
+
+  test('a header length that exceeds the frame is skipped and the later audio still counts', async () => {
+    const bad = new Uint8Array([0x7f, 0xff, 0x41, 0x42]).buffer;
+    const sock = socketWithFrames([bad, audio]);
+    const out = await call({ action: 'speak', args: { text: 'Hello' }, fetch, open: async () => sock });
+    expect(Buffer.from(out.base64, 'base64').length).toBe(600);
+  });
+});

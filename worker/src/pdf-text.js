@@ -102,13 +102,31 @@ function decodePdfHex(hex) {
   return out;
 }
 
+// The BT ... ET blocks, in order. Linear: once a BT has no ET after it, no later BT has one either, so the scan
+// stops. (A lazy /BT[\s\S]*?ET/ regex rescanned to the end of the stream for every BT: 3 MB of BT took minutes.)
+function btBlocks(content) {
+  const blocks = [];
+  const bt = /\bBT\b/g;
+  const et = /\bET\b/g;
+  let m;
+  while ((m = bt.exec(content)) !== null) {
+    et.lastIndex = m.index + 2;
+    const e = et.exec(content);
+    if (!e) break;
+    blocks.push(content.slice(m.index, e.index + 2));
+    bt.lastIndex = e.index + 2;
+  }
+  return blocks.length ? blocks : [content];
+}
+
 // Extracts readable text tokens from BT ... ET content stream blocks.
 function textFromStream(content) {
   const lines = [];
-  const blocks = content.match(/\bBT\b[\s\S]*?\bET\b/g) || [content];
+  const blocks = btBlocks(content);
   for (const blk of blocks) {
     if (!/\b(?:Tj|TJ|['"])\b|\)\s*['"]/.test(blk)) continue;
     let cur = '';
+    let noMoreGt = false;
     for (let i = 0; i < blk.length; i++) {
       const ch = blk[i];
       if (ch === '(') {
@@ -121,9 +139,10 @@ function textFromStream(content) {
           raw += c;
         }
         cur += unescapePdfLiteral(raw);
-      } else if (ch === '<' && blk[i + 1] !== '<') {
+      } else if (ch === '<' && blk[i + 1] !== '<' && !noMoreGt) {
         const end = blk.indexOf('>', i + 1);
-        if (end > i) {
+        if (end < 0) noMoreGt = true;
+        else {
           cur += decodePdfHex(blk.slice(i + 1, end));
           i = end;
         }
@@ -136,6 +155,12 @@ function textFromStream(content) {
   return lines.join('\n').replace(/[^\S\n]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+// Finds each `<< dict >> stream ... endstream` in one linear pass. A stack pairs every `>>` with its `<<`, so nested
+// dictionaries (/DecodeParms << ... >>) work, and an unclosed `<<` costs nothing more than a stack entry. (A regex
+// that scanned forward from every `<<` to the next `>>stream` was quadratic: 400 KB of `<<` took 25 s.)
+const DICT_TOKEN_RE = /<<|>>/g;
+const STREAM_HEAD_RE = /\s*stream\r?\n/y;
+
 export async function extractPdfText(input) {
   const bytes = toBytes(input);
   if (!bytes.length) return '';
@@ -143,16 +168,30 @@ export async function extractPdfText(input) {
   if (!raw.startsWith('%PDF-')) return '';
   const parts = [];
   let budget = MAX_INFLATED_BYTES;
-  const streamRe = /<<([\s\S]*?)>>\s*stream\r?\n([\s\S]*?)\r?\n?endstream/g;
+  const open = [];
+  const tokens = new RegExp(DICT_TOKEN_RE.source, 'g');
+  const head = new RegExp(STREAM_HEAD_RE.source, 'y');
   let m;
-  while ((m = streamRe.exec(raw)) !== null) {
-    const dict = m[1];
-    const body = m[2];
+  while ((m = tokens.exec(raw)) !== null) {
+    if (m[0] === '<<') { open.push(m.index); continue; }
+    const start = open.pop();
+    if (start === undefined) continue;
+    head.lastIndex = tokens.lastIndex;
+    if (!head.test(raw)) continue;
+    const dict = raw.slice(start + 2, m.index);
+    const bodyStart = head.lastIndex;
+    const endAt = raw.indexOf('endstream', bodyStart);
+    if (endAt < 0) break;
+    let bodyEnd = endAt;
+    if (raw[bodyEnd - 1] === '\n') bodyEnd--;
+    if (raw[bodyEnd - 1] === '\r') bodyEnd--;
+    const body = raw.slice(bodyStart, Math.max(bodyStart, bodyEnd));
+    tokens.lastIndex = endAt + 'endstream'.length;
+    open.length = 0;
     const isFlate = /\/FlateDecode\b/.test(dict);
     let textStream = body;
     if (isFlate) {
-      const startOffset = m.index + m[0].indexOf(body);
-      const slice = bytes.subarray(startOffset, startOffset + body.length);
+      const slice = bytes.subarray(bodyStart, bodyStart + body.length);
       const inflated = await inflateFlate(slice, budget);
       if (!inflated) continue;
       budget -= inflated.length;

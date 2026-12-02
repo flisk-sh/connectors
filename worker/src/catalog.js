@@ -21,6 +21,13 @@ export function publicCapabilities(desc) {
   return (Array.isArray(desc?.capabilities) ? desc.capabilities : []).filter((c) => c.internal !== true);
 }
 
+// A connector whose platformEnv names a <X>_ENABLED flag (google-drive: GDRIVE_ENABLED, ADR 0103; slack: SLACK_ENABLED, ADR 0105)
+// stays off until that flag is exactly 'true'. Its connect start and callback refuse (oauth.js enabledFlagOff, the same rule),
+// /api/connections reports it not_available, and the adapter gates its calls too.
+export function connectorEnabled(desc, env) {
+  return !(Array.isArray(desc?.platformEnv) ? desc.platformEnv : []).some((name) => /_ENABLED$/.test(name) && env?.[name] !== 'true');
+}
+
 export function createCatalog(source) {
   const byName = new Map(Object.entries(source || {}));
 
