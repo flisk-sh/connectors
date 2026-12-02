@@ -231,6 +231,18 @@ describe('MCP endpoint', () => {
     expect(up.state.toolCalls.length).toBe(0);
   });
 
+  test('tools/call without params or without a tool name says which is missing, not unknown tool', async () => {
+    const h = harness({ fetch: createUpstream().fetch });
+    const auth = await appAuth(['read']);
+    const noParams = await (await h.post('/mcp', { jsonrpc: '2.0', id: 6, method: 'tools/call' }, { auth })).json();
+    expect(noParams.id).toBe(6);
+    expect(noParams.error.code).toBe(-32602);
+    expect(noParams.error.message).toBe('missing params');
+    const noName = await (await h.post('/mcp', { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { arguments: {} } }, { auth })).json();
+    expect(noName.error.code).toBe(-32602);
+    expect(noName.error.message).toBe('missing tool name');
+  });
+
   test('an unknown tool is a JSON-RPC error; the endpoint needs the read scope', async () => {
     const h = harness({ fetch: createUpstream().fetch });
     const bad = await (await h.post('/mcp', { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'exec', arguments: {} } }, { auth: await appAuth(['read']) })).json();
