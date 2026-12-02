@@ -214,7 +214,10 @@ export function approvalSummary(action, args) {
     const title = typeof input.title === 'string' ? input.title.trim() : '';
     if (!title) throw badInput('title is required');
     const want = teamWanted(input.team);
-    return `Create a Linear issue titled "${oneLine(title, MAX_TITLE)}"${want ? ` in team ${want}` : ' in your Linear team'}`;
+    // The title is model-supplied, so it is JSON-encoded inside the quotes: a `"` in it becomes `\"` and the quoted segment stays one
+    // segment, so the line cannot be read as naming some other team or action. The default team is stated by name in the line.
+    const quoted = JSON.stringify(oneLine(title, MAX_TITLE));
+    return `Create a Linear issue titled ${quoted}${want ? ` in team ${want}` : ' in your default Linear team (the only team you are in)'}`;
   }
   if (action === 'close_issue') {
     const key = issueKey(input.key);
