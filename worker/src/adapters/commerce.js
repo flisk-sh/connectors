@@ -85,7 +85,10 @@ export async function call({ action, args, token, fetch: fetchImpl }) {
   const run = ACTIONS[action];
   if (!run) throw bad(`unknown commerce action: ${action}`);
   if (!token) throw bad('This shop is not connected to a store yet.');
-  if (input.marketId !== undefined && !idOk(input.marketId)) throw bad('marketId is not valid');
-  const src = grantSource({ fetchImpl, base: COMMERCE_BASE, grant: token, marketId: input.marketId });
+  // marketId is declared only for cart_create (connectors/commerce.json). Any other action ignores it, so the approval line for
+  // cart_add_line (which does not name a market) matches what Thor is asked to do.
+  const market = action === 'cart_create' ? input.marketId : undefined;
+  if (market !== undefined && !idOk(market)) throw bad('marketId is not valid');
+  const src = grantSource({ fetchImpl, base: COMMERCE_BASE, grant: token, marketId: market });
   return settle(await run(src, input));
 }

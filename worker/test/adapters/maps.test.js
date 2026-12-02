@@ -87,6 +87,14 @@ describe('find_place', () => {
     expect(await call({ action: 'find_place', args: { q: 'zzz' }, env, fetch: s.fetch })).toEqual({ notice: 'No such place' });
   });
 
+  test('a tool notice cut at 300 characters never leaves a lone surrogate', async () => {
+    // 299 letters then an emoji (two UTF-16 units): a unit cut at 300 would keep the high surrogate alone.
+    const s = stub({ [MCP]: () => json(rpc('a'.repeat(299) + '\u{1F600}', { isError: true })) });
+    const { notice } = await call({ action: 'find_place', args: { q: 'zzz' }, env, fetch: s.fetch });
+    expect(notice).toBe('a'.repeat(299) + '\u{1F600}');
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(notice)).toBe(false);
+  });
+
   test('an SSE answer is read from its data line', async () => {
     const body = `event: message\ndata: ${JSON.stringify(rpc('x', { structuredContent: { places: [{ name: 'Kranj' }] } }))}\n\n`;
     const s = stub({ [MCP]: () => new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }) });
@@ -395,6 +403,20 @@ describe('documented string lengths are refused, not truncated', () => {
     await expect(call({ action: 'find_place', args: { q: 'P'.repeat(200) }, env, fetch: s.fetch })).resolves.toMatchObject({ places: [] });
     await expect(call({ action: 'directions', args: { from: 'L'.repeat(120), to: 'B'.repeat(120) }, env, fetch: s.fetch })).resolves.toMatchObject({ from: 'L'.repeat(120) });
     await expect(call({ action: 'day_out', args: { near: 'B'.repeat(100) }, env, fetch: s.fetch })).resolves.toMatchObject({ near: 'Breda' });
+  });
+
+  // The limits count characters, not UTF-16 units: an emoji is one character, so 101 emoji is within q's 200 and
+  // 61 emoji within from's 120 is not over either. Only a count past the limit in characters is refused.
+  test('q and from/to count characters, so emoji under the limit are accepted', async () => {
+    const s = stub({
+      [MCP]: () => json(rpc('Route\n1. Go (5 m)', { structuredContent: { places: [] } })),
+      [DAYOUT]: () => json(dayoutBody),
+    });
+    const emoji = (n) => '\u{1F3E5}'.repeat(n);
+    await expect(call({ action: 'find_place', args: { q: emoji(101) }, env, fetch: s.fetch })).resolves.toMatchObject({ places: [] });
+    await expect(call({ action: 'directions', args: { from: emoji(61), to: 'Bled' }, env, fetch: s.fetch })).resolves.toMatchObject({ to: 'Bled' });
+    await expect(call({ action: 'day_out', args: { near: emoji(50) }, env, fetch: s.fetch })).resolves.toMatchObject({ near: 'Breda' });
+    await expect(call({ action: 'find_place', args: { q: emoji(201) }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
   });
 });
 

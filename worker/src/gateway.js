@@ -335,6 +335,18 @@ export function withDefaults(cap, input) {
 // Upstream statuses that are the caller's own input error, passed to the caller unchanged by the generic GET transport.
 const PASS_THROUGH_STATUS = new Set([400, 404, 422]);
 
+// Connectors whose origin is a sibling Worker on the same zone. A Worker cannot fetch such a Worker by its public address
+// (Cloudflare 1033, ADR 0111 step 5, ADR 0112), so the platform gives it a service binding and the request goes through that.
+const HTTP_BINDINGS = { citable: 'CITABLE', ranker: 'RANKER' };
+
+// The fetch for the generic GET transport: the connector's service binding when the platform gives one, else the gateway's fetch.
+function httpFetchOf(ctx, desc) {
+  const name = Object.hasOwn(HTTP_BINDINGS, desc.name) ? HTTP_BINDINGS[desc.name] : null;
+  const binding = name && ctx.env ? ctx.env[name] : null;
+  if (binding && typeof binding.fetch === 'function') return (url, init) => binding.fetch(url, init);
+  return ctx.deps.fetch;
+}
+
 async function runHttp(ctx, desc, cap, input) {
   const template = httpUrlOf(cap);
   const merged = withDefaults(cap, input);
@@ -350,7 +362,7 @@ async function runHttp(ctx, desc, cap, input) {
   try {
     r = await withDeadline(
       signal,
-      ctx.deps.fetch(filled.url, {
+      httpFetchOf(ctx, desc)(filled.url, {
         method: 'GET',
         headers: { accept: 'application/json' },
         redirect: 'manual',
