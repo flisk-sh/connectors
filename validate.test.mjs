@@ -62,6 +62,15 @@ test('an oauth block with a secret is refused', () => assert.ok(problems('thor.j
 test('an oauth block without PKCE is refused', () => assert.ok(problems('thor.json', { ...thor, oauth: { ...thor.oauth, pkce: undefined } }).some((p) => /pkce/.test(p))));
 test('a read without its mcpTool is refused', () => assert.ok(problems('thor.json', { ...thor, capabilities: [{ ...thor.capabilities[0], mcpTool: undefined }] }).some((p) => /mcpTool/.test(p))));
 test('thor has no write tool', () => assert.ok(thor.capabilities.every((c) => c.access === 'read' && c.mcpTool !== 'mutate_graphql')));
+// The note must describe the path the worker really runs: kind oauth goes straight to Thor's authorize and MCP addresses,
+// never through login.flisk.si (login brokering is only for kind user-key with auth login.flisk.si and a connect name).
+test('thor note does not describe a login-brokered path', () => {
+  assert.equal(thor.kind, 'oauth');
+  assert.notEqual(thor.kind, 'user-key');
+  assert.doesNotMatch(thor.note, /login\.flisk\.si/);
+  assert.match(thor.note, /auth\.thorcommerce\.io/);
+  assert.match(thor.note, /mcp\.thorcommerce\.io/);
+});
 
 // Kinds: every connector file declares one, and the kind decides what else it may hold.
 // Only kind none may hold an absolute GET read, so the other kinds keep the relative path they always had.
