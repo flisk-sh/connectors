@@ -91,6 +91,22 @@ describe('the public storefront reads', () => {
       expect(err.message).toBe('This product is no longer available.');
     }
   });
+
+  test('a non-array nodes value (grid, variants, categories or cart lines) is a 502 with the fixed sentence, never a JS TypeError text', async () => {
+    const bad = { 0: 'x' };
+    const cases = [
+      { action: 'products_list', args: { ...store, search: 'a' }, data: { products: { nodes: bad, pageInfo: {} } } },
+      { action: 'product_get', args: { ...store, id: 'p1' }, data: { product: { ...product, variants: { nodes: 'x' } } } },
+      { action: 'product_get', args: { ...store, id: 'p1' }, data: { product: { ...product, categories: { nodes: bad } } } },
+      { action: 'collections', args: { ...store, spec: [] }, data: { categories: { nodes: 'x' } } },
+    ];
+    for (const c of cases) {
+      const s = anonymous(() => reply({ data: c.data }));
+      const err = await call({ action: c.action, args: c.args, fetch: s.fetch }).catch((e) => e);
+      expect(err.status).toBe(502);
+      expect(err.message).toBe('The store answer could not be read.');
+    }
+  });
 });
 
 describe('the store checks and failures', () => {
