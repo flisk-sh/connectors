@@ -130,6 +130,7 @@ async function createIssue(args, ctx) {
   const teams = ((await gql(ctx.fetch, ctx.token, 'LinearTeams')).teams?.nodes) || [];
   const team = want ? teams.find((x) => String(x.key).toUpperCase() === want) : teams.length === 1 ? teams[0] : null;
   if (!team) {
+    if (teams.length === 0) throw badInput('Your Linear account has no team to create an issue in.');
     const keys = teams.map((x) => x.key).join(', ');
     throw badInput(want ? `Linear has no team ${want}. Your teams: ${keys}.` : `You are in more than one Linear team (${keys}). Name the team key.`);
   }
