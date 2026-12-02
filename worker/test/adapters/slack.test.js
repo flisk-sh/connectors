@@ -306,7 +306,7 @@ describe('approvalSummary for post_message', () => {
   test('a long text is clipped by code point and says how long it is; newlines become spaces', () => {
     const line = approvalSummary('post_message', { channel: '#ops', text: 'a\nb' + '😀'.repeat(250) });
     expect(line).not.toContain('\n');
-    expect(line).toContain('(252 characters)');
+    expect(line).toContain('(253 characters)');
     expect(line).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
   });
 
