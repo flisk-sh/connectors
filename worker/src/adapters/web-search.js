@@ -22,6 +22,9 @@ const CACHE_ORIGIN = 'https://search.connectors.flisk.si/v6'; // v6: chat's v5 e
 const FRESH_SECONDS = 600; // recency-sensitive questions: 10 minutes
 const STABLE_SECONDS = 86400; // plain facts: a day
 
+// An unpaired UTF-16 surrogate: a string holding one cannot be URL-encoded.
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
 const badInput = (message) => Object.assign(new Error(message), { status: 400 });
 const upstream = (message) => Object.assign(new Error(message), { status: 502 });
 
@@ -433,6 +436,8 @@ export async function lookup(args, { fetch }) {
 export async function mentions(args, { fetch }) {
   const name = typeof args.name === 'string' ? args.name.trim() : '';
   if (name.length < 3 || name.length > 120) throw badInput('name must be 3 to 120 characters');
+  // A lone UTF-16 surrogate cannot be URL-encoded (encodeURIComponent throws URIError): the caller's bad input, a 400.
+  if (LONE_SURROGATE.test(name)) throw badInput('name is not valid text');
   const low = name.toLowerCase();
   const has = (...f) => f.some((x) => String(x ?? '').toLowerCase().includes(low));
   const q = encodeURIComponent(name);
@@ -483,13 +488,47 @@ export const isPrivateHost = (raw) => {
   return isPrivateIPv4(host);
 };
 
-// An address a name resolved to. Anything that is not a plain IPv4 or IPv6 address is refused.
+// An IPv6 text address as eight 16-bit groups, or null when it is not one. A dotted IPv4 tail becomes two groups.
+const ipv6Groups = (a) => {
+  const tail = /:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(a);
+  let text = a;
+  if (tail) {
+    const p = tail[1].split('.').map(Number);
+    if (p.some((n) => n > 255)) return null;
+    text = `${a.slice(0, tail.index + 1)}${((p[0] << 8) | p[1]).toString(16)}:${((p[2] << 8) | p[3]).toString(16)}`;
+  }
+  if (!/^[0-9a-f:]+$/.test(text)) return null;
+  const side = (s) => {
+    if (s === '') return [];
+    const gs = s.split(':').map((g) => (/^[0-9a-f]{1,4}$/.test(g) ? parseInt(g, 16) : null));
+    return gs.includes(null) ? null : gs;
+  };
+  const halves = text.split('::');
+  if (halves.length > 2) return null;
+  if (halves.length === 2) {
+    const [l, r] = [side(halves[0]), side(halves[1])];
+    if (!l || !r || 8 - l.length - r.length < 1) return null;
+    return [...l, ...new Array(8 - l.length - r.length).fill(0), ...r];
+  }
+  const g = side(text);
+  return g && g.length === 8 ? g : null;
+};
+
+// An address a name resolved to. Anything that is not a plain IPv4 or IPv6 address is refused. An IPv6 address that
+// carries an IPv4 address (mapped, compatible, NAT64, 6to4) is private exactly when that IPv4 address is.
 export const isPrivateAddress = (ip) => {
   const a = String(ip ?? '').trim().toLowerCase();
   if (a.includes(':')) {
-    const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(a);
-    if (mapped) return isPrivateIPv4(mapped[1]);
-    return a === '::' || a === '::1' || /^f[cd]/.test(a) || /^fe[89ab]/.test(a) || !/^[0-9a-f:]+$/.test(a);
+    const g = ipv6Groups(a);
+    if (!g) return true;
+    const embedded = () => isPrivateIPv4(`${g[6] >> 8}.${g[6] & 255}.${g[7] >> 8}.${g[7] & 255}`);
+    const head = (n) => g.slice(0, n).every((x) => x === 0);
+    if (head(5) && g[5] === 0xffff) return embedded();                         // ::ffff:0:0/96 mapped
+    if (head(6)) return embedded();                                            // ::/96 compatible, ::, ::1
+    if (g[0] === 0x64 && g[1] === 0xff9b && g[2] === 1) return true;          // 64:ff9b:1::/48 local-use NAT64
+    if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) return embedded(); // 64:ff9b::/96 NAT64
+    if (g[0] === 0x2002) return isPrivateIPv4(`${g[1] >> 8}.${g[1] & 255}.${g[2] >> 8}.${g[2] & 255}`); // 2002::/16 6to4
+    return (g[0] & 0xfe00) === 0xfc00 || (g[0] & 0xffc0) === 0xfe80 || (g[0] & 0xff00) === 0xff00; // unique local, link-local, multicast
   }
   return /^\d{1,3}(\.\d{1,3}){3}$/.test(a) ? isPrivateIPv4(a) : true;
 };

@@ -53,6 +53,18 @@ describe('search_messages', () => {
     expect(c.params.get('count')).toBe('10');
   });
 
+  test('a text clipped at the 1000 limit never ends in a lone surrogate (cut by code point)', async () => {
+    const s = stub({
+      'search.messages': () => ok({ messages: { matches: [{ text: 'a'.repeat(999) + '\u{1F600}' + 'tail' }] } }),
+    });
+    const out = await call({ action: 'search_messages', args: { query: 'x' }, env, fetch: s.fetch, token });
+    const shown = out.messages[0].text;
+    expect(Array.from(shown).length).toBe(1000);
+    expect(shown).toBe('a'.repeat(999) + '\u{1F600}');
+    const last = shown.charCodeAt(shown.length - 1);
+    expect(last >= 0xd800 && last <= 0xdbff).toBe(false);
+  });
+
   test('a count from 1 to 20 is sent; 0 or 21 is refused before any call', async () => {
     const s = stub({ 'search.messages': () => ok({ messages: { matches: [] } }) });
     await call({ action: 'search_messages', args: { query: 'x', count: 20 }, env, fetch: s.fetch, token });

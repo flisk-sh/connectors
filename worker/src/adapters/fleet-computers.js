@@ -17,6 +17,8 @@ const MAX_ORDER = 10;
 const SECRET_NAME = /key|token|secret|password/i;
 const PROVIDER_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const ENCODER = new TextEncoder();
+// A UTF-16 code unit that is half of a pair with no partner. Fleet and the engine refuse such text ("illegal UTF-16 sequence"), so it is a 400 here.
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 // The route table, one row per action (the catalog's http must match it; the test checks that).
 export const ROUTES = {
@@ -43,7 +45,7 @@ function base(env) {
 // Any id without spaces or ?# (it is URL-encoded when it goes in a path, so a slash cannot change the route).
 // "." and ".." are refused too: encodeURIComponent leaves dots alone, and a dot segment would normalise the path to a non-pod route.
 function podId(v) {
-  if (typeof v !== 'string' || !/^[^\s?#]{1,200}$/.test(v) || v === '.' || v === '..') {
+  if (typeof v !== 'string' || !/^[^\s?#]{1,200}$/.test(v) || v === '.' || v === '..' || LONE_SURROGATE.test(v)) {
     throw bad('id must be the pod id from pod_list or pod_create');
   }
   return v;
@@ -51,6 +53,7 @@ function podId(v) {
 
 function text(v, name, max) {
   if (typeof v !== 'string' || !v.trim() || v.length > max) throw bad(`${name} must be 1 to ${max} characters`);
+  if (LONE_SURROGATE.test(v)) throw bad(`${name} must be valid text (no unpaired UTF-16 surrogate)`);
   return v;
 }
 
@@ -109,13 +112,21 @@ const LEDGER_HOURS = 2;
 // fleet answers these to a pod_stop when the pod is stopped or was already gone: the row is then no longer needed.
 const STOPPED = new Set([200, 404, 410]);
 
+// A fleet answer can name a pod id that another login already owns (a hostile or buggy fleet). The upsert only takes a row
+// this login owns: a foreign-owned id changes no row, and that throws, so the caller stops the new pod and the other row stays.
 async function recordPod(ctx, id, login) {
   const now = new Date();
   const until = new Date(now.getTime() + LEDGER_HOURS * 3600_000).toISOString();
-  await ctx.db
-    .prepare('INSERT OR REPLACE INTO fleet_pods (id, login, url, created, until) VALUES (?, ?, NULL, ?, ?)')
+  const res = await ctx.db
+    .prepare(
+      'INSERT INTO fleet_pods (id, login, url, created, until) VALUES (?, ?, NULL, ?, ?) ' +
+        'ON CONFLICT(id) DO UPDATE SET url = NULL, created = excluded.created, until = excluded.until ' +
+        'WHERE fleet_pods.login = excluded.login',
+    )
     .bind(id, login, now.toISOString(), until)
     .run();
+  const changed = res && res.meta ? res.meta.changes : (res && res.changes) || 0;
+  if (changed === 0) throw new Error('fleet_pods id is owned by another login');
 }
 
 // Only the caller's own row: a 404 from fleet for another login's pod must not delete that login's ledger row (the cron would then
