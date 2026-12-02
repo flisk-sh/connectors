@@ -124,6 +124,17 @@ describe('the generic GET transport', () => {
     expect(calls.length).toBe(0);
   });
 
+  test('an oversized caller url is a 400 args error and nothing is fetched, not a 502 upstream outage', async () => {
+    const calls = [];
+    const h = harness({ catalog: catalog(), fetch: async (url) => (calls.push(url), json({})) });
+    // Over the 8192-character URL limit, well under the request body cap (a 2 MB body is refused 413 before this check).
+    const big = 'a'.repeat(9000);
+    const res = await h.post('/api/call', { connector: 'probe', action: 'lookup', args: { item: big, q: 'a' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('args');
+    expect(calls.length).toBe(0);
+  });
+
   test('an upstream error is a 502 with its status, and a non-JSON body is returned as text', async () => {
     const bad = harness({ catalog: catalog(), fetch: async () => new Response('x', { status: 500 }) });
     const res = await bad.post('/api/call', { connector: 'probe', action: 'lookup', args: { item: '1', q: 'a' } }, { auth: await appAuth(['read']) });

@@ -6,8 +6,8 @@
   "capabilities": [
     { "id": "providers_list", "title": "List providers", "does": "Lists hosting providers and which ones the user has connected.", "access": "read", "http": "GET /v1/providers", "input": {} },
     { "id": "hosts_list", "title": "List hosts", "does": "Lists the user's fleet pod hosts.", "access": "read", "http": "GET /v1/hosts", "input": {} },
-    { "id": "host_start", "title": "Start a host", "does": "Starts a fleet pod host on one of the user's providers. The provider may bill for it.", "access": "spend", "http": "POST /v1/hosts", "input": { "provider": "provider id" } },
+    { "id": "host_start", "title": "Start a host", "does": "Starts a fleet pod host on one of the user's providers. The provider may bill for it.", "access": "spend", "http": "POST /v1/hosts", "input": { "provider": "provider id" }, "summary": "Start a host at {provider}" },
     { "id": "host_get", "title": "Read a host", "does": "Reads one host, including its credential.", "access": "read", "returnsSecret": true, "http": "GET /v1/hosts/{id}", "input": { "id": "host id" } },
-    { "id": "host_stop", "title": "Stop a host", "does": "Stops a host at its provider.", "access": "write", "http": "DELETE /v1/hosts/{id}", "input": { "id": "host id" } }
+    { "id": "host_stop", "title": "Stop a host", "does": "Stops a host at its provider.", "access": "write", "http": "DELETE /v1/hosts/{id}", "input": { "id": "host id" }, "summary": "Stop host {id}" }
   ]
 }
