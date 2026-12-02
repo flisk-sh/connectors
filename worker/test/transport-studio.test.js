@@ -67,6 +67,18 @@ describe('citable through the generic GET transport', () => {
     expect(calls[0].init.redirect).toBe('manual');
   });
 
+  test('a page URL that contains the word mutation or subscription is still checked (a pinned GET carries no document)', async () => {
+    const calls = [];
+    const h = harness({ catalog: catalog(), fetch: async (u) => (calls.push(String(u)), json({ score: 70, grade: 'C', checks: [] })) });
+    for (const url of ['https://en.wikipedia.org/wiki/Mutation', 'https://example.com/subscription-plans']) {
+      const res = await h.post('/api/call', { connector: 'citable', action: 'check', args: { url } }, { auth: await appAuth(['read']) });
+      expect(res.status).toBe(200);
+      expect((await res.json()).result.source).toBe('citable');
+    }
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toContain('url=https%3A%2F%2Fen.wikipedia.org%2Fwiki%2FMutation');
+  });
+
   test('an upstream error is a 502, and a missing url is a 400 with nothing fetched', async () => {
     const h502 = harness({ catalog: catalog(), fetch: async () => new Response('down', { status: 503 }) });
     const r502 = await h502.post('/api/call', { connector: 'citable', action: 'check', args: { url: 'https://example.com' } }, { auth: await appAuth(['read']) });
