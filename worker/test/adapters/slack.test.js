@@ -104,6 +104,25 @@ describe('search_messages', () => {
     expect(err.message).toContain('retry in 7 seconds');
   });
 
+  test('a request that times out (AbortSignal.timeout) is a 504 saying Slack did not answer, not a 502 unreachable', async () => {
+    const s = stub({ 'search.messages': () => { throw new DOMException('The operation timed out.', 'TimeoutError'); } });
+    const err = await call({ action: 'search_messages', args: { query: 'x' }, env, fetch: s.fetch, token }).catch((e) => e);
+    expect(err.status).toBe(504);
+    expect(err.message).toBe('Slack did not answer in time');
+  });
+
+  test('an aborted request is also a 504', async () => {
+    const s = stub({ 'search.messages': () => { throw new DOMException('aborted', 'AbortError'); } });
+    await expect(call({ action: 'search_messages', args: { query: 'x' }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 504 });
+  });
+
+  test('any other network error is still a 502 unreachable', async () => {
+    const s = stub({ 'search.messages': () => { throw new TypeError('fetch failed'); } });
+    const err = await call({ action: 'search_messages', args: { query: 'x' }, env, fetch: s.fetch, token }).catch((e) => e);
+    expect(err.status).toBe(502);
+    expect(err.message).toBe('Slack unreachable');
+  });
+
   test('a disabled adapter answers 503 and makes no call', async () => {
     const s = stub({});
     await expect(call({ action: 'search_messages', args: { query: 'x' }, env: {}, fetch: s.fetch, token })).rejects.toMatchObject({ status: 503 });

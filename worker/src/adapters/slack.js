@@ -54,7 +54,9 @@ async function slack(fetchImpl, token, endpoint, { params, body } = {}) {
       redirect: 'manual',
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-  } catch {
+  } catch (err) {
+    // The bound ran out (AbortSignal.timeout): Slack is slow or hung, a 504 timeout answer, not an unreachable one.
+    if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) throw fail(504, 'Slack did not answer in time');
     throw fail(502, 'Slack unreachable');
   }
   if (r.status === 429) {
