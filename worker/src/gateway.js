@@ -112,6 +112,16 @@ async function userToken(ctx, desc, login, opts = {}) {
   return loaded.grant.access;
 }
 
+// The refusal a call would get now for want of a connection, or null when it can run. Same checks as userToken, but it
+// never refreshes a token: a write or spend asks for approval only when the approved run can get past this point.
+async function connectionRefusal(ctx, desc, cap, login) {
+  if (!usesUserToken(desc) || cap.needsToken === false) return null;
+  const loaded = await loadGrant(ctx.db, ctx.env, login, desc.name);
+  if (!loaded || !loaded.grant) return 'not_connected';
+  if (loaded.row.status === 'needs_reconnect') return 'needs_reconnect';
+  return null;
+}
+
 // Runs an upstream MCP read with the connector's token, refreshing once when upstream answers 401.
 async function readUpstream(ctx, desc, cap, login, args) {
   let token = await accessToken(ctx, desc, login);
@@ -161,18 +171,28 @@ async function runAdapter(ctx, desc, cap, login, input, { force = false } = {}) 
   }
 }
 
-// Fills {param} placeholders of a catalog URL from args, URL-encoded. Missing: {missing: name}.
+// A string holding an unpaired UTF-16 surrogate: encodeURIComponent throws on it, and it is the caller's bad input.
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+// Fills {param} placeholders of a catalog URL from args, URL-encoded. Missing: {missing: name}. Not valid text: {invalid: name}.
 export function fillUrl(template, args) {
   let missing = null;
+  let invalid = null;
   const url = template.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, key) => {
     const v = args[key];
     if (v === undefined || v === null || typeof v === 'object' || String(v) === '') {
       missing = missing || key;
       return '';
     }
+    if (LONE_SURROGATE.test(String(v))) {
+      invalid = invalid || key;
+      return '';
+    }
     return encodeURIComponent(String(v));
   });
-  return missing ? { missing } : { url };
+  if (missing) return { missing };
+  if (invalid) return { invalid };
+  return { url };
 }
 
 // A catalog capability may list the values a parameter takes in "enums" ({param: [values]}). A value outside its list is the
@@ -204,9 +224,11 @@ const PASS_THROUGH_STATUS = new Set([400, 404, 422]);
 
 async function runHttp(ctx, desc, cap, input) {
   const template = httpUrlOf(cap);
-  const filled = fillUrl(template, withDefaults(cap, input));
+  const merged = withDefaults(cap, input);
+  const filled = fillUrl(template, merged);
   if (filled.missing) return { status: 400, body: { error: 'args', message: `missing ${filled.missing}` } };
-  const bad = enumError(cap, input);
+  if (filled.invalid) return { status: 400, body: { error: 'args', message: `${filled.invalid} is not valid text` } };
+  const bad = enumError(cap, merged);
   if (bad) return { status: 400, body: { error: 'args', message: bad } };
   let r;
   try {
@@ -335,6 +357,9 @@ export async function runCall(ctx, claims, connector, action, args) {
     if (err && err.status === 400) return { status: 400, body: { error: 'args', message: String(err.message || '').slice(0, 200) } };
     throw err;
   }
+  // Refused up front, the same as a read: nobody is asked to approve a call that cannot run (it would burn the pending row).
+  const refused = await connectionRefusal(ctx, desc, cap, claims.login);
+  if (refused) return refusedBody(refused);
   // The adapter's normalized args are what is stored, hashed and later run, so the approval matches the call.
   const stored = normalizedArgsOf(connector, action, input);
   const id = bytesToB64url(crypto.getRandomValues(new Uint8Array(18)));
