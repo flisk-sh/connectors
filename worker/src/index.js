@@ -43,7 +43,7 @@ export async function handle(req, env, deps = {}) {
   const { pathname } = new URL(req.url);
   if (isBrowserCall(req, pathname)) return json(403, { error: 'browser_refused' });
 
-  const ctx = { env, db: env && env.DB, deps: d, catalog: d.catalog };
+  const ctx = { env, db: env && env.DB, deps: d, catalog: d.catalog, ip: req.headers.get('cf-connecting-ip') };
   try {
     if (pathname === '/api/connections') {
       if (req.method !== 'GET') return methodNotAllowed();
@@ -67,7 +67,9 @@ export async function handle(req, env, deps = {}) {
         return json(400, { error: 'connector_and_action' });
       }
       const out = await runCall(ctx, auth.claims, body.connector, body.action, body.args);
-      return json(out.status, out.body);
+      const res = json(out.status, out.body);
+      for (const [k, v] of Object.entries(out.headers || {})) res.headers.set(k, v);
+      return res;
     }
 
     const approve = pathname.match(/^\/api\/pending\/([A-Za-z0-9_-]{1,64})\/approve$/);
