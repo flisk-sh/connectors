@@ -14,6 +14,9 @@ const DAY_AHEAD_MAX = 60;
 
 const badInput = (message) => Object.assign(new Error(message), { status: 400 });
 const upstream = (message) => Object.assign(new Error(message), { status: 502 });
+// A rate limit from maps.flisk.si: a 429 that keeps the upstream retry-after, so the caller can back off (as the generic GET path does).
+const rateLimited = (message, retryAfter) => Object.assign(new Error(message), { status: 429, retryAfter: retryAfter || '' });
+const upstreamFailure = (res, message) => (res.status === 429 ? rateLimited(message, res.headers && res.headers.get ? res.headers.get('retry-after') : '') : upstream(message));
 const str = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
 // A request string checked against its documented limit: refused with a 400 when over, never cut short.
 const inputStr = (v, n, label) => {
@@ -54,7 +57,7 @@ export async function mcpCall(fetchImpl, base, tool, args) {
   } catch {
     throw upstream('no answer');
   }
-  if (!res || !res.ok) throw upstream(`HTTP ${res ? res.status : 'none'}`);
+  if (!res || !res.ok) throw res ? upstreamFailure(res, `HTTP ${res.status}`) : upstream('HTTP none');
   const raw = await res.text().catch(() => '');
   let j = null;
   try {
@@ -213,6 +216,7 @@ async function dayOut(input, ctx) {
   // 400, 404 and 422 are the caller's input (an unknown place, a bad parameter): the upstream message goes back as a 400.
   // Any other non-2xx is the upstream failing, so it stays a 502.
   if (!r.ok && [400, 404, 422].includes(r.status)) throw badInput(str(d && d.error, 200) || 'maps.flisk.si refused the request');
+  if (r.status === 429) throw upstreamFailure(r, 'HTTP 429');
   if (!r.ok) throw upstream(d && d.error ? `maps.flisk.si: ${str(d.error, 200)}` : 'maps.flisk.si did not answer');
   if (!d || !Array.isArray(d.places)) throw upstream('maps.flisk.si sent no places');
 

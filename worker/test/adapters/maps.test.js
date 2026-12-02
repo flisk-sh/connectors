@@ -373,6 +373,31 @@ describe('documented string lengths are refused, not truncated', () => {
   });
 });
 
+describe('upstream rate limits (429)', () => {
+  test('find_place and directions: a 429 from maps is a 429 with the retry-after, not a 502', async () => {
+    const limited = () => new Response('', { status: 429, headers: { 'retry-after': '7' } });
+    const s = stub({ [MCP]: limited });
+    const err1 = await call({ action: 'find_place', args: { q: 'Breda' }, env, fetch: s.fetch }).catch((e) => e);
+    expect(err1).toMatchObject({ status: 429, message: 'HTTP 429', retryAfter: '7' });
+    const err2 = await call({ action: 'directions', args: { from: 'A', to: 'B' }, env, fetch: s.fetch }).catch((e) => e);
+    expect(err2).toMatchObject({ status: 429, message: 'HTTP 429', retryAfter: '7' });
+  });
+
+  test('day_out: a 429 from maps is a 429 with the retry-after', async () => {
+    const s = stub({ [DAYOUT]: () => new Response('', { status: 429, headers: { 'retry-after': '7' } }) });
+    const err = await call({ action: 'day_out', args: { near: 'Breda' }, env, fetch: s.fetch }).catch((e) => e);
+    expect(err).toMatchObject({ status: 429, retryAfter: '7' });
+  });
+
+  test('through the gateway the 429 keeps its status and its retry-after header', async () => {
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: async () => new Response('', { status: 429, headers: { 'retry-after': '7' } }) });
+    const res = await h.post('/api/call', { connector: 'maps', action: 'find_place', args: { q: 'Breda' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('7');
+    expect((await res.json()).message).toBe('HTTP 429');
+  });
+});
+
 describe('day_out refuses what it cannot send, never silently cuts or coerces it', () => {
   const none = () => stub({});
 
