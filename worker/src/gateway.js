@@ -240,7 +240,7 @@ export async function runCall(ctx, claims, connector, action, args) {
   // write / spend: a pending row; a person approves it once. The adapter's summary (what the person is approving) is stored with it.
   let summary;
   try {
-    summary = summaryOf(connector, action, input);
+    summary = adapterSummaryOf(connector, action, input) ?? summaryOf(cap, input);
   } catch (err) {
     if (err && err.status === 400) return { status: 400, body: { error: 'args', message: String(err.message || '').slice(0, 200) } };
     throw err;
@@ -257,14 +257,12 @@ export async function runCall(ctx, claims, connector, action, args) {
   return { status: 202, body: { pending: { id, connector, action, args: input, summary } } };
 }
 
-// The adapter's approval line for a write or spend, or null. It may throw a 400 for bad args (see approvalSummary in the adapter).
-function summaryOf(connector, action, input) {
+// The adapter's approval line for a write or spend, or null (then the catalog's summary template is used). It may throw a 400 for bad args (see approvalSummary in the adapter).
+function adapterSummaryOf(connector, action, input) {
   const adapter = adapterOf(connector);
   if (!adapter || typeof adapter.approvalSummary !== 'function') return null;
   const line = adapter.approvalSummary(action, input);
   return typeof line === 'string' && line ? line.slice(0, 500) : null;
-  const summary = summaryOf(cap, input);
-  return { status: 202, body: { pending: { id, connector, action, args: input, ...(summary ? { summary } : {}) } } };
 }
 
 // POST /api/pending/<id>/approve: runs the stored call once. Expired (>10 min) or used: 410.
