@@ -122,6 +122,13 @@ describe('forecast', () => {
     expect(s.urls[0].url).toContain('longitude=30.52');
   });
 
+  test('units that is null takes the default c, the same as leaving it out', async () => {
+    const s = stub({ [FC]: () => forecastBody });
+    const out = await call({ action: 'forecast', args: { latitude: 50.4501, longitude: 30.5234, units: null }, env, fetch: s.fetch });
+    expect(out.units).toBe('c');
+    expect(s.urls[0].url).toContain('temperature_unit=celsius');
+  });
+
   test('days that is null or empty is refused 400 instead of clamping to 1', async () => {
     const s = stub({});
     for (const days of [null, '', true, []]) {
