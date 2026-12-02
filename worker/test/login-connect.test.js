@@ -4,8 +4,9 @@ import { describe, expect, test } from 'bun:test';
 import { createCatalog } from '../src/catalog.js';
 import { CATALOG } from '../src/catalog.generated.js';
 import { COMMERCE_BASE } from '../src/adapters/commerce.js';
+import { signAppToken } from '../src/app-token.js';
 import { isLoginBrokered } from '../src/login-connect.js';
-import { appAuth, harness, URL_BASE } from './support.js';
+import { appAuth, ENV, harness, NOW, SECRETS, URL_BASE } from './support.js';
 
 const NAME = 'commerce';
 const GRANT = 't1.grant_SECRET_value_123';
@@ -25,16 +26,24 @@ function proxy() {
 
 const harnessFor = (fetch) => harness({ catalog: createCatalog(CATALOG), fetch });
 
+// login signs its own token for the consenting login with the "login" app secret. Chat's secret is not a login secret.
+const LOGIN_SECRET = 'login-secret-value';
+const LOGIN_ENV = { ...ENV, APP_SECRETS: JSON.stringify({ ...SECRETS, login: LOGIN_SECRET }) };
+const loginToken = (login = 'alice', over = {}, secret = LOGIN_SECRET) =>
+  signAppToken({ app: 'login', login, exp: NOW + 60, scopes: [], ...over }, secret);
+const finish = (h, req, env = LOGIN_ENV) => h.send(req, env);
+
 async function startConnect(h, { ret = 'https://chat.flisk.si/', scopes = ['manage'], login = 'alice' } = {}) {
   const { token } = await import('./support.js');
   const form = new URLSearchParams({ t: await token({ scopes, login }), return: ret });
   return h.send(new Request(`${URL_BASE}/connect/${NAME}/start`, { method: 'POST', body: form }));
 }
 
-function doneRequest(state, cookie, grant) {
+// login's form post. owner is the login whose consent login posted (its token names that login); flisk_token null omits the field.
+async function doneRequest(state, cookie, grant, { owner = 'alice', flisk_token } = {}) {
   const form = new FormData();
   if (grant !== undefined) form.set(FIELD, grant);
-  form.set('flisk_token', 'login-token-not-checked-here');
+  if (flisk_token !== null) form.set('flisk_token', flisk_token ?? (await loginToken(owner)));
   return new Request(`${URL_BASE}/connect/${NAME}/done?s=${state}`, { method: 'POST', body: form, headers: cookie ? { cookie } : {} });
 }
 
@@ -76,7 +85,7 @@ describe('login-brokered connect for commerce', () => {
     const state = new URL(new URL(start.headers.get('location')).searchParams.get('return')).searchParams.get('s');
     const cookie = start.headers.get('set-cookie').split(';')[0];
 
-    const done = await h.send(doneRequest(state, cookie, GRANT));
+    const done = await finish(h, await doneRequest(state, cookie, GRANT));
     expect(done.status).toBe(303);
     expect(done.headers.get('location')).toBe('https://chat.flisk.si/?connected=commerce');
     expect(done.headers.get('set-cookie')).toContain('Max-Age=0');
@@ -100,8 +109,8 @@ describe('login-brokered connect for commerce', () => {
     const start = await startConnect(h);
     const state = new URL(new URL(start.headers.get('location')).searchParams.get('return')).searchParams.get('s');
     const cookie = start.headers.get('set-cookie').split(';')[0];
-    expect((await h.send(doneRequest('wrong-state', cookie, GRANT))).status).toBe(400);
-    expect((await h.send(doneRequest(state, undefined, GRANT))).status).toBe(400);
+    expect((await finish(h, await doneRequest('wrong-state', cookie, GRANT))).status).toBe(400);
+    expect((await finish(h, await doneRequest(state, undefined, GRANT))).status).toBe(400);
     const conns = await h.get('/api/connections', { auth: await appAuth(['read']) });
     expect((await conns.json()).connections.find((c) => c.name === NAME).status).toBe('not_connected');
   });
@@ -111,8 +120,56 @@ describe('login-brokered connect for commerce', () => {
     const start = await startConnect(h);
     const state = new URL(new URL(start.headers.get('location')).searchParams.get('return')).searchParams.get('s');
     const cookie = start.headers.get('set-cookie').split(';')[0];
-    const res = await h.send(doneRequest(state, cookie, 'not-a-grant'));
+    const res = await finish(h, await doneRequest(state, cookie, 'not-a-grant'));
     expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe('https://chat.flisk.si/?connect_error=commerce');
+    const conns = await h.get('/api/connections', { auth: await appAuth(['read']) });
+    expect((await conns.json()).connections.find((c) => c.name === NAME).status).toBe('not_connected');
+  });
+
+  test('done stores nothing when login\'s token names another login than the starter (Bob consents in Alice\'s browser)', async () => {
+    const p = proxy();
+    const h = harnessFor(p.fetch);
+    const start = await startConnect(h, { login: 'alice' });
+    const state = new URL(new URL(start.headers.get('location')).searchParams.get('return')).searchParams.get('s');
+    const cookie = start.headers.get('set-cookie').split(';')[0];
+
+    const res = await finish(h, await doneRequest(state, cookie, GRANT, { owner: 'bob' }));
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe('https://chat.flisk.si/?connect_error=commerce');
+    const alice = await h.get('/api/connections', { auth: await appAuth(['read']) });
+    expect((await alice.json()).connections.find((c) => c.name === NAME).status).toBe('not_connected');
+    const call = await h.post('/api/call', { connector: NAME, action: 'products_list', args: {} }, { auth: await appAuth(['read']) });
+    expect(call.status).toBe(409);
+    expect(p.calls.length).toBe(0);
+  });
+
+  test('done stores nothing when login\'s token is missing, unsigned by login, from another app, or expired', async () => {
+    const h = harnessFor(proxy().fetch);
+    const start = await startConnect(h, { login: 'alice' });
+    const state = new URL(new URL(start.headers.get('location')).searchParams.get('return')).searchParams.get('s');
+    const cookie = start.headers.get('set-cookie').split(';')[0];
+    const bad = [
+      null,
+      'login-token-not-checked-here',
+      await loginToken('alice', {}, 'not-the-login-secret'),
+      await signAppToken({ app: 'chat', login: 'alice', exp: NOW + 60, scopes: [] }, SECRETS.chat),
+      await loginToken('alice', { exp: NOW - 1 }),
+    ];
+    for (const flisk_token of bad) {
+      const res = await finish(h, await doneRequest(state, cookie, GRANT, { flisk_token }));
+      expect(res.headers.get('location')).toBe('https://chat.flisk.si/?connect_error=commerce');
+    }
+    const conns = await h.get('/api/connections', { auth: await appAuth(['read']) });
+    expect((await conns.json()).connections.find((c) => c.name === NAME).status).toBe('not_connected');
+  });
+
+  test('done stores nothing when this deployment has no login app secret, so the connect fails closed', async () => {
+    const h = harnessFor(proxy().fetch);
+    const start = await startConnect(h, { login: 'alice' });
+    const state = new URL(new URL(start.headers.get('location')).searchParams.get('return')).searchParams.get('s');
+    const cookie = start.headers.get('set-cookie').split(';')[0];
+    const res = await finish(h, await doneRequest(state, cookie, GRANT), ENV);
     expect(res.headers.get('location')).toBe('https://chat.flisk.si/?connect_error=commerce');
     const conns = await h.get('/api/connections', { auth: await appAuth(['read']) });
     expect((await conns.json()).connections.find((c) => c.name === NAME).status).toBe('not_connected');

@@ -79,7 +79,7 @@ Done on `claude/connectors-commerce-connect-0106`:
 
 Open, outside this repo:
 
-- Login must allow the return URL `https://connectors.flisk.si/connect/commerce/done` and post the grant in the field above. The field name is our assumption and must be agreed with login. Login's token check is not done here: the identity is the starter's app token (sealed in the state cookie), and the grant is opaque (only login can open it).
+- Login must allow the return URL `https://connectors.flisk.si/connect/commerce/done` and post the grant in the field above. The field name is our assumption and must be agreed with login. Login's token check: `done` requires field `flisk_token`, an fa1 token signed with `APP_SECRETS.login` (app `login`, not anon) whose login is the starter's login (the one sealed in the state cookie). Otherwise the grant is refused and nothing is stored. Until login posts that token and `APP_SECRETS` has a `login` secret, the connect fails closed. The grant stays opaque (only login can open it).
 - Renewed grants: login's commerce proxy does not return a renewed grant today. If it starts to, the vault must replace the stored grant in place (no code path does this yet).
 - Shop-owner publish approval is not wired. The approval that lets a buyer's cart write run has no capability to hang on; decide the shape (a `publish` pending action per shop store) in a follow-up ADR.
 - Register the connect return and the grant field with login before `CONNECTORS_GATEWAY` turns on for commerce.
