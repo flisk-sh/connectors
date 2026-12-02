@@ -73,6 +73,33 @@ function canCarryDocument(cap, transport) {
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+// Limits on a call's args, checked before anything walks them (mentionsMutation and canonicalJson recurse). Deeper or larger
+// args are the caller's mistake: a 400 args answer.
+export const ARGS_MAX_DEPTH = 16;
+export const ARGS_MAX_BYTES = 64 * 1024;
+
+// True when some container in value is nested deeper than max levels (the args object itself is level 1). Iterative, and it
+// stops at the first container past the limit.
+export function argsTooDeep(value, max = ARGS_MAX_DEPTH) {
+  const stack = [[value, 1]];
+  while (stack.length > 0) {
+    const [v, depth] = stack.pop();
+    if (v === null || typeof v !== 'object') continue;
+    if (depth > max) return true;
+    for (const child of Array.isArray(v) ? v : Object.values(v)) {
+      if (child !== null && typeof child === 'object') stack.push([child, depth + 1]);
+    }
+  }
+  return false;
+}
+
+// True when the args are nested too deep or serialize to more than ARGS_MAX_BYTES. The depth test runs first, so the
+// serialization (which recurses) only ever sees args within the depth limit.
+export function argsTooLarge(value) {
+  if (argsTooDeep(value)) return true;
+  return encodeUtf8(JSON.stringify(value)).byteLength > ARGS_MAX_BYTES;
+}
+
 // The adapter registered for a connector name, or null. Only own keys count.
 export function adapterOf(name) {
   if (!Object.hasOwn(ADAPTERS, name)) return null;
@@ -336,6 +363,7 @@ export async function runCall(ctx, claims, connector, action, args) {
 
   const input = args === undefined || args === null ? {} : args;
   if (!isPlainObject(input)) return { status: 400, body: { error: 'args' } };
+  if (argsTooLarge(input)) return { status: 400, body: { error: 'args', message: `args nested deeper than ${ARGS_MAX_DEPTH} levels or larger than 64 KB` } };
 
   vaultKey(env); // a missing VAULT_KEY is 503 for every call, never an empty key
   // Neither an adapter nor an mcpTool (nor a generic GET): the action is not wired yet.
