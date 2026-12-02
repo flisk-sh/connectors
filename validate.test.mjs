@@ -167,6 +167,17 @@ test('a chat link that differs from the adapter link is refused', () => {
   assert.equal(studioCopyProblems(chat, gatewayStudio).length, 1);
 });
 
+// A write or spend shows the approver a readable line. host_start (spend) and host_stop (write) have no adapter approvalSummary
+// yet, so the catalog summary template is their only approval line (the gateway stores it as pending.summary).
+test('host_start and host_stop have a summary template for the approver', async () => {
+  const { readFileSync } = await import('node:fs');
+  const host = JSON.parse(readFileSync(new URL('./connectors/host.json', import.meta.url), 'utf8'));
+  const risky = host.capabilities.filter((c) => c.access === 'write' || c.access === 'spend');
+  assert.deepEqual(risky.map((c) => c.id).sort(), ['host_start', 'host_stop']);
+  for (const c of risky) assert.equal(typeof c.summary, 'string', `${c.id} needs a summary template`);
+  assert.deepEqual(problems('host.json', host), []);
+});
+
 // ADR 0102 is the record people configure the GitHub App from: its catalog and secret names must be the shipped ones.
 test('ADR 0102 lists the shipped github-app catalog actions and the connectors secret and route names', async () => {
   const { readFileSync } = await import('node:fs');
