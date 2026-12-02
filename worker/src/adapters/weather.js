@@ -3,12 +3,16 @@
 // The voice heuristics of chat (asksWeather, placeGuesses, the language word list) are not here: the model picks the place.
 // The fetch is the one the gateway passes in, so tests stub it. Redirects are never followed.
 
+import { readCappedText } from '../http.js';
+
 const GEOCODE = 'https://geocoding-api.open-meteo.com/v1/search';
 const FORECAST = 'https://api.open-meteo.com/v1/forecast';
 const PLACE_TTL = 24 * 60 * 60; // seconds; a place does not move
 const FORECAST_TTL = 10 * 60; // seconds; the forecast changes slowly
 const TIMEOUT_MS = 2500;
 const MAX_CACHE = 500;
+// The same cap the gateway puts on a generic HTTP answer: an upstream body over it is a 502, never read whole.
+const MAX_BODY = 200_000;
 
 // WMO weather codes (Open-Meteo). One copy: the union of chat's three former tables, with chat's English labels.
 export const CODES = new Map([
@@ -41,7 +45,9 @@ async function cachedJson(url, fetchImpl, ttl) {
   try {
     const r = await fetchImpl(url, { method: 'GET', headers: { accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!r || !r.ok) throw upstreamDown();
-    v = await r.json();
+    const text = await readCappedText(r, MAX_BODY);
+    if (text === null) throw upstreamDown();
+    v = JSON.parse(text);
   } catch {
     throw upstreamDown();
   }
@@ -71,6 +77,11 @@ function base(env, key, fallback) {
   const v = env && typeof env[key] === 'string' ? env[key] : '';
   return /^https:\/\/[^\s]+$/.test(v) ? v.replace(/\/+$/, '') : fallback;
 }
+
+// Place names and countries are upstream text the model reads: control, bidi override, zero-width and BOM characters become
+// spaces (the same set as gateway.js UNSAFE_SUMMARY_CHARS), then the value is cut by code point.
+const UNSAFE_TEXT = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2028\u2029\u2060\u2066-\u2069\ufeff]/g;
+const cleanText = (value, max) => Array.from(String(value || '').replace(UNSAFE_TEXT, ' ')).slice(0, max).join('');
 
 export async function findPlace(args, { fetch: fetchImpl, env }) {
   const name = typeof args.name === 'string' ? args.name.trim() : '';
@@ -114,8 +125,8 @@ export async function findPlace(args, { fetch: fetchImpl, env }) {
   if (!best && failed) throw upstreamDown();
   if (!best || (num(best.population) || 0) < minPop) return null;
   return {
-    name: String(best.name || ''),
-    country: String(best.country || ''),
+    name: cleanText(best.name, 120),
+    country: cleanText(best.country, 60),
     // The region (admin1) tells two places of one name apart ("Bled, Municipality of Bled, Slovenia"). Chat showed it before the port.
     admin1: String(best.admin1 || ''),
     latitude: best.latitude,
