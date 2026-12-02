@@ -12,6 +12,7 @@ import { encodeUtf8, bytesToB64url } from './base64url.js';
 import { ConnectionError, accessToken } from './oauth.js';
 import { runTool } from './upstream.js';
 import { listConnections } from './connections.js';
+import { publicCapabilities } from './catalog.js';
 import { json, NO_STORE, SIGN_IN } from './http.js';
 import { loadGrant, markNeedsReconnect, vaultKey } from './vault.js';
 import { ADAPTERS } from './adapters.generated.js';
@@ -482,7 +483,7 @@ async function toolCall(ctx, claims, name, args) {
         name: desc.name,
         kind: desc.kind,
         title: desc.title || desc.service || desc.name,
-        actions: (Array.isArray(desc.capabilities) ? desc.capabilities : [])
+        actions: publicCapabilities(desc)
           .filter((c) => c.returnsSecret !== true)
           .map(({ id, title, does, access, input }) => ({ id, title, does, access, input: input || {} })),
       },
