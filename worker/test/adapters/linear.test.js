@@ -276,3 +276,31 @@ describe('the adapter contract', () => {
     await expect(out).rejects.not.toThrow(TOKEN);
   });
 });
+
+// Clipping counts code points: an emoji on the cut boundary must not leave a lone UTF-16 surrogate.
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+describe('clipping keeps surrogate pairs whole', () => {
+  test('create_issue title cut at 250 keeps an emoji on the boundary whole', async () => {
+    const title = 'a'.repeat(249) + '\u{1F600}' + 'tail';
+    const { s, out } = run('create_issue', { title, team: 'ENG' }, {
+      LinearTeams: () => ({ data: { teams: { nodes: [{ id: 't1', key: 'ENG', name: 'Eng' }] } } }),
+      CreateIssue: () => ({ data: { issueCreate: { success: true, issue: { identifier: 'ENG-14', title, url: 'https://linear.app/x/ENG-14' } } } }),
+    });
+    await out;
+    const sent = s.calls.find((c) => c.op === 'CreateIssue').variables.input.title;
+    expect(LONE_SURROGATE.test(sent)).toBe(false);
+    expect(Array.from(sent).length).toBe(250);
+    expect(sent.endsWith('\u{1F600}')).toBe(true);
+  });
+
+  test('get_issue description cut at 4000 keeps an emoji on the boundary whole', async () => {
+    const description = 'a'.repeat(3999) + '\u{1F600}' + 'b'.repeat(50);
+    const { out } = run('get_issue', { key: 'ENG-12' }, {
+      GetIssue: () => ({ data: { issue: { ...ISSUE, description } } }),
+    });
+    const got = (await out).description;
+    expect(LONE_SURROGATE.test(got)).toBe(false);
+    expect(Array.from(got).length).toBe(4000);
+    expect(got).toBe('a'.repeat(3999) + '\u{1F600}');
+  });
+});

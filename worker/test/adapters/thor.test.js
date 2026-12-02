@@ -111,3 +111,25 @@ describe('helpers and guards', () => {
     await expect(call({ action: 'projects_list', args: {}, token: null, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
   });
 });
+
+describe('a Thor tool that reports an error (isError) is a 502 upstream, not a successful read', () => {
+  test('admin_query: Thor rejects the query, the caller gets a 502 carrying the Thor message', async () => {
+    const s = mcp({ query_graphql: () => ({ isError: true, content: [{ type: 'text', text: 'Cannot query field "bogus" on type "Query".' }] }) });
+    const args = { operation: 'AdminQuery', project: 'acme-shop', query: 'query { bogus }' };
+    await expect(call({ action: 'admin_query', args, token: TOKEN, fetch: s.fetch })).rejects.toMatchObject({
+      status: 502,
+      message: expect.stringContaining('Cannot query field "bogus"'),
+    });
+  });
+
+  test('projects_list: an isError answer is not returned as data', async () => {
+    const s = mcp({ list_projects: () => ({ isError: true, content: [{ type: 'text', text: 'Organization not found' }] }) });
+    await expect(call({ action: 'projects_list', args: {}, token: TOKEN, fetch: s.fetch })).rejects.toMatchObject({ status: 502 });
+  });
+
+  test('discover_store: a failed list_projects stops the composed read with a 502', async () => {
+    const s = mcp({ list_projects: () => ({ isError: true, content: [{ type: 'text', text: 'boom' }] }) });
+    await expect(call({ action: 'discover_store', args: { project: 'acme-shop' }, token: TOKEN, fetch: s.fetch })).rejects.toMatchObject({ status: 502 });
+    expect(s.tools.map((t) => t.name)).toEqual(['list_projects']);
+  });
+});

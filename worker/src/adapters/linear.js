@@ -31,7 +31,8 @@ const OPS = {
 
 const badInput = (message) => Object.assign(new Error(message), { status: 400 });
 const reconnect = () => Object.assign(new Error('Linear does not accept the connection. Reconnect Linear.'), { status: 401 });
-const clip = (s, n) => String(s ?? '').slice(0, n);
+// Cuts to n code points, not UTF-16 units: a slice through an emoji (a surrogate pair) would leave a lone surrogate.
+const clip = (s, n) => Array.from(String(s ?? '')).slice(0, n).join('');
 
 // The header rule: a personal API key (lin_api_...) is sent as it is; anything else is an OAuth access token, sent as Bearer.
 // chat stored OAuth tokens with an "oauth:" marker, so that marker is stripped here too.

@@ -63,3 +63,12 @@ export async function runTool(desc, fetchImpl, token, toolName, args) {
   }
   return { status: 200, result: call.msg.result ?? null };
 }
+
+// The failure text of a tools/call result that the MCP server marks with isError: true (its first text part, at most 200
+// characters), else null. runTool keeps such a result as 200 so a caller can read it; a caller that treats it as a failure
+// (the gateway's MCP read, the thor adapter) answers 502 with this text.
+export function toolFailure(result) {
+  if (!result || result.isError !== true) return null;
+  const part = Array.isArray(result.content) ? result.content.find((c) => c && c.type === 'text' && typeof c.text === 'string') : undefined;
+  return (part ? part.text : 'upstream tool reported an error').slice(0, 200);
+}
