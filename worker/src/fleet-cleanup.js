@@ -3,7 +3,7 @@
 // The route and the header names come from the fleet-computers adapter; the base URL and the secret are the adapter's too.
 // A row is deleted when fleet answers 200, 404 or 410 (already gone counts as stopped). Any other answer, or a failed call,
 // keeps the row and records retry_at, which moves it behind the rows not yet tried. Nothing is logged, and the secret is never returned.
-import { ROUTES } from './adapters/fleet-computers.js';
+import { FLEET_TIMEOUT_MS, ROUTES } from './adapters/fleet-computers.js';
 
 const DEFAULT_URL = 'https://fleet.flisk.si'; // the adapter's default; FLEET_URL is an https override there
 const DUE_PER_RUN = 25;
@@ -20,6 +20,8 @@ async function stopPod(env, fetchImpl, row) {
   const [method, path] = ROUTES.pod_stop;
   const res = await fetchImpl(`${fleetBase(env)}${path.replace('{id}', () => encodeURIComponent(row.id))}`, {
     method,
+    // Bounded like every fleet call, so one hung pod cannot stall the hourly run; a timeout throws and the row is kept.
+    signal: AbortSignal.timeout(FLEET_TIMEOUT_MS),
     headers: {
       authorization: `Bearer ${env.FLEET_SERVICE_SECRET}`,
       'x-on-behalf-of': row.login,
