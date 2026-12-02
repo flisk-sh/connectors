@@ -201,7 +201,9 @@ export async function call({ action, args, env, fetch: fetchImpl, db, internal =
     const res = await ghGet(fetchImpl, token, `/repos/${t.repo}/pulls/${t.number}`, 'application/vnd.github.v3.diff');
     if (!res.ok) throw new Error(`GitHub answered ${res.status} for the pull request diff`);
     const text = await res.text();
-    return { diff: text.slice(0, DIFF_MAX), truncated: text.length > DIFF_MAX };
+    // Count code points (characters), not UTF-16 code units, so the cut never splits a surrogate pair.
+    const chars = Array.from(text);
+    return { diff: chars.slice(0, DIFF_MAX).join(''), truncated: chars.length > DIFF_MAX };
   }
   if (action === 'get_collaborator_permission') {
     const t = repoTarget(input);
