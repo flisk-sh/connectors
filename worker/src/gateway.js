@@ -196,9 +196,10 @@ const PASS_THROUGH_STATUS = new Set([400, 404, 422]);
 
 async function runHttp(ctx, desc, cap, input) {
   const template = httpUrlOf(cap);
-  const filled = fillUrl(template, withDefaults(cap, input));
+  const merged = withDefaults(cap, input);
+  const filled = fillUrl(template, merged);
   if (filled.missing) return { status: 400, body: { error: 'args', message: `missing ${filled.missing}` } };
-  const bad = enumError(cap, input);
+  const bad = enumError(cap, merged);
   if (bad) return { status: 400, body: { error: 'args', message: bad } };
   let r;
   try {
