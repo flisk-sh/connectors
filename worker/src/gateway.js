@@ -277,13 +277,28 @@ export async function runCall(ctx, claims, connector, action, args) {
   const id = bytesToB64url(crypto.getRandomValues(new Uint8Array(18)));
   const argsJson = canonicalJson(input);
   const argsHash = await sha256Hex(argsJson);
-  await db
-    .prepare(
-      'INSERT INTO pending (id, login, app, connector, action, args_json, args_hash, created, status, summary) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    )
-    .bind(id, claims.login, claims.app, connector, action, argsJson, argsHash, deps.now(), 'waiting', summary)
-    .run();
+  await insertPending(db, [id, claims.login, claims.app, connector, action, argsJson, argsHash, deps.now()], summary);
   return { status: 202, body: { pending: { id, connector, action, args: input, summary } } };
+}
+
+// migrations/0002_pending_summary.sql adds pending.summary, and nothing runs it on deploy. A worker deployed before that migration
+// is applied must still take writes and spends, so a missing summary column stores the row without the approval line.
+const NO_SUMMARY_COLUMN = /has no column named summary|no such column:? summary/i;
+async function insertPending(db, [id, login, app, connector, action, argsJson, argsHash, created], summary) {
+  try {
+    await db
+      .prepare(
+        'INSERT INTO pending (id, login, app, connector, action, args_json, args_hash, created, status, summary) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .bind(id, login, app, connector, action, argsJson, argsHash, created, 'waiting', summary)
+      .run();
+  } catch (err) {
+    if (!NO_SUMMARY_COLUMN.test(String((err && err.message) || ''))) throw err;
+    await db
+      .prepare('INSERT INTO pending (id, login, app, connector, action, args_json, args_hash, created, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(id, login, app, connector, action, argsJson, argsHash, created, 'waiting')
+      .run();
+  }
 }
 
 // The adapter's approval line for a write or spend, or null (then the catalog's summary template is used). It may throw a 400 for bad args (see approvalSummary in the adapter).
