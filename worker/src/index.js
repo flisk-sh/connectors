@@ -11,6 +11,7 @@
 //   GET  /oauth/<name>-client.json           public OAuth client metadata
 //   GET  /embed                              "My connections" widget page (iframe, no cookies)
 //   POST /embed/api/connections              widget's list call; fa1 token in the JSON body, Origin must be this site
+//   POST /webhooks/github-app                GitHub App webhook (off unless GITHUB_APP_ENABLED=1); signed, then the github-app adapter
 
 import { CATALOG } from './catalog.generated.js';
 import { createCatalog } from './catalog.js';
@@ -20,6 +21,7 @@ import { appSecrets, authenticate, isBrowserCall, json } from './http.js';
 import { approvePending, handleMcp, runCall } from './gateway.js';
 import { callback, clientDocument, startConnect } from './oauth.js';
 import { embedConnections, embedResponse } from './embed.js';
+import { githubAppWebhook } from './webhooks.js';
 
 export { json, appSecrets };
 
@@ -105,6 +107,8 @@ export async function handle(req, env, deps = {}) {
       vaultKey(env);
       return callback(req, ctx, desc);
     }
+
+    if (pathname === '/webhooks/github-app') return githubAppWebhook(req, ctx);
 
     if (pathname === '/embed') return embedResponse(req);
 

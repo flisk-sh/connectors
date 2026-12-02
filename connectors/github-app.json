@@ -3,9 +3,33 @@
   "kind": "platform",
   "origin": "https://api.github.com",
   "auth": "github-app",
-  "note": "The GitHub App that runs the review bot (ADR 0102). A platform connector: Flisk's own App key, no user grant. The App id and private key are connectors Worker secrets, named in platformEnv; the webhook secret is not passed to the adapter. The adapter is worker/src/adapters/github-app.js. The App is not registered yet: provider app not registered yet, so the App id and key are set by the owner. The review model call (interim, ADR 0102) and the Fleet run are not in this connector yet.",
+  "note": "The GitHub App that runs the review bot (ADR 0102). A platform connector: Flisk's own App key, no user grant. The App id and private key are connectors Worker secrets, named in platformEnv. The webhook secret is not passed to the adapter: the route worker/src/webhooks.js checks the signature (POST /webhooks/github-app, off unless GITHUB_APP_ENABLED=1) and then calls the adapter's handle_webhook action, which is not a catalog action. The adapter is worker/src/adapters/github-app.js. The App is not registered yet (the owner registers it and sets GITHUB_APP_ID, GITHUB_APP_KEY, GITHUB_APP_WEBHOOK_SECRET). The review model call and the Fleet run are not in this connector yet.",
   "platformEnv": ["GITHUB_APP_ID", "GITHUB_APP_KEY"],
   "capabilities": [
+    {
+      "id": "get_pr_diff",
+      "title": "Get a pull request diff",
+      "does": "Reads the unified diff of one pull request as the GitHub App. The answer is cut to 200000 characters and says so when it is.",
+      "access": "read",
+      "http": "GET /repos/{repo}/pulls/{number}",
+      "input": {
+        "installation": "the App installation id on the repository",
+        "repo": "owner/repo",
+        "number": "the pull request number"
+      }
+    },
+    {
+      "id": "get_collaborator_permission",
+      "title": "Get a collaborator's permission",
+      "does": "Reads what permission a GitHub login has on a repository as the GitHub App: admin, maintain, write, triage, read or none. The review bot uses it to decide whether a comment may ask for a review.",
+      "access": "read",
+      "http": "GET /repos/{repo}/collaborators/{login}/permission",
+      "input": {
+        "installation": "the App installation id on the repository",
+        "repo": "owner/repo",
+        "login": "the GitHub login to check"
+      }
+    },
     {
       "id": "post_pr_review",
       "title": "Post a pull request review",

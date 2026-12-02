@@ -1,0 +1,134 @@
+// The GitHub App adapter's review-bot reads (get_pr_diff, get_collaborator_permission) and the webhook intake
+// (handle_webhook). Fetch is stubbed; the App key is generated per run. Nothing here calls GitHub.
+import { describe, expect, test } from 'bun:test';
+import { call, handleWebhook } from '../../src/adapters/github-app.js';
+
+const INSTALL_TOKEN = 'ghs_installation_test_token';
+
+async function appEnv() {
+  const pair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+  const der = new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey));
+  const b64 = btoa(String.fromCharCode(...der));
+  const pem = `-----BEGIN PRIVATE KEY-----\n${b64.match(/.{1,64}/g).join('\n')}\n-----END PRIVATE KEY-----`;
+  return { GITHUB_APP_ID: '12345', GITHUB_APP_KEY: pem };
+}
+
+// handlers: "METHOD /path" -> () => {status, body, text}. A call with no handler fails the test.
+function stub(handlers) {
+  const calls = [];
+  const fetch = async (url, init = {}) => {
+    const u = new URL(String(url));
+    const method = init.method || 'GET';
+    calls.push({ method, path: u.pathname, init });
+    const h = handlers[`${method} ${u.pathname}`];
+    if (!h) throw new Error(`unexpected ${method} ${u.pathname}`);
+    const out = h(u, init);
+    if (out.text !== undefined) return new Response(out.text, { status: out.status ?? 200, headers: { 'content-type': 'text/plain' } });
+    return new Response(out.body === undefined ? '' : JSON.stringify(out.body), { status: out.status ?? 200, headers: { 'content-type': 'application/json' } });
+  };
+  return { fetch, calls };
+}
+
+const tokenOk = { 'POST /app/installations/77/access_tokens': () => ({ body: { token: INSTALL_TOKEN } }) };
+const comment = (over = {}) => ({
+  action: 'created',
+  installation: { id: 77 },
+  repository: { full_name: 'flisk-sh/chat', private: false },
+  issue: { number: 12, state: 'open', pull_request: { url: 'x' } },
+  comment: { body: '@flisk-chat review please', user: { login: 'alice', type: 'User' } },
+  ...over,
+});
+const hook = (env, fetch, payload, event = 'issue_comment') => handleWebhook({ event, payload, env, fetchImpl: fetch });
+
+describe('get_pr_diff', () => {
+  test('reads the diff as the App and says when it was cut', async () => {
+    const env = await appEnv();
+    const s = stub({ ...tokenOk, 'GET /repos/a/b/pulls/3': () => ({ text: 'diff --git a b\n+ok\n' }) });
+    expect(await call({ action: 'get_pr_diff', args: { installation: 77, repo: 'a/b', number: 3 }, env, fetch: s.fetch })).toEqual({ diff: 'diff --git a b\n+ok\n', truncated: false });
+    expect(s.calls[1].init.headers.accept).toBe('application/vnd.github.v3.diff');
+    const big = 'x'.repeat(200_001);
+    const s2 = stub({ ...tokenOk, 'GET /repos/a/b/pulls/3': () => ({ text: big }) });
+    const out = await call({ action: 'get_pr_diff', args: { installation: 77, repo: 'a/b', number: 3 }, env, fetch: s2.fetch });
+    expect(out.diff.length).toBe(200_000);
+    expect(out.truncated).toBe(true);
+  });
+
+  test('an upstream refusal is an error; bad input is refused before any request', async () => {
+    const env = await appEnv();
+    const s = stub({ ...tokenOk, 'GET /repos/a/b/pulls/3': () => ({ status: 404 }) });
+    await expect(call({ action: 'get_pr_diff', args: { installation: 77, repo: 'a/b', number: 3 }, env, fetch: s.fetch })).rejects.toThrow(/answered 404/);
+    const none = stub({});
+    await expect(call({ action: 'get_pr_diff', args: { installation: 77, repo: '../x', number: 3 }, env, fetch: none.fetch })).rejects.toMatchObject({ status: 400 });
+    expect(none.calls.length).toBe(0);
+  });
+});
+
+describe('get_collaborator_permission', () => {
+  test('returns the permission GitHub reports', async () => {
+    const env = await appEnv();
+    const s = stub({ ...tokenOk, 'GET /repos/a/b/collaborators/alice/permission': () => ({ body: { permission: 'write' } }) });
+    expect(await call({ action: 'get_collaborator_permission', args: { installation: 77, repo: 'a/b', login: 'alice' }, env, fetch: s.fetch })).toEqual({ permission: 'write' });
+  });
+
+  test('404 from GitHub means not a collaborator: permission none, not an error', async () => {
+    const env = await appEnv();
+    const s = stub({ ...tokenOk, 'GET /repos/a/b/collaborators/eve/permission': () => ({ status: 404 }) });
+    expect(await call({ action: 'get_collaborator_permission', args: { installation: 77, repo: 'a/b', login: 'eve' }, env, fetch: s.fetch })).toEqual({ permission: 'none' });
+  });
+
+  test('a login that is not a GitHub login is refused before any request', async () => {
+    const env = await appEnv();
+    const s = stub({});
+    for (const login of ['../x', '-dash', 'a'.repeat(40), '', undefined]) {
+      await expect(call({ action: 'get_collaborator_permission', args: { installation: 77, repo: 'a/b', login }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    }
+    expect(s.calls.length).toBe(0);
+  });
+});
+
+describe('handle_webhook intake', () => {
+  test('a review command from a writer is accepted; only the token and the permission are read, nothing is posted', async () => {
+    const env = await appEnv();
+    const s = stub({ ...tokenOk, 'GET /repos/flisk-sh/chat/collaborators/alice/permission': () => ({ body: { permission: 'maintain' } }) });
+    const out = await hook(env, s.fetch, comment());
+    expect(out).toEqual({ accepted: 'review', repo: 'flisk-sh/chat', number: 12, installation: 77, sender: 'alice', private: false, run: false });
+    expect(s.calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'POST /app/installations/77/access_tokens',
+      'GET /repos/flisk-sh/chat/collaborators/alice/permission',
+    ]);
+  });
+
+  test('"review run" is accepted with run true; the match is case-insensitive and whitespace-tolerant', async () => {
+    const env = await appEnv();
+    const s = stub({ ...tokenOk, 'GET /repos/flisk-sh/chat/collaborators/alice/permission': () => ({ body: { permission: 'admin' } }) });
+    const out = await hook(env, s.fetch, comment({ comment: { body: 'thanks, @Flisk-Chat   REVIEW   RUN', user: { login: 'alice', type: 'User' } } }));
+    expect(out).toMatchObject({ accepted: 'review run', run: true });
+  });
+
+  test('a comment from someone with read access is ignored after the permission check', async () => {
+    const env = await appEnv();
+    const s = stub({ ...tokenOk, 'GET /repos/flisk-sh/chat/collaborators/alice/permission': () => ({ body: { permission: 'read' } }) });
+    expect(await hook(env, s.fetch, comment())).toEqual({ ignored: 'no write access' });
+    const s2 = stub({ ...tokenOk, 'GET /repos/flisk-sh/chat/collaborators/alice/permission': () => ({ status: 404 }) });
+    expect(await hook(env, s2.fetch, comment())).toEqual({ ignored: 'no write access' });
+  });
+
+  test('deliveries that do not ask for a review are ignored with no network call', async () => {
+    const env = await appEnv();
+    const none = stub({});
+    const cases = [
+      [{}, 'pull_request', 'event not handled'],
+      [comment({ action: 'edited' }), 'issue_comment', 'not a new comment'],
+      [comment({ issue: { number: 12, state: 'open' } }), 'issue_comment', 'not a pull request'],
+      [comment({ issue: { number: 12, state: 'closed', pull_request: { url: 'x' } } }), 'issue_comment', 'pull request is closed'],
+      [comment({ comment: { body: '@flisk-chat review', user: { login: 'bot', type: 'Bot' } } }), 'issue_comment', 'bot comment'],
+      [comment({ comment: { body: 'nice work, reviewers', user: { login: 'alice', type: 'User' } } }), 'issue_comment', 'no review command'],
+      [comment({ comment: { body: '@flisk-chat auto on', user: { login: 'alice', type: 'User' } } }), 'issue_comment', 'auto reviews need the auto_repos store, not ported yet'],
+      [comment({ installation: undefined }), 'issue_comment', 'no App installation'],
+    ];
+    for (const [payload, event, reason] of cases) {
+      expect(await hook(env, none.fetch, payload, event)).toEqual({ ignored: reason });
+    }
+    expect(none.calls.length).toBe(0);
+  });
+});

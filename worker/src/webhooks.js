@@ -1,0 +1,45 @@
+// Inbound webhooks from providers. Only the GitHub App receiver so far (ADR 0102): POST /webhooks/github-app.
+// Off unless env GITHUB_APP_ENABLED is exactly "1" (404 otherwise, before anything is read). The signature is checked
+// against GITHUB_APP_WEBHOOK_SECRET, in constant time, before the body is used. Only then is the event handed to the
+// github-app adapter (action handle_webhook). The adapter gets platformEnv only: the webhook secret never reaches it.
+import { adapterOf, platformEnvOf } from './gateway.js';
+import { verifySignature } from './adapters/github-app.js';
+import { json } from './http.js';
+
+export async function githubAppWebhook(req, ctx) {
+  const { env, deps } = ctx;
+  if (!env || env.GITHUB_APP_ENABLED !== '1') return json(404, { error: 'not_found' });
+  if (req.method !== 'POST') return json(405, { error: 'method' });
+
+  const body = await req.text();
+  if (!(await verifySignature(env.GITHUB_APP_WEBHOOK_SECRET, body, req.headers.get('x-hub-signature-256')))) {
+    return json(401, { error: 'bad_signature' });
+  }
+  let payload;
+  try {
+    payload = JSON.parse(body);
+  } catch {
+    return json(400, { error: 'json' });
+  }
+
+  const desc = deps.catalog.get('github-app');
+  const adapter = adapterOf('github-app');
+  if (!desc || !adapter) return json(501, { error: 'not_wired' });
+  try {
+    const out = await adapter.call({
+      action: 'handle_webhook',
+      capability: null,
+      args: { event: req.headers.get('x-github-event') || '', payload },
+      env: platformEnvOf(desc, env),
+      fetch: deps.fetch,
+      token: null,
+      login: null,
+      connector: desc,
+    });
+    return json(202, out);
+  } catch (err) {
+    if (err && err.status === 400) return json(400, { error: 'bad_input' });
+    console.log('github-app webhook failed', String(err?.message || err).slice(0, 200));
+    return json(502, { error: 'upstream' });
+  }
+}

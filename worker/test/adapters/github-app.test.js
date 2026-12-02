@@ -136,15 +136,17 @@ describe('post_pr_comment', () => {
 });
 
 describe('catalog', () => {
-  test('the App is a platform connector: env names only, and both actions are writes that wait for approval', () => {
+  test('the App is a platform connector: env names only, reads are reads, and the two writes wait for approval', () => {
     expect(CATALOG.kind).toBe('platform');
     expect(CATALOG.platformEnv).toEqual(['GITHUB_APP_ID', 'GITHUB_APP_KEY']);
     expect(CATALOG.oauth).toBeUndefined();
     expect(CATALOG.capabilities.map((c) => [c.id, c.access])).toEqual([
+      ['get_pr_diff', 'read'],
+      ['get_collaborator_permission', 'read'],
       ['post_pr_review', 'write'],
       ['post_pr_comment', 'write'],
     ]);
-    expect(JSON.stringify(CATALOG)).not.toMatch(/WEBHOOK|BEGIN PRIVATE/);
+    expect(JSON.stringify(CATALOG)).not.toMatch(/BEGIN PRIVATE|ghs_|whsec_/);
   });
 
   test('an unknown action is refused 400', async () => {

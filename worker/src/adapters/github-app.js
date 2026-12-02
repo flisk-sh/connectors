@@ -1,13 +1,21 @@
-// The GitHub App that runs the review bot (kind platform, ADR 0102). Ported from chat's src/github-app.js: the webhook
-// signature check, the App JWT, and the installation token. The two write actions the bot needs are here: post a pull
-// request review and post a comment. The webhook route, the review model call and the Fleet run are not in this file.
+// The GitHub App that runs the review bot (kind platform, ADR 0102). Ported from chat's src/github-app.js and src/review.js:
+// the webhook signature check, the App JWT, the installation token, the review-bot reads (the diff, a collaborator's
+// permission), the two write actions (a pull request review and a comment), and the webhook intake (handle_webhook).
+// The webhook route is worker/src/webhooks.js: it verifies the signature, then calls handle_webhook here.
+// The review model call and the Fleet run are not here yet (ADR 0102, open items).
 // Write actions reach this adapter only after a person approves the pending call (the gateway's write rule).
-// The App id and private key come only from platformEnv (GITHUB_APP_ID, GITHUB_APP_KEY). Nothing is returned that is a secret.
+// handle_webhook is not a catalog action: only the webhook route calls it. The App id and private key come only from
+// platformEnv (GITHUB_APP_ID, GITHUB_APP_KEY). Nothing is returned that is a secret.
 
 const API = 'https://api.github.com';
 const enc = new TextEncoder();
 const EVENTS = ['COMMENT', 'APPROVE', 'REQUEST_CHANGES'];
 const BODY_MAX = 65536;
+const DIFF_MAX = 200_000;
+const WRITE = new Set(['write', 'maintain', 'admin']);
+// The comment that asks for a review (chat's TRIGGER, unchanged): "@flisk-chat review", "review run", "auto on|off".
+const TRIGGER = /(?:^|[\s(])@(?:flisk-chat|chat)\b[^\n]*?\b(review(?:\s+run)?|auto\s+(?:on|off))\b/i;
+const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 
 const b64url = (u) => btoa(String.fromCharCode(...new Uint8Array(u))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const hexOf = (u) => [...new Uint8Array(u)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -72,23 +80,49 @@ async function ghPost(fetchImpl, token, path, body) {
   return res.json().catch(() => ({}));
 }
 
-const validRepo = (r) => typeof r === 'string' && /^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(r) && r.split('/').every((x) => !/^\.+$/.test(x));
+// A GET for the review bot. Returns the Response; the caller decides what a 404 means.
+async function ghGet(fetchImpl, token, path, accept = 'application/vnd.github+json') {
+  return fetchImpl(`${API}${path}`, {
+    headers: {
+      authorization: `Bearer ${token}`,
+      accept,
+      'x-github-api-version': '2022-11-28',
+      'user-agent': 'flisk-connectors',
+    },
+    redirect: 'manual',
+    signal: AbortSignal.timeout(8000),
+  });
+}
+
+export const validRepo = (r) => typeof r === 'string' && /^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(r) && r.split('/').every((x) => !/^\.+$/.test(x));
 const numberField = (v, what) => {
   const n = typeof v === 'string' && /^\d{1,9}$/.test(v.trim()) ? Number(v) : v;
   if (!Number.isInteger(n) || n < 1) throw badInput(`${what} must be a whole number, 1 or more`);
   return n;
 };
 
-// Checks the shared fields of both write actions and returns them.
-function target(input) {
+// The repo and installation that every review-bot read needs.
+function repoTarget(input) {
   if (!validRepo(input.repo)) throw badInput('repo must be owner/repo');
-  const number = numberField(input.number, 'number');
   const installation = numberField(input.installation, 'installation');
-  if (typeof input.body !== 'string' || !input.body.trim() || input.body.length > BODY_MAX) throw badInput(`body must be 1 to ${BODY_MAX} characters`);
-  return { repo: input.repo, number, installation, body: input.body };
+  return { repo: input.repo, installation };
 }
 
-// The gateway calls this for an approved write. token is null for kind platform, and env holds only platformEnv names.
+// The shared fields of the pull request actions (reads and writes) and their checks.
+function pullTarget(input) {
+  const { repo, installation } = repoTarget(input);
+  return { repo, installation, number: numberField(input.number, 'number') };
+}
+
+// The write actions also carry a body.
+function target(input) {
+  const t = pullTarget(input);
+  if (typeof input.body !== 'string' || !input.body.trim() || input.body.length > BODY_MAX) throw badInput(`body must be 1 to ${BODY_MAX} characters`);
+  return { ...t, body: input.body };
+}
+
+// The gateway calls this for an approved write or a catalog read. token is null for kind platform, and env holds only
+// platformEnv names. The webhook route calls it with action handle_webhook.
 export async function call({ action, args, env, fetch: fetchImpl }) {
   const input = args && typeof args === 'object' ? args : {};
   if (action === 'post_pr_review') {
@@ -104,5 +138,53 @@ export async function call({ action, args, env, fetch: fetchImpl }) {
     const d = await ghPost(fetchImpl, token, `/repos/${t.repo}/issues/${t.number}/comments`, { body: t.body });
     return { id: d.id ?? null, url: typeof d.html_url === 'string' ? d.html_url : null };
   }
+  if (action === 'get_pr_diff') {
+    const t = pullTarget(input);
+    const token = await installationToken(env, t.installation, fetchImpl);
+    const res = await ghGet(fetchImpl, token, `/repos/${t.repo}/pulls/${t.number}`, 'application/vnd.github.v3.diff');
+    if (!res.ok) throw new Error(`GitHub answered ${res.status} for the pull request diff`);
+    const text = await res.text();
+    return { diff: text.slice(0, DIFF_MAX), truncated: text.length > DIFF_MAX };
+  }
+  if (action === 'get_collaborator_permission') {
+    const t = repoTarget(input);
+    if (typeof input.login !== 'string' || !LOGIN.test(input.login)) throw badInput('login must be a GitHub login');
+    const token = await installationToken(env, t.installation, fetchImpl);
+    const res = await ghGet(fetchImpl, token, `/repos/${t.repo}/collaborators/${encodeURIComponent(input.login)}/permission`);
+    // GitHub answers 404 for someone who is not a collaborator: that is "none", not an error.
+    if (res.status === 404) return { permission: 'none' };
+    if (!res.ok) throw new Error(`GitHub answered ${res.status} for the collaborator permission`);
+    const d = await res.json().catch(() => ({}));
+    return { permission: typeof d.permission === 'string' ? d.permission : 'none' };
+  }
+  if (action === 'handle_webhook') return handleWebhook({ event: input.event, payload: input.payload, env, fetchImpl });
   throw badInput(`unknown github-app action: ${action}`);
+}
+
+// The webhook intake (ADR 0102). The route has checked the signature already. Decides whether a delivery asks for a review.
+// Returns {ignored: reason} or {accepted: command, repo, number, installation, sender, private, run}. It posts nothing.
+// The write-access check on the sender uses the installation token. Auto reviews (pull_request events, "auto on|off")
+// need the auto_repos store, which is not ported yet, so they are ignored here with that reason.
+export async function handleWebhook({ event, payload, env, fetchImpl }) {
+  if (event !== 'issue_comment') return { ignored: 'event not handled' };
+  const c = payload && typeof payload === 'object' ? payload : {};
+  if (c.action !== 'created') return { ignored: 'not a new comment' };
+  if (!c.issue || !c.issue.pull_request) return { ignored: 'not a pull request' };
+  if (c.issue.state !== 'open') return { ignored: 'pull request is closed' };
+  if (!c.comment || c.comment.user?.type === 'Bot') return { ignored: 'bot comment' };
+  const m = TRIGGER.exec(String(c.comment.body || ''));
+  const command = m ? m[1].toLowerCase().replace(/\s+/, ' ') : '';
+  if (!command) return { ignored: 'no review command' };
+  if (command.startsWith('auto')) return { ignored: 'auto reviews need the auto_repos store, not ported yet' };
+  const installation = c.installation?.id;
+  const repo = c.repository?.full_name;
+  const sender = c.comment.user?.login;
+  if (!Number.isInteger(installation) || installation < 1) return { ignored: 'no App installation' };
+  if (!validRepo(repo) || typeof sender !== 'string' || !LOGIN.test(sender)) return { ignored: 'no repository or sender' };
+  const number = numberField(c.issue.number, 'number');
+  const token = await installationToken(env, installation, fetchImpl);
+  const res = await ghGet(fetchImpl, token, `/repos/${repo}/collaborators/${encodeURIComponent(sender)}/permission`);
+  const perm = res.ok ? (await res.json().catch(() => ({}))).permission : 'none';
+  if (!WRITE.has(perm)) return { ignored: 'no write access' };
+  return { accepted: command, repo, number, installation, sender, private: !!c.repository.private, run: command === 'review run' };
 }

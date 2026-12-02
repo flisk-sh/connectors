@@ -185,3 +185,13 @@ before `bun test` on a fresh checkout. `bun test` alone fails until they exist.
 - `test/embed.test.js` covers the `/embed` headers, the origin allow-list in the page script, and the body-token route.
 - `test/index.test.js`, `test/vault.test.js`, `test/app-token.test.js` and `test/catalog.test.js` cover the core.
 - `test/transport.test.js` covers the generic GET transport and the weather adapter through the gateway. `test/adapters/weather.test.js` covers the weather adapter alone.
+
+## GitHub App webhook (ADR 0102)
+
+`POST /webhooks/github-app` is off unless the Worker variable `GITHUB_APP_ENABLED` is exactly `1` (404 otherwise).
+When on, the delivery's `X-Hub-Signature-256` is checked in constant time against `GITHUB_APP_WEBHOOK_SECRET`
+(401 on a bad, missing or malformed signature, and when the secret is unset). The event then goes to the
+`github-app` adapter's `handle_webhook` intake, which answers 202 with the decision and posts nothing.
+
+Secrets for it, all set with `bunx wrangler@4 secret put <NAME>`: `GITHUB_APP_ID`, `GITHUB_APP_KEY` (PKCS#8 PEM),
+`GITHUB_APP_WEBHOOK_SECRET`. The App itself is registered by its owner; until then leave `GITHUB_APP_ENABLED` unset.
