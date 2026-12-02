@@ -8,7 +8,7 @@
     {
       "id": "read_text",
       "title": "Read text from PDFs",
-      "does": "Pulls the embedded text out of up to 5 PDF files (each at most 3 MB) and returns it per file. Scanned PDFs with no text layer come back empty. Files that are not PDFs are reported, not read.",
+      "does": "Pulls the embedded text out of up to 5 PDF files in one call, each at most 700 KB and all of them about 700 KB together (a call is capped at 1 MB with the base64 in it). Returns the text per file. Scanned PDFs with no text layer come back empty. Files that are not PDFs are reported, not read.",
       "access": "read",
       "http": "GET /read-text",
       "input": {

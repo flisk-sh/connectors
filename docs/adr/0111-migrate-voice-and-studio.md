@@ -24,7 +24,7 @@ Five catalog entries. Kinds follow ADR 0001-0008.
 | connector | kind | actions (catalog) | where the code lives |
 |---|---|---|---|
 | `voice` | platform | `speak` (access read, returns audio stream, `returnsSecret: false`) | `worker/src/adapters/voice-and-studio.js` (Edge socket, ssml, hedge) |
-| `ocr` | platform | `read_text` (access read; `files` in, text out) | `worker/src/adapters/ocr.js` (AI binding, PDF extraction; the adapter is only for the PDF parser and the AI call) |
+| `ocr` | platform | `read_text` (access read; `files` in, text out) | `worker/src/adapters/ocr.js` (AI binding, PDF extraction; the adapter is only for the PDF parser and the AI call). PDF limits as shipped: up to 5 files per call, each at most 700 KB, about 700 KB in all, because the call's args are capped at 1 MB (`maxArgsBytes` in `connectors/ocr.json`, the request body cap). The earlier 3 MB per-file figure was never reachable: the flat 64 KB args cap refused PDFs over about 48 KB. |
 | `alexa` | platform | none. Ingress only: `POST /alexa`, `GET /alexa/voice` | `worker/src/adapters/alexa.js` |
 | `citable` | none | `check` (access read, http `GET https://citable.flisk.si/api/check`) | catalog file only, no adapter |
 | `studio` | none | `open_editor`, `open_pdf_tools` (access read, return `{url}`; the http line is a path only and the transport never calls it) | `worker/src/adapters/studio.js` (answers `{url}`), `connectors/studio.json`, plus `connectors/client/studio.js` |
