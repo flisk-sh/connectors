@@ -33,8 +33,15 @@ describe('parseNotionCommand', () => {
     expect(parseNotionCommand('how do I save to notion')).toBeNull();
     expect(parseNotionCommand('write a script to save to notion')).toBeNull();
     expect(parseNotionCommand('save this to notional')).toBeNull();
-    expect(parseNotionCommand(`save ${'a'.repeat(120)} to notion`)).toBeNull();
+    expect(parseNotionCommand(`save ${'a'.repeat(200)} to notion`)).toBeNull();
     expect(parseNotionCommand('')).toBeNull();
+  });
+
+  it('accepts inputs up to 200 characters, as the README rule and the gateway title limit allow', () => {
+    expect(parseNotionCommand(`create a notion page titled ${'x'.repeat(150)}`)).toEqual({ cmd: 'create-page', title: 'x'.repeat(150) });
+    expect(parseNotionCommand(`save ${'a'.repeat(115)} to notion`)).toEqual({ cmd: 'save-to-notion', title: 'a'.repeat(115) });
+    expect(parseNotionCommand(`create a notion page titled ${'x'.repeat(200 - 'create a notion page titled '.length)}`)).not.toBeNull();
+    expect(parseNotionCommand(`create a notion page titled ${'x'.repeat(201 - 'create a notion page titled '.length)}`)).toBeNull();
   });
 
   it('stays fast on long hostile input', () => {

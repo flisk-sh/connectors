@@ -48,3 +48,9 @@ test('a bare place after or before the word is a forecast', () => {
 test('a request about something else is still not a place', () => {
   for (const s of ['weather app', 'weather api', 'weather like', 'weather today', 'build a weather app', 'weather app for my shop', 'my weather']) expect(parseWeatherCommand(s)).toBeNull();
 });
+
+test('a polite lead with trailing punctuation still reaches the weather command', () => {
+  expect(parseWeatherCommand('please, weather for Bled')).toEqual({ cmd: 'forecast', place: 'Bled' });
+  expect(parseWeatherCommand('could you, weather for Bled')).toEqual({ cmd: 'forecast', place: 'Bled' });
+  expect(parseWeatherCommand('can you, weather for Bled')).toEqual({ cmd: 'forecast', place: 'Bled' });
+});
