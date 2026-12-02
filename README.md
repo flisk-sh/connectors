@@ -32,6 +32,14 @@ calls a service or enforces approval.
 
 **Status key.** *live*: merged to main and needs no provider app or login grant that is missing. *adapter built, provider app not registered*: the code is in place, but the provider's OAuth app or the login connect does not exist yet, so nothing can connect. *adapter built, PR open*: on a branch or open PR, not on main. *not ported*: still in chat, or not started. Nothing in this table is deployed by this repo.
 
+## The ecosystem
+
+Every Flisk product calls the one gateway; the gateway runs each connector's capabilities (`R` read, `W` write, `$` spend: write and spend park for a person's approval). Blue boxes are Flisk products or Flisk-run services, grey ones are third parties. The picture is generated from `connectors/*.json`, so it matches the catalog: [docs/ecosystem.svg](docs/ecosystem.svg) (open it full size), source [docs/ecosystem.dot](docs/ecosystem.dot).
+
+[![The Flisk connector ecosystem: products, the gateway, every connector with its capabilities, and the upstream services](docs/ecosystem.svg)](docs/ecosystem.svg)
+
+After adding or changing a connector file, redraw with `bun docs/ecosystem.mjs` (needs Graphviz `dot`) and commit the `.dot` and `.svg` it writes.
+
 ## connectors.flisk.si
 
 `connectors.flisk.si` is one service that owns every connector: its catalog (these files), its connect flows, its vault and its gateway. `login.flisk.si` is identity only. Apps never see a provider token.
