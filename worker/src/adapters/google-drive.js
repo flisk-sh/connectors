@@ -29,6 +29,19 @@ function text(value, name) {
   return s;
 }
 
+// Keeps a link only when it is an https URL with no credentials. Any other scheme (javascript:, data:, http:) or
+// embedded user:password is dropped, so a caller that renders the link is never handed an executable or credentialed URL.
+export function safeLink(value) {
+  if (typeof value !== 'string') return null;
+  let u;
+  try {
+    u = new URL(value);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:' || u.username || u.password) return null;
+  return value;
+}
 // Upstream text is untrusted (a file name can hold anything). Control characters, bidi overrides, zero-width characters
 // and the BOM become spaces, and the value is cut by code point to max characters, the same as the other adapters.
 const UNSAFE_CHARS = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩﻿]/g;
@@ -41,7 +54,7 @@ export function toFile(f) {
     id: typeof f.id === 'string' ? f.id : '',
     name: cleanText(f.name, MAX_NAME),
     mimeType: cleanText(f.mimeType, MAX_MIME),
-    url: typeof f.webViewLink === 'string' ? f.webViewLink : null,
+    url: safeLink(f.webViewLink),
     modifiedTime: typeof f.modifiedTime === 'string' ? f.modifiedTime : null,
   };
 }
@@ -137,7 +150,7 @@ async function openFile(args, { fetch: fetchImpl, token }) {
   const q = `name = '${escapeQ(name)}' and trashed = false`;
   const j = await driveGet(fetchImpl, token, new URLSearchParams({ q, fields: 'files(webViewLink)', pageSize: '1' }));
   const first = Array.isArray(j.files) ? j.files[0] : null;
-  return { url: first && typeof first.webViewLink === 'string' ? first.webViewLink : null };
+  return { url: safeLink(first?.webViewLink) };
 }
 
 // Makes no call: the fixed My Drive URL.
