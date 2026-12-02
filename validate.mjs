@@ -43,6 +43,14 @@ export function problems(file, m) {
     if (m.kind === 'none' && /^GET \//.test(c.http || '') && !hasAdapter(m.service)) out.push(`${c.id}: a kind none connector with no adapter needs an absolute https GET (the generic transport does not resolve a relative path)`);
     // An absolute URL is the generic GET transport (kind none, a read, no mcpTool): only GET, only read, only kind none.
     if (/^[A-Z]+ https:\/\//.test(c.http || '') && (!/^GET https:\/\//.test(c.http) || c.access !== 'read' || m.kind !== 'none' || c.mcpTool !== undefined)) out.push(`${c.id}: an absolute https http must be a GET read on a kind none connector with no mcpTool`);
+    if (c.defaults !== undefined) {
+      const ok = c.defaults && typeof c.defaults === 'object' && !Array.isArray(c.defaults);
+      if (!ok) out.push(`${c.id}: defaults must be an object of parameter to value`);
+      else for (const [k, v] of Object.entries(c.defaults)) {
+        if (typeof v !== 'string' || !v) out.push(`${c.id}: default ${k} must be a non-empty string`);
+        if (!new RegExp(`\\{${k}\\}`).test(c.http || '')) out.push(`${c.id}: default ${k} is not a {${k}} placeholder of its http URL`);
+      }
+    }
     if (!ACCESS.includes(c.access)) out.push(`${c.id}: access must be read, write or spend`);
     if (c.access === 'read' && !/^GET /.test(c.http || '') && !(c.graphql === true && /^POST /.test(c.http || '')) && !(c.postRead === true && /^POST \//.test(c.http || ''))) out.push(`${c.id}: a read action must use GET (a GraphQL read may POST when it says graphql: true; a provider search that is a POST says postRead: true and has an adapter)`);
     if (c.postRead !== undefined && (c.postRead !== true || c.access !== 'read' || m.kind !== 'oauth' || !/^POST \//.test(c.http || ''))) out.push(`${c.id}: postRead is only true on a read POST path of a kind oauth connector`);

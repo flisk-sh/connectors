@@ -96,9 +96,9 @@ for the shop owner, but Thor's write API is not confirmed. The adapter (`src/ada
 A caller sees this through the gateway:
 
 - `POST /api/call`: 202 with a pending id, like any write.
-- `POST /api/pending/<id>/approve`: 502 `{"error": "upstream", "message": "thor_write_api_unconfirmed"}`. The pending row is marked `failed`.
+- `POST /api/pending/<id>/approve`: 501 `{"error": "not_wired", "message": "thor_write_api_unconfirmed"}`. The pending row is marked `failed`.
 
-The 501 is seen only inside the adapter. The gateway maps an adapter error that is not 400 or 401 to 502 (see ADR 0106).
+The adapter answers 501 and the gateway passes that status through as 501 `not_wired`, with the adapter message. Other adapter errors (not 400, 401 or 501) answer 502 `upstream`. ADR 0106 predates this pass-through.
 
 ## App token (fa1)
 
