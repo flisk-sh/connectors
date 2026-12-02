@@ -525,7 +525,7 @@ const ipv6Groups = (a) => {
 };
 
 // An address a name resolved to. Anything that is not a plain IPv4 or IPv6 address is refused. An IPv6 address that
-// carries an IPv4 address (mapped, compatible, NAT64, 6to4) is private exactly when that IPv4 address is.
+// carries an IPv4 address (mapped, SIIT, compatible, NAT64, 6to4) is private exactly when that IPv4 address is.
 export const isPrivateAddress = (ip) => {
   const a = String(ip ?? '').trim().toLowerCase();
   if (a.includes(':')) {
@@ -534,6 +534,7 @@ export const isPrivateAddress = (ip) => {
     const embedded = () => isPrivateIPv4(`${g[6] >> 8}.${g[6] & 255}.${g[7] >> 8}.${g[7] & 255}`);
     const head = (n) => g.slice(0, n).every((x) => x === 0);
     if (head(5) && g[5] === 0xffff) return embedded();                         // ::ffff:0:0/96 mapped
+    if (head(4) && g[4] === 0xffff && g[5] === 0) return embedded();          // ::ffff:0:0:0/96 SIIT (IPv4-translated)
     if (head(6)) return embedded();                                            // ::/96 compatible, ::, ::1
     if (g[0] === 0x64 && g[1] === 0xff9b && g[2] === 1) return true;          // 64:ff9b:1::/48 local-use NAT64
     if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) return embedded(); // 64:ff9b::/96 NAT64
