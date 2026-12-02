@@ -5,6 +5,10 @@
 export const MCP_PROTOCOL = '2025-06-18';
 // The whole MCP run (initialize, notifications/initialized, tools/call) gets this long in total. Past it the caller gets a 504, never a hang.
 export const RUN_TOOL_TIMEOUT_MS = 12000;
+// The most answer bytes one upstream reply may have. A larger answer is refused with a 502, never read whole or truncated.
+export const UPSTREAM_ANSWER_LIMIT = 1024 * 1024;
+
+import { readCappedText } from './http.js';
 
 // Settles like promise, but rejects as soon as signal aborts, even when the fetch behind promise ignores the signal.
 export function withDeadline(signal, promise) {
@@ -51,12 +55,14 @@ async function rpc(desc, fetchImpl, token, session, id, method, params, signal) 
 
   let text;
   try {
-    text = await withDeadline(signal, r.text());
+    text = await withDeadline(signal, readCappedText(r, UPSTREAM_ANSWER_LIMIT));
   } catch {
     // The body stream failed or stalled mid-read: no answer from upstream (runTool turns a missing msg into a 502, or a 504 past the deadline).
     if (signal.aborted) return { timedOut: true, session: next, msg: null };
     return { status: 502, session: next, msg: null };
   }
+  // An answer over the cap is no answer: runTool reports it as too large.
+  if (text === null) return { status: 502, session: next, msg: null, tooLarge: true };
   let msg = null;
   if ((r.headers.get('content-type') || '').includes('text/event-stream')) {
     for (const line of text.split('\n')) {
@@ -101,6 +107,7 @@ export async function runTool(desc, fetchImpl, token, toolName, args, { timeoutM
   }, signal);
   if (call.timedOut) return timedOut;
   if (call.status === 401) return { status: 401 };
+  if (call.tooLarge) return { status: 502, error: 'upstream answer too large' };
   if (!call.msg) return { status: 502, error: 'upstream gave no answer' };
   if (call.msg.error) {
     return { status: 502, error: String(call.msg.error.message || 'upstream error').slice(0, 200) };

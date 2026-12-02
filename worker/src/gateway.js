@@ -13,7 +13,7 @@ import { ConnectionError, accessToken } from './oauth.js';
 import { runTool, toolFailure, withDeadline } from './upstream.js';
 import { listConnections } from './connections.js';
 import { publicCapabilities } from './catalog.js';
-import { json, NO_STORE, SIGN_IN } from './http.js';
+import { json, NO_STORE, SIGN_IN, readCappedText, readJsonBody } from './http.js';
 import { loadGrant, markNeedsReconnect, vaultKey } from './vault.js';
 import { ADAPTERS } from './adapters.generated.js';
 import { createLimiter, parseLimit } from './rate-limit.js';
@@ -264,38 +264,6 @@ export function withDefaults(cap, input) {
   return out;
 }
 
-// Reads an upstream body up to HTTP_RESULT_LIMIT bytes and returns its text, or null when it is larger. A declared
-// content-length over the cap is refused before any byte is read, and a streamed body is cancelled as soon as it passes
-// the cap, so a large upstream answer is never buffered whole.
-async function readCappedText(r) {
-  const declared = r.headers && r.headers.get ? Number(r.headers.get('content-length')) : NaN;
-  if (Number.isFinite(declared) && declared > HTTP_RESULT_LIMIT) return null;
-  if (!r.body) {
-    const bytes = new Uint8Array(await r.arrayBuffer());
-    return bytes.byteLength > HTTP_RESULT_LIMIT ? null : new TextDecoder().decode(bytes);
-  }
-  const reader = r.body.getReader();
-  const chunks = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > HTTP_RESULT_LIMIT) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(bytes);
-}
-
 // Upstream statuses that are the caller's own input error, passed to the caller unchanged by the generic GET transport.
 const PASS_THROUGH_STATUS = new Set([400, 404, 422]);
 
@@ -338,7 +306,7 @@ async function runHttp(ctx, desc, cap, input) {
   }
   let text;
   try {
-    text = await withDeadline(signal, readCappedText(r));
+    text = await withDeadline(signal, readCappedText(r, HTTP_RESULT_LIMIT));
   } catch {
     // The body stream stalled past the deadline: a 504. Any other mid-read failure (a reset) is an upstream problem, a 502. Never a thrown error.
     if (signal.aborted) return timedOut;
@@ -665,12 +633,10 @@ async function oneMessage(ctx, claims, msg) {
 }
 
 export async function handleMcp(req, ctx, claims) {
-  let body;
-  try {
-    body = await req.json();
-  } catch {
-    return json(400, rpcError(null, -32700, 'parse error'));
-  }
+  const read = await readJsonBody(req);
+  if (read.tooLarge) return json(413, rpcError(null, -32600, 'request too large'));
+  if (read.invalid) return json(400, rpcError(null, -32700, 'parse error'));
+  const body = read.body;
   const batch = Array.isArray(body);
   // JSON-RPC 2.0: an empty batch is an Invalid Request and gets one error response.
   if (batch && body.length === 0) return json(200, rpcError(null, -32600, 'invalid request'));
