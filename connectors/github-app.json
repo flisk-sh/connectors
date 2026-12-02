@@ -37,6 +37,7 @@
       "title": "Post a pull request review",
       "does": "Posts one review on a pull request as the GitHub App: COMMENT, APPROVE or REQUEST_CHANGES, with a body. Write action: internal only. The gateway refuses it (403) and never parks it. Only the review pipeline calls it, and that pipeline is not built yet (ADR 0102 open items).",
       "access": "write",
+      "internal": true,
       "http": "POST /repos/{repo}/pulls/{number}/reviews",
       "input": {
         "installation": "the App installation id on the repository",
@@ -51,6 +52,7 @@
       "title": "Post a comment on a pull request",
       "does": "Posts one comment on a pull request or issue as the GitHub App. Write action: internal only. The gateway refuses it (403) and never parks it. Only the review pipeline calls it, and that pipeline is not built yet (ADR 0102 open items).",
       "access": "write",
+      "internal": true,
       "http": "POST /repos/{repo}/issues/{number}/comments",
       "input": {
         "installation": "the App installation id on the repository",
