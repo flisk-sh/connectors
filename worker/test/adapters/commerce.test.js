@@ -240,6 +240,34 @@ describe('through the gateway', () => {
     expect(p.calls.length).toBe(0);
   });
 
+  test('a cart_add_line with a bad quantity or id is refused 400 at call time: no pending row, nothing sent', async () => {
+    const p = proxy(() => reply({}));
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: p.fetch });
+    const bad = [
+      { cartId: 'c-1', variantId: 'v-9', quantity: 0 },
+      { cartId: 'c-1', variantId: 'v-9', quantity: 10001 },
+      { cartId: 'c-1', variantId: 'v-9', quantity: 1.5 },
+      { cartId: '', variantId: 'v-9', quantity: 1 },
+      { cartId: 'c-1', variantId: '', quantity: 1 },
+    ];
+    for (const args of bad) {
+      const res = await h.post('/api/call', { connector: 'commerce', action: 'cart_add_line', args }, { auth: await appAuth(['read', 'write']) });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: 'args' });
+    }
+    expect(h.db.raw.query('SELECT id FROM pending').all()).toEqual([]);
+    expect(p.calls.length).toBe(0);
+  });
+
+  test('a valid cart_add_line waits for approval and its summary names the line', async () => {
+    const p = proxy(() => reply({}));
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: p.fetch });
+    const res = await h.post('/api/call', { connector: 'commerce', action: 'cart_add_line', args: { cartId: 'c-1', variantId: 'v-9', quantity: 2 } }, { auth: await appAuth(['read', 'write']) });
+    expect(res.status).toBe(202);
+    expect((await res.json()).pending.summary).toBe('Add 2 of variant v-9 to cart c-1');
+    expect(p.calls.length).toBe(0);
+  });
+
   test('a read with no stored grant is refused 409, not answered from Thor', async () => {
     const p = proxy(() => reply({}));
     const h = harness({ catalog: createCatalog(CATALOG), fetch: p.fetch });

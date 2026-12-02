@@ -15,6 +15,12 @@ const DAY_AHEAD_MAX = 60;
 const badInput = (message) => Object.assign(new Error(message), { status: 400 });
 const upstream = (message) => Object.assign(new Error(message), { status: 502 });
 const str = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+// A request string checked against its documented limit: refused with a 400 when over, never cut short.
+const inputStr = (v, n, label) => {
+  const s = typeof v === 'string' ? v.trim() : '';
+  if (s.length > n) throw badInput(`${label} must be 1 to ${n} characters`);
+  return s;
+};
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const isMapsLink = (u) => typeof u === 'string' && /^https:\/\/maps\.flisk\.si\//.test(u);
 const isHttpsLink = (u) => typeof u === 'string' && /^https:\/\//.test(u);
@@ -78,8 +84,8 @@ export async function mcpCall(fetchImpl, base, tool, args) {
 
 // directions: the summary line, the steps (text and metres), and the map link when it is a maps.flisk.si link.
 async function directions(input, ctx) {
-  const from = str(input.from, 120);
-  const to = str(input.to, 120);
+  const from = inputStr(input.from, 120, 'from');
+  const to = inputStr(input.to, 120, 'to');
   if (!from || !to) throw badInput('from and to are needed: place names or lon,lat');
   const profile = input.profile === undefined ? 'car' : input.profile;
   if (!PROFILES.includes(profile)) throw badInput('profile must be car, bike or foot');
@@ -104,7 +110,7 @@ async function directions(input, ctx) {
 
 // find_place: up to 5 places with a name, an address, a kind and a maps.flisk.si map link.
 async function findPlace(input, ctx) {
-  const q = str(input.q, 200);
+  const q = inputStr(input.q, 200, 'q');
   if (!q) throw badInput('q must say what to find');
   const r = await mcpCall(ctx.fetch, ctx.base, 'find_place', { q });
   if (r.notice) return { notice: r.notice };
@@ -126,7 +132,7 @@ const isListOrText = (v) => v === undefined || v === null || typeof v === 'strin
 
 // The day-out inputs, checked the way the gateway needs them. kids and want may be lists or comma separated text.
 export function cleanDayOut(input) {
-  const near = str(input.near, 100);
+  const near = inputStr(input.near, 100, 'near');
   if (!near) throw badInput('near is needed: a place name or lat,lon');
 
   let date = '';
