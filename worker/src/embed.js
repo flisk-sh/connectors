@@ -53,6 +53,7 @@ const PAGE_SCRIPT = `
     if (status === 'needs_reconnect') return 'Needs reconnect';
     if (status === 'not_connected') return 'Not connected';
     if (status === 'available') return 'Available';
+    if (status === 'not_wired') return 'Not available yet';
     return status;
   }
 
