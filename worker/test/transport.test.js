@@ -135,6 +135,18 @@ describe('the generic GET transport', () => {
     expect(fillUrl('https://h.example/{a}/{b}', { a: 'x y', b: 3 })).toEqual({ url: 'https://h.example/x%20y/3' });
     expect(fillUrl('https://h.example/{a}', { a: { nested: 1 } })).toEqual({ missing: 'a' });
   });
+
+  test('a lone UTF-16 surrogate in a parameter is a 400 args error, not a 500, and nothing is fetched', async () => {
+    expect(fillUrl('https://h.example/{a}', { a: '\ud800x' })).toEqual({ invalid: 'a' });
+    expect(fillUrl('https://h.example/{a}', { a: 'x\udc00' })).toEqual({ invalid: 'a' });
+    expect(fillUrl('https://h.example/{a}', { a: '\ud83d\ude00' })).toEqual({ url: 'https://h.example/%F0%9F%98%80' });
+    const calls = [];
+    const h = harness({ catalog: catalog(), fetch: async (url) => (calls.push(url), json({})) });
+    const res = await h.post('/api/call', { connector: 'probe', action: 'lookup', args: { item: '1', q: '\ud800x' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'args', message: 'q is not valid text' });
+    expect(calls.length).toBe(0);
+  });
 });
 
 describe('ranker, a kind none read with a relative catalog path, through the gateway', () => {
