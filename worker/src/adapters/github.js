@@ -25,7 +25,9 @@ export function numberOf(v) {
 // GitHub login characters only (the value goes into search queries).
 export const cleanLogin = (l) => String(l || '').replace(/[^A-Za-z0-9-]/g, '');
 
-const clip = (s, n) => String(s ?? '').slice(0, n);
+// Cut by code point, so an emoji (a surrogate pair) is never split into a lone surrogate.
+const clip = (s, n) => Array.from(String(s ?? '')).slice(0, n).join('');
+const cpLength = (s) => Array.from(String(s ?? '')).length;
 const ghUrl = (u) => (typeof u === 'string' && u.startsWith('https://github.com/') ? u : null);
 const repoOf = (item) => String(item?.repository_url || '').split('/repos/')[1] || '';
 
@@ -114,7 +116,7 @@ async function getPullRequest(fetchImpl, token, repo, number) {
     reviewComments: d.review_comments ?? 0,
     updatedAt: d.updated_at ?? null,
     body: clip(d.body, BODY_LIMIT),
-    bodyTruncated: String(d.body || '').length > BODY_LIMIT,
+    bodyTruncated: cpLength(d.body) > BODY_LIMIT,
     checks: d.head?.sha ? await checksOf(fetchImpl, token, repo, d.head.sha) : null,
   };
 }
@@ -134,7 +136,7 @@ async function getIssue(fetchImpl, token, repo, number) {
     comments: d.comments ?? 0,
     updatedAt: d.updated_at ?? null,
     body: clip(d.body, BODY_LIMIT),
-    bodyTruncated: String(d.body || '').length > BODY_LIMIT,
+    bodyTruncated: cpLength(d.body) > BODY_LIMIT,
     isPullRequest: !!d.pull_request,
   };
 }
