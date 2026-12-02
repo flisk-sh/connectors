@@ -230,3 +230,20 @@ describe('friendlyUrl', () => {
     expect(friendlyUrl('https://abc-8080.preview.box.upstash.com/', 'bad host!')).toBe('https://abc-8080.preview.box.upstash.com/');
   });
 });
+
+describe('pod answers never carry a key or token back to the caller', () => {
+  test('pod_create drops provider_token and api_key from fleet answers, at any depth', async () => {
+    const s = stub(() => json({ id: 'p1', provider: 'e2b', provider_token: 'tok-FAKE-123', api_key: 'key-FAKE-456', meta: { secret: 'sec-FAKE-789', region: 'eu' } }));
+    const out = await run('pod_create', { cpu: 2, ram: 4 }, ENV, s.fetch);
+    expect(out).toEqual({ id: 'p1', provider: 'e2b', meta: { region: 'eu' } });
+    expect(JSON.stringify(out)).not.toMatch(/FAKE/);
+  });
+
+  test('pod_list and pod_run also drop key-like fields', async () => {
+    const list = await run('pod_list', {}, ENV, stub(() => json({ pods: [{ id: 'p1', password: 'pw-FAKE' }] })).fetch);
+    expect(JSON.stringify(list)).not.toMatch(/FAKE/);
+    expect(list).toEqual({ pods: [{ id: 'p1' }] });
+    const ran = await run('pod_run', { id: 'p1', command: 'ls' }, ENV, stub(() => json({ stdout: 'ok', token: 'tk-FAKE' })).fetch);
+    expect(ran).toEqual({ stdout: 'ok' });
+  });
+});
