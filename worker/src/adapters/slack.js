@@ -33,6 +33,28 @@ function text(value, name, max) {
   return s;
 }
 
+// Characters a reader cannot see, or that change how the text reads (ADR 0005: the approver must read what will be posted).
+// Controls other than tab and newline, C1 controls, soft hyphen, Arabic letter mark, Mongolian vowel separator, zero-width
+// space and the LRM/RLM marks, bidi overrides and isolates, word joiner and invisible operators, variation selectors,
+// BOM, interlinear annotations, and the tag characters. ZWJ and ZWNJ are not here: they join emoji and are allowed.
+const HIDDEN_CHARS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2028\u2029\u2060-\u206f\ufe00-\ufe0f\ufeff\ufff9-\ufffb\u{e0000}-\u{e007f}]/u;
+// The black-flag tag sequence (a flag emoji made of tag characters) is allowed.
+const TAG_FLAG = /\u{1f3f4}[\u{e0020}-\u{e007e}]+\u{e007f}/gu;
+// VS16 after a non-ASCII base is the emoji presentation selector and is allowed; VS16 after ASCII is refused.
+const VS16_AFTER_NON_ASCII = /(?<=[^\x00-\x7f])\ufe0f/gu;
+
+// True when a post text holds a character the approver could not see (see HIDDEN_CHARS).
+function hasHiddenChars(s) {
+  return HIDDEN_CHARS.test(s.replace(TAG_FLAG, '').replace(VS16_AFTER_NON_ASCII, ''));
+}
+
+// The text of a post_message: non-empty, within the limit, and free of hidden characters (refused 400 otherwise).
+function postText(value) {
+  const message = text(value, 'text', MAX_TEXT);
+  if (hasHiddenChars(message)) throw fail(400, 'text contains hidden or direction-changing characters that the approver could not see');
+  return message;
+}
+
 function intIn(value, min, max, fallback, name) {
   if (value === undefined) return fallback;
   const n = Math.round(Number(value));
@@ -161,7 +183,7 @@ export async function checkWrite({ action, args, fetch: fetchImpl, token }) {
 export function approvalSummary(action, args) {
   if (action !== 'post_message') return null;
   const input = args && typeof args === 'object' ? args : {};
-  const message = text(input.text, 'text', MAX_TEXT);
+  const message = postText(input.text);
   const shape = channelShape(input.channel);
   const where = shape.name ? `#${shape.name}` : shape.id;
   // The person approving must read what will be posted (ADR 0005): the text itself, one line, clipped by code point.
@@ -171,7 +193,7 @@ export function approvalSummary(action, args) {
 }
 
 async function postMessage(args, { fetch: fetchImpl, token }) {
-  const message = text(args.text, 'text', MAX_TEXT);
+  const message = postText(args.text);
   const channel = await resolveChannel(args.channel, fetchImpl, token);
   const j = await slack(fetchImpl, token, 'chat.postMessage', { body: { channel: channel.id, text: message } });
   return {
