@@ -23,6 +23,8 @@ const MUTATION = /\b(mutation|subscription)\b/i;
 const ACCESS_SCOPES = { read: 'read', write: 'write', spend: 'spend' };
 const HTTP_GET = /^GET (https:\/\/\S+)$/;
 const HTTP_RESULT_LIMIT = 200_000;
+// The generic GET transport gives the upstream this long to answer; past it the caller gets a 504, never a hang.
+const HTTP_TIMEOUT_MS = 10000;
 
 // Keyless public connectors (ADR 0107): their calls are rate limited per client IP and per app. Value: the env prefix
 // of the limits, e.g. MAPS_RATE_PER_IP_PER_MIN and MAPS_RATE_PER_APP_PER_MIN. A non-numeric or <= 0 value uses the default.
@@ -238,8 +240,16 @@ async function runHttp(ctx, desc, cap, input) {
   if (bad) return { status: 400, body: { error: 'args', message: bad } };
   let r;
   try {
-    r = await ctx.deps.fetch(filled.url, { method: 'GET', headers: { accept: 'application/json' }, redirect: 'manual' });
-  } catch {
+    r = await ctx.deps.fetch(filled.url, {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+    });
+  } catch (e) {
+    if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) {
+      return { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
+    }
     return { status: 502, body: { error: 'upstream', message: 'upstream unreachable' } };
   }
   if (!r.ok) {
