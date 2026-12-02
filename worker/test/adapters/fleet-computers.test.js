@@ -143,6 +143,13 @@ describe('pod_write_file and pod_read_file', () => {
     expect(s.calls.length).toBe(0);
   });
 
+  test('write: a 200 KB content is sent in one PUT', async () => {
+    const s = stub(() => json({ ok: true }));
+    const content = 'a'.repeat(200 * 1024);
+    expect(await run('pod_write_file', { id: 'p1', path: 'a.txt', content }, ENV, s.fetch)).toEqual({ ok: true });
+    expect(JSON.parse(s.calls[0].body).content.length).toBe(200 * 1024);
+  });
+
   test('write: an upstream error is 502', async () => {
     await expect(run('pod_write_file', { id: 'p1', path: 'a', content: 'b' }, ENV, stub(() => json({}, 404)).fetch)).rejects.toMatchObject({ status: 502 });
   });
