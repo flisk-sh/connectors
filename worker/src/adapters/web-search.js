@@ -417,10 +417,7 @@ export async function mentions(args, { fetch }) {
 
 // ---- read: a public page or feed, as text ----
 // Hosts that point inside a network: loopback, private and link-local IPv4 ranges, IPv6 literals, and local names.
-export const isPrivateHost = (raw) => {
-  // A fully qualified name ends in one dot ("localhost."), which resolves the same as "localhost": check it without that dot.
-  const host = raw.replace(/\.$/, '');
-  if (/^\[/.test(host) || /^(localhost$|.*\.(localhost|local|internal)$)/.test(host)) return true;
+const isPrivateIPv4 = (host) => {
   const m = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
   if (!m) return false;
   const [a, b] = [Number(m[1]), Number(m[2])];
@@ -428,19 +425,66 @@ export const isPrivateHost = (raw) => {
     || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19));
 };
 
-const isWebUrl = (u) => /^https?:$/.test(u.protocol) && !isPrivateHost(u.hostname);
+export const isPrivateHost = (raw) => {
+  // A fully qualified name ends in one dot ("localhost."), which resolves the same as "localhost": check it without that dot.
+  const host = raw.replace(/\.$/, '');
+  if (/^\[/.test(host) || /^(localhost$|.*\.(localhost|local|internal)$)/.test(host)) return true;
+  return isPrivateIPv4(host);
+};
+
+// An address a name resolved to. Anything that is not a plain IPv4 or IPv6 address is refused.
+export const isPrivateAddress = (ip) => {
+  const a = String(ip ?? '').trim().toLowerCase();
+  if (a.includes(':')) {
+    const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(a);
+    if (mapped) return isPrivateIPv4(mapped[1]);
+    return a === '::' || a === '::1' || /^f[cd]/.test(a) || /^fe[89ab]/.test(a) || !/^[0-9a-f:]+$/.test(a);
+  }
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(a) ? isPrivateIPv4(a) : true;
+};
+
+// Public DNS over HTTPS (Cloudflare's resolver): the A and AAAA answers for a name. A failure is thrown, never guessed.
+const DOH = 'https://cloudflare-dns.com/dns-query';
+export async function dohLookup(name, fetch) {
+  const ask = async (type) => {
+    const r = await fetch(`${DOH}?name=${encodeURIComponent(name)}&type=${type}`, { headers: { accept: 'application/dns-json' }, redirect: 'manual', signal: AbortSignal.timeout(SOURCE_TIMEOUT_MS) });
+    if (!r.ok) throw new Error(`dns ${type} ${r.status}`);
+    const j = await r.json();
+    const want = type === 'A' ? 1 : 28;
+    return (Array.isArray(j?.Answer) ? j.Answer : []).filter((x) => x?.type === want).map((x) => String(x.data));
+  };
+  const [v4, v6] = await Promise.all([ask('A'), ask('AAAA')]);
+  return [...v4, ...v6];
+}
+
+// A web address the connector may fetch: http(s), not a private name or literal address. A public-looking name is
+// resolved first and refused when ANY address it has is private (a name can point at 127.0.0.1). Unresolvable is a 502.
+async function publicWebUrl(u, { fetch, resolve }) {
+  if (!/^https?:$/.test(u.protocol) || isPrivateHost(u.hostname)) return false;
+  const host = u.hostname.replace(/\.$/, '');
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return true;
+  let addrs;
+  try {
+    addrs = await resolve(host, fetch);
+  } catch {
+    throw upstream(`could not resolve ${u.hostname}`);
+  }
+  if (!Array.isArray(addrs) || !addrs.length) throw upstream(`could not resolve ${u.hostname}`);
+  return addrs.every((a) => !isPrivateAddress(a));
+}
+
 const decodeXml = (t) => t.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
 
-// {url} -> {url, host, items: [{title, link}], text}. Every redirect hop is checked: a public page cannot send the
-// connector to a private address.
-export async function read(args, { fetch }) {
+// {url} -> {url, host, items: [{title, link}], text}. Every redirect hop is checked, by name and by the addresses the
+// name resolves to: a public page cannot send the connector to a private address, even through a public-looking name.
+export async function read(args, { fetch, resolve = dohLookup }) {
   let u;
   try {
     u = new URL(typeof args.url === 'string' ? args.url : '');
   } catch {
     throw badInput('url must be a web address');
   }
-  if (!isWebUrl(u)) throw badInput('only public http(s) addresses');
+  if (!(await publicWebUrl(u, { fetch, resolve }))) throw badInput('only public http(s) addresses');
   let r = null;
   for (let hop = 0; ; hop++) {
     try {
@@ -457,7 +501,7 @@ export async function read(args, { fetch }) {
     } catch {
       throw badInput('that page sent the request to a bad address');
     }
-    if (!isWebUrl(to)) throw badInput('that page sent the request to a private address');
+    if (!(await publicWebUrl(to, { fetch, resolve }))) throw badInput('that page sent the request to a private address');
     u = to;
   }
   if (!r.ok) throw upstream(`${u.hostname} answered ${r.status}`);
@@ -474,9 +518,9 @@ export async function read(args, { fetch }) {
 }
 
 // The gateway calls this. action is the catalog id; anything else is refused.
-export async function call({ action, args, env, fetch: fetchImpl, cache = globalThis.caches?.default }) {
+export async function call({ action, args, env, fetch: fetchImpl, cache = globalThis.caches?.default, resolve = dohLookup }) {
   const input = args && typeof args === 'object' ? args : {};
-  const ctx = { fetch: fetchImpl, env: env || {}, cache };
+  const ctx = { fetch: fetchImpl, env: env || {}, cache, resolve };
   if (action === 'search') return search(input, ctx);
   if (action === 'lookup') return lookup(input, ctx);
   if (action === 'mentions') return mentions(input, ctx);
