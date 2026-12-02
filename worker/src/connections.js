@@ -1,16 +1,20 @@
 // GET /api/connections: one line per catalog connector with its status for this login.
 // status: "connected" | "needs_reconnect" | "not_connected" for oauth and user-key,
-//         "available" for platform and none (Flisk's own key or no auth),
+//         "available" for none (no auth) and for a platform connector whose platformEnv names are all set (Flisk's own key),
 //         "not_wired" for a platform connector with no adapter: every action answers 501 (README "Adapters"),
-//         "not_available" for a connector whose enable flag (catalog.js connectorEnabled) is not 'true', whatever grant is stored.
+//         "not_available" for a platform connector whose platformEnv names are not all set (github-app until its App is registered),
+//         and for a connector whose enable flag (catalog.js connectorEnabled) is not 'true', whatever grant is stored.
 import { ADAPTERS } from './adapters.generated.js';
-import { connectorEnabled, publicCapabilities } from './catalog.js';
+import { connectorEnabled, platformConfigured, publicCapabilities } from './catalog.js';
 
 // Mirrors gateway.js adapterOf: an adapter module with a call function exists for this connector.
 const hasAdapter = (name) => Object.hasOwn(ADAPTERS, name) && typeof ADAPTERS[name]?.call === 'function';
 
 export function statusOf(kind, row, wired = true, enabled = true) {
-  if (kind === 'platform') return wired ? 'available' : 'not_wired';
+  if (kind === 'platform') {
+    if (!wired) return 'not_wired';
+    return enabled ? 'available' : 'not_available';
+  }
   if (kind === 'none') return 'available';
   if (!enabled) return 'not_available';
   if (!row || row.revoked_at) return 'not_connected';
@@ -32,7 +36,7 @@ export async function listConnections(db, login, catalog, { anon = false, env } 
       name,
       kind: desc.kind,
       title: desc.title || desc.service || name,
-      status: statusOf(desc.kind, rows.get(name), hasAdapter(name), connectorEnabled(desc, env)),
+      status: statusOf(desc.kind, rows.get(name), hasAdapter(name), connectorEnabled(desc, env) && platformConfigured(desc, env)),
       // Same set as describe: a returnsSecret action is never exposed, so it is not counted.
       actions: publicCapabilities(desc).filter((c) => c.returnsSecret !== true).length,
     };

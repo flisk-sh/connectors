@@ -106,12 +106,39 @@ describe('search_files', () => {
     await expect(call({ action: 'search_files', args: { query: 'a' }, env, fetch: stub(403, 'not json').fetch, token })).rejects.toMatchObject({ status: 502 });
   });
 
-  test('429 is reported as a rate limit, with no retry loop', async () => {
+  test('429 is a 429 that keeps Google Retry-After, with no retry loop', async () => {
     const s = stub(429, {});
+    s.fetch = async (url, init) => {
+      s.calls.push({ url: String(url), init });
+      return new Response('', { status: 429, headers: { 'retry-after': '12' } });
+    };
     const err = await call({ action: 'search_files', args: { query: 'a' }, env, fetch: s.fetch, token }).catch((e) => e);
-    expect(err.status).toBe(502);
+    expect(err).toMatchObject({ status: 429, retryAfter: '12' });
     expect(err.message).toContain('rate limit');
     expect(s.calls.length).toBe(1);
+  });
+
+  test('429 without Retry-After is a 429 with an empty retryAfter', async () => {
+    const err = await call({ action: 'search_files', args: { query: 'a' }, env, fetch: stub(429, {}).fetch, token }).catch((e) => e);
+    expect(err).toMatchObject({ status: 429, retryAfter: '' });
+  });
+
+  test('through the gateway a Drive 429 reaches the caller as a 429 with retry-after, not a 502', async () => {
+    const { createCatalog } = await import('../../src/catalog.js');
+    const { ENV, appAuth, harness } = await import('../support.js');
+    const { saveGrant } = await import('../../src/vault.js');
+    const GDRIVE = JSON.parse(readFileSync(new URL('../../../connectors/google-drive.json', import.meta.url), 'utf8'));
+    const h = harness({
+      catalog: createCatalog({ 'google-drive': GDRIVE }),
+      fetch: async (url) => {
+        if (String(url).startsWith(FILES)) return new Response('', { status: 429, headers: { 'retry-after': '12' } });
+        throw new Error(`unexpected ${url}`);
+      },
+    });
+    await saveGrant(h.db, ENV, 'alice', 'google-drive', { access: 'access-1', refresh: 'refresh-1', expires: 1_800_000_000 + 3600 }, 1_800_000_000);
+    const res = await h.post('/api/call', { connector: 'google-drive', action: 'search_files', args: { query: 'a' } }, { auth: await appAuth(['read']), env: { ...ENV, GDRIVE_ENABLED: 'true' } });
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('12');
   });
 
   test('a 200 that is not JSON is a 502', async () => {

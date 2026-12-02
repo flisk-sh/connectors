@@ -6,6 +6,9 @@
 
 const DEFAULT_URL = 'https://fleet.flisk.si';
 const MAX_CONTENT_BYTES = 256 * 1024; // fleet moves at most 256 KB per call (chat's FILE_PART_CHARS keeps parts under it)
+// The gateway's byte cap on a call's args, per action (above its 64 KB default). JSON writes a quote, newline or control character
+// in up to 6 bytes, so a 256 KB content can take 6x that in args; the content itself is still refused over 256 KB (approvalSummary).
+export const MAX_ARGS_BYTES = { pod_write_file: 6 * MAX_CONTENT_BYTES + 4 * 1024 };
 const RUN_TIMEOUT_SECONDS = 60; // sent as "timeout" on pod_run; fleet stops the command then
 // Bound on every call to fleet: above the 60 s pod_run timeout, so a slow command is answered by fleet, not cut off here.
 export const FLEET_TIMEOUT_MS = 90_000;
