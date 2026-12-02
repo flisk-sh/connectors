@@ -26,7 +26,7 @@ export function parseSearchCommand(text) {
 
 // Words that carry no subject. Wikipedia's search needs every word to match, so "is this the best song yes not" finds
 // nothing until these are gone.
-const FILLER = new Set(`a an the this that these those it its is are was were be been am do does did has have had can could
+export const FILLER = new Set(`a an the this that these those it its is are was were be been am do does did has have had can could
 should would will shall may might must and or but not no yes yeah ok okay please thanks thank you your me my we our i they them he
 she his her of in on at to for from with about by as than then so too very really just also some any all more most
 what which who whom whose when where why how much many tell say explain describe give show know think
@@ -40,7 +40,7 @@ const LIVE = /\b(news|headlines?|weather|forecast|price|bitcoin|btc|eth|crypto|s
 const MENTION_Q = /\b(?:who|where|which|what)\b[^.?\n]{0,30}?\b(?:cited|cites|citing|mentions?|mentioned|links? to|linked to|backlinks? (?:to|for)|references?|talks? about|wrote about|written about)\s+(?:to\s+)?["'“]?([\p{L}\p{N}][\p{L}\p{N}._/@:-]*(?:\.[\p{L}]{2,})?)/iu;
 
 // The words of a text, lowercased (letters, digits, and the symbols inside a name such as c++ or node.js).
-const wordsOf = (s) => String(s ?? '').toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}'+#.-]*/gu) || [];
+export const wordsOf = (s) => String(s ?? '').toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}'+#.-]*/gu) || [];
 
 // The search words for a question: its subject without the filler. '' means there is nothing to look up.
 export function searchWords(task) {
