@@ -19,7 +19,8 @@ export const escapeQ = (text) => String(text).replace(/\\/g, '\\\\').replace(/'/
 
 function text(value, name) {
   const s = typeof value === 'string' ? value.trim() : '';
-  if (!s || s.length > MAX_TEXT) throw fail(400, `${name} must be 1 to ${MAX_TEXT} characters`);
+  // Count code points, not UTF-16 units, so an emoji is one character as the catalog says.
+  if (!s || [...s].length > MAX_TEXT) throw fail(400, `${name} must be 1 to ${MAX_TEXT} characters`);
   return s;
 }
 
