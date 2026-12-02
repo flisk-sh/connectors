@@ -67,11 +67,12 @@ function mentionsMutation(value, underDocumentKey = false) {
   return false;
 }
 
-// A read whose caller can send a query document: a GraphQL capability, or any transport but the pinned GET (http).
-// The GET path is fixed by the catalog (ADR 0004), so its args (for example a page URL) are not scanned.
+// A read whose caller can send a GraphQL document: a capability that declares graphql: true (or a pinned input.operation),
+// or an MCP tool, whose server may forward a query to a GraphQL backend. An adapter read without either takes plain text
+// (Notion search, for one): its args are not scanned, so a search for "subscription plan" runs. The pinned GET (http) is never scanned.
 function canCarryDocument(cap, transport) {
   if (cap.graphql === true || (cap.input && typeof cap.input.operation === 'string')) return true;
-  return transport !== 'http';
+  return transport === 'mcp';
 }
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);

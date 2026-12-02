@@ -62,6 +62,18 @@ describe('notion through the gateway', () => {
     expect(log).toEqual([{ path: '/search', auth: `Bearer ${GRANT.access}` }]);
   });
 
+  test('a search for plain text that contains subscription or mutation runs (Notion has no GraphQL to smuggle a mutation in)', async () => {
+    const log = [];
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: notionFetch(log) });
+    await saveGrant(h.db, ENV, 'alice', 'notion', GRANT, NOW);
+    for (const query of ['my subscription plan', 'mutation testing notes']) {
+      const res = await h.post('/api/call', { connector: 'notion', action: 'search', args: { query } }, { auth: await appAuth(['read']), env: ENV_ON });
+      expect(res.status).toBe(200);
+      expect((await res.json()).result.data.results).toEqual([{ id: 'p1', type: 'page', title: 'Plan', url: 'https://www.notion.so/p1', lastEditedTime: null }]);
+    }
+    expect(log.map((c) => c.path)).toEqual(['/search', '/search']);
+  });
+
   test('a search with the connector disabled fails and is never sent upstream', async () => {
     const log = [];
     const h = harness({ catalog: createCatalog(CATALOG), fetch: notionFetch(log) });
