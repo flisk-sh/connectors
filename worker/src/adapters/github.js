@@ -34,34 +34,54 @@ const repoOf = (item) => String(item?.repository_url || '').split('/repos/')[1] 
 // One GET. A 401 from upstream is thrown with status 401 (the gateway refreshes the token once, then asks to reconnect).
 // Any other status comes back to the caller, which decides what it means.
 async function ghGet(fetchImpl, token, path) {
-  const res = await fetchImpl(`${API}${path}`, {
-    method: 'GET',
-    headers: {
-      accept: 'application/vnd.github+json',
-      'x-github-api-version': '2022-11-28',
-      'user-agent': 'flisk-connectors',
-      authorization: `Bearer ${token}`,
-    },
-    redirect: 'manual',
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  let res;
+  try {
+    res = await fetchImpl(`${API}${path}`, {
+      method: 'GET',
+      headers: {
+        accept: 'application/vnd.github+json',
+        'x-github-api-version': '2022-11-28',
+        'user-agent': 'flisk-connectors',
+        authorization: `Bearer ${token}`,
+      },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (err) {
+    // The deadline passed (AbortSignal.timeout, or an abort): a 504 upstream timeout, never the raw DOMException text.
+    if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) throw Object.assign(new Error('upstream timeout'), { status: 504 });
+    throw err;
+  }
   if (res.status === 401) throw Object.assign(new Error('GitHub refused the sign-in'), { status: 401 });
-  return { status: res.status, data: res.ok ? await res.json().catch(() => null) : null };
+  return { status: res.status, data: res.ok ? await res.json().catch(() => null) : null, headers: res.headers };
 }
 
 // A 200 whose body is not the JSON we asked for is no answer at all, so it is reported as one (no status code).
 const searchStatus = (r) => (r.status === 200 && Array.isArray(r.data?.items) ? 200 : r.status === 200 ? 0 : r.status);
 
-// The message for an upstream answer that is not 200. Gateway turns any plain Error into 502 upstream.
-function failed(status, what) {
-  if (status === 404) return new Error(`${what} was not found. Only repositories the user can see are read.`);
-  if (status === 403 || status === 429) return new Error('GitHub is limiting requests right now. Try again in a minute.');
+// A 403 is a rate limit only when GitHub says so: the remaining quota is 0, or it sent a retry-after. Any other 403 is a refusal.
+const rateLimited = (headers) => !!headers && (headers.get('x-ratelimit-remaining') === '0' || !!headers.get('retry-after'));
+
+// The error for an upstream answer that is not 200. Gateway turns a plain Error into 502 upstream, so the status is carried:
+// a rate limit is 429 (with the retry-after GitHub sent, when it sent one), a refusal is 403, and the rest stay plain.
+function failed(status, what, headers = null) {
+  if (status === 404) return Object.assign(new Error(`${what} was not found. Only repositories the user can see are read.`), { status: 404 });
+  if (status === 429 || (status === 403 && rateLimited(headers))) {
+    const retryAfter = headers?.get('retry-after');
+    return Object.assign(new Error('GitHub is limiting requests right now. Try again in a minute.'), {
+      status: 429,
+      ...(retryAfter ? { retryAfter } : {}),
+    });
+  }
+  if (status === 403) {
+    return Object.assign(new Error('GitHub refused access. The repository may be private, or the signed-in account may not have access to it.'), { status: 403 });
+  }
   return new Error(`GitHub could not answer just now (${status || 'no answer'}).`);
 }
 
 export async function viewerLogin(fetchImpl, token) {
   const r = await ghGet(fetchImpl, token, '/user');
-  if (r.status !== 200 || !r.data?.login) throw failed(r.status, 'Your GitHub account');
+  if (r.status !== 200 || !r.data?.login) throw failed(r.status, 'Your GitHub account', r.headers);
   return cleanLogin(r.data.login);
 }
 
@@ -81,7 +101,7 @@ async function myPullRequests(fetchImpl, token) {
   const login = await viewerLogin(fetchImpl, token);
   const search = (extra) => ghGet(fetchImpl, token, `/search/issues?q=${encodeURIComponent(`is:pr is:open ${extra}`)}&sort=updated&per_page=${LIST_LIMIT}`);
   const [mine, review] = await Promise.all([search(`author:${login}`), search(`review-requested:${login}`)]);
-  if (searchStatus(mine) !== 200) throw failed(searchStatus(mine), 'Your pull requests');
+  if (searchStatus(mine) !== 200) throw failed(searchStatus(mine), 'Your pull requests', mine.headers);
   // A failed "waiting for your review" search is not fatal: the authored list still answers.
   const items = (r) => (r.status === 200 && Array.isArray(r.data?.items) ? r.data.items.slice(0, LIST_LIMIT).map(shapeItem) : []);
   return { login, authored: items(mine), reviewRequested: items(review) };
@@ -99,7 +119,7 @@ async function checksOf(fetchImpl, token, repo, sha) {
 
 async function getPullRequest(fetchImpl, token, repo, number) {
   const r = await ghGet(fetchImpl, token, `/repos/${repo}/pulls/${number}`);
-  if (r.status !== 200 || !r.data) throw failed(r.status, `${repo}#${number}`);
+  if (r.status !== 200 || !r.data) throw failed(r.status, `${repo}#${number}`, r.headers);
   const d = r.data;
   return {
     repo,
@@ -126,7 +146,7 @@ async function getPullRequest(fetchImpl, token, repo, number) {
 
 async function getIssue(fetchImpl, token, repo, number) {
   const r = await ghGet(fetchImpl, token, `/repos/${repo}/issues/${number}`);
-  if (r.status !== 200 || !r.data) throw failed(r.status, `${repo}#${number}`);
+  if (r.status !== 200 || !r.data) throw failed(r.status, `${repo}#${number}`, r.headers);
   const d = r.data;
   return {
     repo,
@@ -161,7 +181,7 @@ async function findItemRepo(fetchImpl, token, number, kind) {
   for (let page = 1; page <= SEARCH_PAGES; page += 1) {
     const r = await ghGet(fetchImpl, token, `/search/issues?q=${q}&sort=updated&per_page=${SEARCH_PAGE}&page=${page}`);
     if (searchStatus(r) !== 200) {
-      if (page === 1) throw failed(searchStatus(r), 'Your pull requests and issues');
+      if (page === 1) throw failed(searchStatus(r), 'Your pull requests and issues', r.headers);
       incomplete = true; // a later page failed: the hits read so far still answer, flagged as partial
       break;
     }

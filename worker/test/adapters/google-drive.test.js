@@ -142,6 +142,33 @@ describe('open_file', () => {
     await expect(call({ action: 'open_file', args: {}, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 400 });
     expect(s.calls.length).toBe(0);
   });
+
+  test('edge spaces are part of the exact name: the q carries the name untrimmed', async () => {
+    const s = stub(200, { files: [] });
+    await call({ action: 'open_file', args: { name: '  Report  ' }, env, fetch: s.fetch, token });
+    const params = new URL(s.calls[0].url).searchParams;
+    expect(params.get('q')).toBe("name = '  Report  ' and trashed = false");
+  });
+
+  test('a trailing-space name "Report " is not sent as "Report" (no other file is matched)', async () => {
+    const s = stub(200, { files: [] });
+    await call({ action: 'open_file', args: { name: 'Report ' }, env, fetch: s.fetch, token });
+    expect(new URL(s.calls[0].url).searchParams.get('q')).toBe("name = 'Report ' and trashed = false");
+  });
+
+  test('an all-space name is refused 400 before any call', async () => {
+    const s = stub(200, {});
+    await expect(call({ action: 'open_file', args: { name: '   ' }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 400 });
+    expect(s.calls.length).toBe(0);
+  });
+
+  test('the 200-character limit counts the trimmed name, and the q keeps the spaces', async () => {
+    const s = stub(200, { files: [] });
+    const padded = ` ${'a'.repeat(200)} `;
+    await call({ action: 'open_file', args: { name: padded }, env, fetch: s.fetch, token });
+    expect(new URL(s.calls[0].url).searchParams.get('q')).toBe(`name = '${padded}' and trashed = false`);
+    await expect(call({ action: 'open_file', args: { name: 'a'.repeat(201) }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 400 });
+  });
 });
 
 describe('open_drive', () => {

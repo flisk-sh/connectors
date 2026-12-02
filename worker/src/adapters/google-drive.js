@@ -111,8 +111,17 @@ async function searchFiles(args, { fetch: fetchImpl, token }) {
   return { files: files.slice(0, MAX_FILES).map(toFile) };
 }
 
+// open_file matches the name exactly, so edge spaces are part of it. The length and the all-space check use the
+// trimmed value, but the original string goes to the q: "Report " must not be matched as "Report".
+function exactName(value, name) {
+  const raw = typeof value === 'string' ? value : '';
+  const trimmed = raw.trim();
+  if (!trimmed || [...trimmed].length > MAX_TEXT) throw fail(400, `${name} must be 1 to ${MAX_TEXT} characters`);
+  return raw;
+}
+
 async function openFile(args, { fetch: fetchImpl, token }) {
-  const name = text(args.name, 'name');
+  const name = exactName(args.name, 'name');
   const q = `name = '${escapeQ(name)}' and trashed = false`;
   const j = await driveGet(fetchImpl, token, new URLSearchParams({ q, fields: 'files(webViewLink)', pageSize: '1' }));
   const first = Array.isArray(j.files) ? j.files[0] : null;
