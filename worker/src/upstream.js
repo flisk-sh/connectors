@@ -3,8 +3,34 @@
 // only ever sent to the connector's own "mcp" URL, with redirects refused.
 
 export const MCP_PROTOCOL = '2025-06-18';
+// The whole MCP run (initialize, notifications/initialized, tools/call) gets this long in total. Past it the caller gets a 504, never a hang.
+export const RUN_TOOL_TIMEOUT_MS = 12000;
 
-async function rpc(desc, fetchImpl, token, session, id, method, params) {
+// Settles like promise, but rejects as soon as signal aborts, even when the fetch behind promise ignores the signal.
+export function withDeadline(signal, promise) {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      promise.catch(() => {});
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (v) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(v);
+      },
+      (e) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(e);
+      },
+    );
+  });
+}
+
+// One JSON-RPC exchange. {timedOut: true} when the signal aborted before upstream answered.
+async function rpc(desc, fetchImpl, token, session, id, method, params, signal) {
   const headers = {
     authorization: `Bearer ${token}`,
     'content-type': 'application/json',
@@ -13,15 +39,22 @@ async function rpc(desc, fetchImpl, token, session, id, method, params) {
   };
   if (session) headers['mcp-session-id'] = session;
   const payload = id == null ? { jsonrpc: '2.0', method, params } : { jsonrpc: '2.0', id, method, params };
-  const r = await fetchImpl(desc.mcp, { method: 'POST', headers, body: JSON.stringify(payload), redirect: 'manual' });
+  let r;
+  try {
+    r = await withDeadline(signal, fetchImpl(desc.mcp, { method: 'POST', headers, body: JSON.stringify(payload), redirect: 'manual', signal }));
+  } catch (e) {
+    if (signal.aborted) return { timedOut: true, session, msg: null };
+    throw e;
+  }
   const next = r.headers.get('mcp-session-id') || session;
   if (id == null || !r.ok) return { status: r.status, session: next, msg: null };
 
   let text;
   try {
-    text = await r.text();
+    text = await withDeadline(signal, r.text());
   } catch {
-    // The body stream failed mid-read: no answer from upstream (runTool turns a missing msg into a 502).
+    // The body stream failed or stalled mid-read: no answer from upstream (runTool turns a missing msg into a 502, or a 504 past the deadline).
+    if (signal.aborted) return { timedOut: true, session: next, msg: null };
     return { status: 502, session: next, msg: null };
   }
   let msg = null;
@@ -47,21 +80,26 @@ async function rpc(desc, fetchImpl, token, session, id, method, params) {
 
 // Runs one tool on the connector's MCP server. The caller passes only the tool name of an allowed action.
 // Returns {status: 200, result} | {status: 401} | {status: 502, error}. Never returns the token.
-export async function runTool(desc, fetchImpl, token, toolName, args) {
+export async function runTool(desc, fetchImpl, token, toolName, args, { timeoutMs = RUN_TOOL_TIMEOUT_MS } = {}) {
+  const signal = AbortSignal.timeout(timeoutMs);
+  const timedOut = { status: 504, error: 'upstream timeout' };
   let id = 0;
   const init = await rpc(desc, fetchImpl, token, null, ++id, 'initialize', {
     protocolVersion: MCP_PROTOCOL,
     capabilities: {},
     clientInfo: { name: 'flisk-connectors', version: '1' },
-  });
+  }, signal);
+  if (init.timedOut) return timedOut;
   if (!init.msg || !init.msg.result) {
     return init.status === 401 ? { status: 401 } : { status: 502, error: 'upstream initialize failed' };
   }
-  await rpc(desc, fetchImpl, token, init.session, null, 'notifications/initialized', {});
+  const ack = await rpc(desc, fetchImpl, token, init.session, null, 'notifications/initialized', {}, signal);
+  if (ack.timedOut) return timedOut;
   const call = await rpc(desc, fetchImpl, token, init.session, ++id, 'tools/call', {
     name: toolName,
     arguments: args || {},
-  });
+  }, signal);
+  if (call.timedOut) return timedOut;
   if (call.status === 401) return { status: 401 };
   if (!call.msg) return { status: 502, error: 'upstream gave no answer' };
   if (call.msg.error) {
