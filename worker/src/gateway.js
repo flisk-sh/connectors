@@ -234,7 +234,8 @@ export function summaryOf(cap, input) {
   if (typeof cap.summary !== 'string' || !cap.summary) return null;
   const line = cap.summary.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, key) => {
     const v = input[key];
-    return v === undefined || v === null || typeof v === 'object' ? '?' : String(v).slice(0, 80);
+    // Control characters become spaces, so an arg cannot break the approval line in two.
+    return v === undefined || v === null || typeof v === 'object' ? '?' : String(v).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 80);
   });
   return line.slice(0, 300);
 }
