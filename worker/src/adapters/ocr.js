@@ -3,6 +3,7 @@
 // Action: read_text {files: [{name, data}]} where data is base64. Answers one entry per file, in order:
 //   {name, isPdf, text}. A scan with no text layer gives text ''. A file that is not a PDF is reported with isPdf false.
 // Refusals (400): not a list of 1 to 5 files, a file with no data or bad base64, a file over 3 MB.
+// The 3 MB cap is on the file as sent. Inflated FlateDecode output is capped per file too (MAX_INFLATED_BYTES in pdf-text.js).
 import { extractPdfText } from '../pdf-text.js';
 
 export const MAX_FILES = 5;
