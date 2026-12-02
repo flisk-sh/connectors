@@ -143,6 +143,13 @@ describe('pod_write_file and pod_read_file', () => {
     expect(s.calls.length).toBe(0);
   });
 
+  test('write: a 200 KB content is sent in one PUT', async () => {
+    const s = stub(() => json({ ok: true }));
+    const content = 'a'.repeat(200 * 1024);
+    expect(await run('pod_write_file', { id: 'p1', path: 'a.txt', content }, ENV, s.fetch)).toEqual({ ok: true });
+    expect(JSON.parse(s.calls[0].body).content.length).toBe(200 * 1024);
+  });
+
   test('write: an upstream error is 502', async () => {
     await expect(run('pod_write_file', { id: 'p1', path: 'a', content: 'b' }, ENV, stub(() => json({}, 404)).fetch)).rejects.toMatchObject({ status: 502 });
   });
@@ -201,6 +208,14 @@ describe('pod_stop, pod_list (write and read)', () => {
   test('stop: an upstream error is 502', async () => {
     await expect(run('pod_stop', { id: 'p9' }, ENV, stub(() => json({}, 500)).fetch)).rejects.toMatchObject({ status: 502 });
   });
+
+  for (const status of [404, 410]) {
+    test(`stop: fleet answers ${status} because the pod is already gone, so it is a stop, not a 502`, async () => {
+      const s = stub(() => new Response(null, { status }));
+      expect(await run('pod_stop', { id: 'p9' }, ENV, s.fetch)).toEqual({ stopped: 'p9', alreadyStopped: true });
+      expect(s.calls[0].method).toBe('DELETE');
+    });
+  }
 
   test('list: all pods, or the status filter when given', async () => {
     const s = stub(() => json({ pods: [{ id: 'p1' }] }));

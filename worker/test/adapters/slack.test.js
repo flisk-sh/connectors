@@ -97,11 +97,37 @@ describe('search_messages', () => {
     expect(err.message).toContain('fatal_error');
   });
 
-  test('HTTP 429 reports the Retry-After delay as a 502', async () => {
+  test('HTTP 429 is a 429 that keeps the Retry-After delay, with no retry loop', async () => {
     const s = stub({ 'search.messages': () => new Response('', { status: 429, headers: { 'retry-after': '7' } }) });
     const err = await call({ action: 'search_messages', args: { query: 'x' }, env, fetch: s.fetch, token }).catch((e) => e);
-    expect(err.status).toBe(502);
+    expect(err).toMatchObject({ status: 429, retryAfter: '7' });
     expect(err.message).toContain('retry in 7 seconds');
+    expect(s.calls.length).toBe(1);
+  });
+
+  test('HTTP 429 without a usable Retry-After is a 429 with an empty retryAfter', async () => {
+    const s = stub({ 'search.messages': () => new Response('', { status: 429 }) });
+    const err = await call({ action: 'search_messages', args: { query: 'x' }, env, fetch: s.fetch, token }).catch((e) => e);
+    expect(err).toMatchObject({ status: 429, retryAfter: '' });
+  });
+
+  test('a request that times out (AbortSignal.timeout) is a 504 saying Slack did not answer, not a 502 unreachable', async () => {
+    const s = stub({ 'search.messages': () => { throw new DOMException('The operation timed out.', 'TimeoutError'); } });
+    const err = await call({ action: 'search_messages', args: { query: 'x' }, env, fetch: s.fetch, token }).catch((e) => e);
+    expect(err.status).toBe(504);
+    expect(err.message).toBe('Slack did not answer in time');
+  });
+
+  test('an aborted request is also a 504', async () => {
+    const s = stub({ 'search.messages': () => { throw new DOMException('aborted', 'AbortError'); } });
+    await expect(call({ action: 'search_messages', args: { query: 'x' }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 504 });
+  });
+
+  test('any other network error is still a 502 unreachable', async () => {
+    const s = stub({ 'search.messages': () => { throw new TypeError('fetch failed'); } });
+    const err = await call({ action: 'search_messages', args: { query: 'x' }, env, fetch: s.fetch, token }).catch((e) => e);
+    expect(err.status).toBe(502);
+    expect(err.message).toBe('Slack unreachable');
   });
 
   test('a disabled adapter answers 503 and makes no call', async () => {
@@ -262,11 +288,30 @@ describe('catalog and gateway', () => {
     const res = await h.post(
       '/api/call',
       { connector: 'slack', action: 'search_messages', args: { query: 'deploy' } },
-      { auth: await appAuth(['read']) },
+      { auth: await appAuth(['read']), env: ENV_ON },
     );
     expect(res.status).toBe(409);
     expect((await res.json()).error).toBe('not_connected');
     expect(calls.length).toBe(0);
+  });
+
+  test('through the gateway a Slack 429 reaches the caller as a 429 with retry-after, not a 502', async () => {
+    const h = harness({
+      catalog: createCatalog(CATALOG),
+      fetch: async (url) => {
+        if (String(url).startsWith(`${API}/search.messages`)) return new Response('', { status: 429, headers: { 'retry-after': '7' } });
+        throw new Error(`unexpected ${url}`);
+      },
+    });
+    await saveGrant(h.db, ENV, 'alice', 'slack', { access: token, refresh: '', expires: null }, NOW);
+    const res = await h.post(
+      '/api/call',
+      { connector: 'slack', action: 'search_messages', args: { query: 'deploy' } },
+      { auth: await appAuth(['read']), env: ENV_ON },
+    );
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('7');
+    expect((await res.json()).message).toContain('retry in 7 seconds');
   });
 });
 

@@ -46,7 +46,16 @@ describe('parseSlackCommand', () => {
     expect(parseSlackCommand('postman to slack')).toBeNull();
     expect(parseSlackCommand('')).toBeNull();
     expect(parseSlackCommand(null)).toBeNull();
-    expect(parseSlackCommand(`post ${'a'.repeat(130)} to slack`)).toBeNull();
+    expect(parseSlackCommand(`post ${'a'.repeat(190)} to slack`)).toBeNull();
+    expect(parseSlackCommand(`post ${'a'.repeat(201)} to slack`)).toBeNull();
+  });
+
+  it('parses posts up to the 200-char input limit, not just 120', () => {
+    const message = 'a'.repeat(150);
+    expect(`post ${message} to slack #ops`.length).toBe(169);
+    expect(parseSlackCommand(`post ${message} to slack #ops`)).toEqual(post(message, 'ops'));
+    const max = 'b'.repeat(200 - 'post  to slack'.length);
+    expect(parseSlackCommand(`post ${max} to slack`)?.message).toBe(max);
   });
 
   it('stays fast on long hostile input', () => {

@@ -8,7 +8,7 @@ Notion is listed as a connector that is not live. Chat contains only its phrase 
 
 What exists in flisk-sh/chat today:
 
-- `src/plugin-notion.js` (49 lines): `parseNotionCommand(text)` returns `{cmd:'save-to-notion', title}`, `{cmd:'search-notion', query}` or `{cmd:'create-page', title}`, or null. Pure string parsing, no fetch, no token. Inputs over 120 characters return null (line 20).
+- `src/plugin-notion.js` (49 lines): `parseNotionCommand(text)` returns `{cmd:'save-to-notion', title}`, `{cmd:'search-notion', query}` or `{cmd:'create-page', title}`, or null. Pure string parsing, no fetch, no token. Inputs over 200 characters return null (the README rule).
 - `web/src/connector-commands.js:11` imports it; `:17` maps it as `PARSERS.notion`; `:19-20` derive `CONNECTORS` and `SOON_CONNECTORS` from `plugins/catalog.json`. `:33` `connectorReply` is the "not connected yet" text.
 - `plugins/catalog.json:508-517`: `{id:"notion", status:"soon", owner:"third-party", voice:["save to notion"]}`.
 - `web/src/App.jsx:607-620` `toConnector`: a non-live connector gets `connectorReply` and nothing is sent. Live ones call `runLiveConnector` (`POST /api/connector`).

@@ -1,5 +1,6 @@
-// The GitHub App's review-bot reads are internal: a gateway caller gets 501 for them, so describe and the connections
-// line must not advertise them as live actions (the README says this connector is writes only to callers).
+// The GitHub App's review-bot reads and its two writes are internal (ADR 0102): the gateway refuses every one of them for a
+// caller (403 internal_only for the writes, 501 for the reads), so describe and the connections line must not advertise any
+// of them as live actions.
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { publicCapabilities, createCatalog } from '../../src/catalog.js';
@@ -14,8 +15,14 @@ describe('github-app public actions', () => {
     expect(reads.every((c) => c.internal === true)).toBe(true);
   });
 
-  test('publicCapabilities drops internal actions and keeps the two writes', () => {
-    expect(publicCapabilities(GITHUB_APP).map((c) => c.id)).toEqual(['post_pr_review', 'post_pr_comment']);
+  test('the two writes are marked internal in the catalog, like the reads', () => {
+    const writes = GITHUB_APP.capabilities.filter((c) => c.access === 'write');
+    expect(writes.map((c) => c.id)).toEqual(['post_pr_review', 'post_pr_comment']);
+    expect(writes.every((c) => c.internal === true)).toBe(true);
+  });
+
+  test('publicCapabilities drops every internal action, so no caller sees a refused write', () => {
+    expect(publicCapabilities(GITHUB_APP)).toEqual([]);
   });
 
   test('describe over the gateway lists only the public actions', async () => {
@@ -23,13 +30,13 @@ describe('github-app public actions', () => {
     const auth = await appAuth(['read']);
     const desc = await (await h.post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'describe', arguments: { connector: 'github-app' } } }, { auth })).json();
     const described = JSON.parse(desc.result.content[0].text);
-    expect(described.actions.map((a) => a.id)).toEqual(['post_pr_review', 'post_pr_comment']);
+    expect(described.actions).toEqual([]);
   });
 
   test('the connections line counts only public actions', async () => {
     const { listConnections } = await import('../../src/connections.js');
     const rows = await listConnections({ prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) }, 'alice', createCatalog({ 'github-app': GITHUB_APP }));
-    expect(rows.find((r) => r.name === 'github-app').actions).toBe(2);
+    expect(rows.find((r) => r.name === 'github-app').actions).toBe(0);
   });
 });
 
