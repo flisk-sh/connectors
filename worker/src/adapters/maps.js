@@ -14,6 +14,9 @@ const DAY_AHEAD_MAX = 60;
 
 const badInput = (message) => Object.assign(new Error(message), { status: 400 });
 const upstream = (message) => Object.assign(new Error(message), { status: 502 });
+// A rate limit from maps.flisk.si: a 429 that keeps the upstream retry-after, so the caller can back off (as the generic GET path does).
+const rateLimited = (message, retryAfter) => Object.assign(new Error(message), { status: 429, retryAfter: retryAfter || '' });
+const upstreamFailure = (res, message) => (res.status === 429 ? rateLimited(message, res.headers && res.headers.get ? res.headers.get('retry-after') : '') : upstream(message));
 const str = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
 // A request string checked against its documented limit: refused with a 400 when over, never cut short.
 const inputStr = (v, n, label) => {
@@ -54,7 +57,7 @@ export async function mcpCall(fetchImpl, base, tool, args) {
   } catch {
     throw upstream('no answer');
   }
-  if (!res || !res.ok) throw upstream(`HTTP ${res ? res.status : 'none'}`);
+  if (!res || !res.ok) throw res ? upstreamFailure(res, `HTTP ${res.status}`) : upstream('HTTP none');
   const raw = await res.text().catch(() => '');
   let j = null;
   try {
@@ -138,27 +141,37 @@ export function cleanDayOut(input) {
   let date = '';
   if (input.date !== undefined && input.date !== '') {
     if (typeof input.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw badInput('date must be YYYY-MM-DD');
+    const [y, m, d] = input.date.split('-').map(Number);
+    if (new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10) !== input.date) throw badInput('date is not a real calendar date');
     const today = new Date().toISOString().slice(0, 10);
     const ahead = (Date.parse(input.date) - Date.parse(today)) / 864e5;
     if (!(ahead >= 0 && ahead <= DAY_AHEAD_MAX)) throw badInput(`date must be today to ${DAY_AHEAD_MAX} days ahead`);
     date = input.date;
   }
 
-  const adults = input.adults === undefined ? 2 : Number(input.adults);
+  // A number or a numeric string only: null and booleans are refused, the way km is.
+  const adults = input.adults === undefined ? 2 : typeof input.adults === 'number' ? input.adults : typeof input.adults === 'string' && input.adults.trim() !== '' ? Number(input.adults) : NaN;
   if (!Number.isInteger(adults) || adults < 0 || adults > 20) throw badInput('adults must be a whole number, 0 to 20');
 
   // A bare number (kids: 5) is refused, not dropped: only text or a list says who is coming.
   if (!isListOrText(input.kids)) throw badInput('kids must be ages, whole numbers 0 to 17, as a list or comma separated text');
-  const kidList = typeof input.kids === 'string' ? input.kids.split(',').map((k) => k.trim()).filter(Boolean).map(Number) : Array.isArray(input.kids) ? input.kids : [];
-  const kids = kidList.slice(0, 12);
+  // A list may hold numbers or numeric strings (['3', '7']); the text form is split on commas.
+  const kidList = typeof input.kids === 'string' ? input.kids.split(',').map((k) => k.trim()).filter(Boolean) : Array.isArray(input.kids) ? input.kids : [];
+  const kids = kidList.map((k) => (typeof k === 'string' && /^\d+$/.test(k) ? Number(k) : k));
+  // More than 12 is refused, not cut: the catalog documents up to 12.
+  if (kids.length > 12) throw badInput('kids takes up to 12 ages');
   if (!kids.every((k) => Number.isInteger(k) && k >= 0 && k <= 17)) throw badInput('kids must be ages, whole numbers 0 to 17');
 
   const km = input.km === undefined ? 25 : Number(input.km);
   if (!KM.includes(km)) throw badInput('km must be 5, 10, 25, 50 or 100');
 
   if (!isListOrText(input.want)) throw badInput('want must be a list of interests, or comma separated text');
-  const wantList = typeof input.want === 'string' ? input.want.split(',').map((w) => w.trim()) : Array.isArray(input.want) ? input.want : [];
-  const want = wantList.map((w) => String(w).toLowerCase()).filter((w) => INTERESTS.includes(w));
+  const wantList = (typeof input.want === 'string' ? input.want.split(',') : Array.isArray(input.want) ? input.want : [])
+    .map((w) => String(w).trim().toLowerCase())
+    .filter(Boolean);
+  // An unknown interest is refused, not dropped (it would query all places); an empty want still means all.
+  if (wantList.some((w) => !INTERESTS.includes(w))) throw badInput(`want must be among ${INTERESTS.join(', ')}`);
+  const want = wantList;
 
   let indoor = false;
   if (input.indoor === true || input.indoor === 'true') indoor = true;
@@ -203,6 +216,7 @@ async function dayOut(input, ctx) {
   // 400, 404 and 422 are the caller's input (an unknown place, a bad parameter): the upstream message goes back as a 400.
   // Any other non-2xx is the upstream failing, so it stays a 502.
   if (!r.ok && [400, 404, 422].includes(r.status)) throw badInput(str(d && d.error, 200) || 'maps.flisk.si refused the request');
+  if (r.status === 429) throw upstreamFailure(r, 'HTTP 429');
   if (!r.ok) throw upstream(d && d.error ? `maps.flisk.si: ${str(d.error, 200)}` : 'maps.flisk.si did not answer');
   if (!d || !Array.isArray(d.places)) throw upstream('maps.flisk.si sent no places');
 
