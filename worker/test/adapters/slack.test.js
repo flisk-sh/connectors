@@ -297,10 +297,17 @@ describe('post_message is refused at call time, before any pending row', () => {
 });
 
 describe('approvalSummary for post_message', () => {
-  test('names the channel and the text size for a good call, with no network', () => {
+  test('names the channel and shows the text for a good call, with no network', () => {
     const line = approvalSummary('post_message', { channel: '#Ops', text: 'Deploy done' });
     expect(line).toContain('#ops');
-    expect(line).toContain('11 UTF-16 code units');
+    expect(line).toContain('Deploy done');
+  });
+
+  test('a long text is clipped by code point and says how long it is; newlines become spaces', () => {
+    const line = approvalSummary('post_message', { channel: '#ops', text: 'a\nb' + '😀'.repeat(250) });
+    expect(line).not.toContain('\n');
+    expect(line).toContain('(252 characters)');
+    expect(line).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
   });
 
   test('a channel id is named as it is', () => {

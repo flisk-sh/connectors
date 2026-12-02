@@ -148,7 +148,10 @@ export function approvalSummary(action, args) {
   const message = text(input.text, 'text', MAX_TEXT);
   const shape = channelShape(input.channel);
   const where = shape.name ? `#${shape.name}` : shape.id;
-  return `Post a message to ${where} in Slack as you (${message.length} UTF-16 code units).`;
+  // The person approving must read what will be posted (ADR 0005): the text itself, one line, clipped by code point.
+  const shown = Array.from(message.replace(/[\u0000-\u001f\u007f]/g, ' '));
+  const line = shown.length > 200 ? `${shown.slice(0, 200).join('')}… (${shown.length} characters)` : shown.join('');
+  return `Post to ${where} in Slack as you: ${line}`;
 }
 
 async function postMessage(args, { fetch: fetchImpl, token }) {
