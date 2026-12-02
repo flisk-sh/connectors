@@ -227,7 +227,7 @@ describe('catalog and gateway', () => {
     const res = await h.post(
       '/api/call',
       { connector: 'slack', action: 'post_message', args: { channel: '#ops', text: 'hi' } },
-      { auth: await appAuth(['write']) },
+      { auth: await appAuth(['write']), env: ENV_ON },
     );
     expect(res.status).toBe(202);
     expect((await res.json()).pending.connector).toBe('slack');
