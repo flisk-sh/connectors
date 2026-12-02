@@ -17,6 +17,8 @@ const MAX_ORDER = 10;
 const SECRET_NAME = /key|token|secret|password/i;
 const PROVIDER_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const ENCODER = new TextEncoder();
+// A UTF-16 code unit that is half of a pair with no partner. Fleet and the engine refuse such text ("illegal UTF-16 sequence"), so it is a 400 here.
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 // The route table, one row per action (the catalog's http must match it; the test checks that).
 export const ROUTES = {
@@ -43,7 +45,7 @@ function base(env) {
 // Any id without spaces or ?# (it is URL-encoded when it goes in a path, so a slash cannot change the route).
 // "." and ".." are refused too: encodeURIComponent leaves dots alone, and a dot segment would normalise the path to a non-pod route.
 function podId(v) {
-  if (typeof v !== 'string' || !/^[^\s?#]{1,200}$/.test(v) || v === '.' || v === '..') {
+  if (typeof v !== 'string' || !/^[^\s?#]{1,200}$/.test(v) || v === '.' || v === '..' || LONE_SURROGATE.test(v)) {
     throw bad('id must be the pod id from pod_list or pod_create');
   }
   return v;
@@ -51,6 +53,7 @@ function podId(v) {
 
 function text(v, name, max) {
   if (typeof v !== 'string' || !v.trim() || v.length > max) throw bad(`${name} must be 1 to ${max} characters`);
+  if (LONE_SURROGATE.test(v)) throw bad(`${name} must be valid text (no unpaired UTF-16 surrogate)`);
   return v;
 }
 
