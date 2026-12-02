@@ -5,7 +5,9 @@ import { call, clearSlackCache } from '../../src/adapters/slack.js';
 import { createCatalog } from '../../src/catalog.js';
 import { CATALOG } from '../../src/catalog.generated.js';
 import { transportOf } from '../../src/gateway.js';
-import { appAuth, harness } from '../support.js';
+import { ENV, appAuth, harness } from '../support.js';
+
+const ENV_ON = { ...ENV, SLACK_ENABLED: 'true' };
 
 const API = 'https://slack.com/api';
 const env = { SLACK_ENABLED: 'true' };
@@ -208,6 +210,23 @@ describe('catalog and gateway', () => {
     expect(res.status).toBe(202);
     expect((await res.json()).pending.connector).toBe('slack');
     expect(calls.length).toBe(0);
+  });
+
+  test('a pending post_message carries a readable summary that names the channel and the text', async () => {
+    const h = harness({
+      catalog: createCatalog(CATALOG),
+      fetch: async () => new Response('{}', { status: 200 }),
+    });
+    const res = await h.post(
+      '/api/call',
+      { connector: 'slack', action: 'post_message', args: { channel: '#ops', text: 'Deploy done' } },
+      { auth: await appAuth(['write']), env: ENV_ON },
+    );
+    expect(res.status).toBe(202);
+    const { pending } = await res.json();
+    expect(typeof pending.summary).toBe('string');
+    expect(pending.summary).toContain('#ops');
+    expect(pending.summary).toContain('Deploy done');
   });
 
   test('a read with no Slack grant is refused as not connected, with no upstream call', async () => {

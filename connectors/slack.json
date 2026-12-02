@@ -43,6 +43,7 @@
       "does": "Posts a message to a channel, only when the person asked for it. The channel is a name such as #ops or a channel id. Needs the person's approval in the gateway first.",
       "access": "write",
       "http": "POST /api/chat.postMessage",
+      "summary": "Post to {channel}: {text}",
       "input": {
         "channel": "channel name with or without #, or a channel id such as C0123456789",
         "text": "message text, 1 to 4000 characters"
