@@ -16,7 +16,8 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
 
 function text(value, name) {
   const s = typeof value === 'string' ? value.trim() : '';
-  if (!s || s.length > MAX_TEXT) throw fail(400, `${name} must be 1 to ${MAX_TEXT} characters`);
+  // Length counts characters (code points), so an emoji is one character, not two UTF-16 units.
+  if (!s || Array.from(s).length > MAX_TEXT) throw fail(400, `${name} must be 1 to ${MAX_TEXT} characters`);
   return s;
 }
 
