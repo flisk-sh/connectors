@@ -14,7 +14,7 @@ Every route is listed below. "App token" means `Authorization: App <fa1 token>` 
 
 | Route | Auth | What it does |
 | --- | --- | --- |
-| `GET /api/connections` | App token, `read`; guest allowed (kind `none` only) | Lists connectors with this user's status (`connected`, `needs_reconnect`, `not_connected`, `available`). |
+| `GET /api/connections` | App token, `read`; guest allowed (kind `none` only) | Lists connectors with this user's status (`connected`, `needs_reconnect`, `not_connected`, `available`, `not_wired`). `not_wired` is a platform connector with no adapter: every action answers 501 (see Adapters). |
 | `POST /api/call` | App token, scope by the action's `access` (`read`, `write` or `spend`); guest reads of kind `none` only | Body `{connector, action, args}`. Read answers 200 now; write or spend answers 202 with a pending id. |
 | `POST /api/pending/<id>/approve` | App token, `approve`, same login | Runs a pending call once. Expired (more than 10 minutes) or used: 410. |
 | `POST /api/revoke` | App token, `manage` | Revokes one connector's grant. Body `{connector}`; unknown connector: 404. |
@@ -73,10 +73,13 @@ Set in the Worker's environment, not in code. `wrangler.toml` `[vars]` holds onl
 | `FLEET_URL` | var, optional | an `https://` URL | Overrides fleet's base URL for staging. Any other value falls back to `https://fleet.flisk.si`. |
 | `FLEET_SERVICE_SECRET` | secret | (never shown) | Bearer for fleet; see Secrets. |
 | `GITHUB_APP_ENABLED` | var | exactly `1` | Turns on `POST /webhooks/github-app`. Unset: 404. |
-| `MAPS` | service binding (`wrangler.toml`) | to `flisk-maps` | The maps connector's route to maps.flisk.si. |
+| `MAPS` | service binding (`wrangler.toml`) | to `flisk-maps` | The maps connector's route to maps.flisk.si. Carries the request when present, in place of the public fetch. |
+| `MAPS_URL` | var, optional | an `https://` URL | Overrides the base URL of every maps request (staging). Any other value falls back to `https://maps.flisk.si`. |
+| `MAPS_RATE_PER_IP_PER_MIN` | var, optional | a whole number of at least 1 | Maps calls per client IP (`cf-connecting-ip`) per minute. Unset, empty, non-numeric or below 1: 30. Over the limit: 429 with `retry-after`. |
+| `MAPS_RATE_PER_APP_PER_MIN` | var, optional | a whole number of at least 1 | Maps calls per app (or per login when no app is named) per minute. Unset, empty, non-numeric or below 1: 120. Checked after the IP limit. Over the limit: 429 with `retry-after`. |
 | `DB` | D1 binding (`wrangler.toml`) | `flisk-connectors` | Grants, pending rows, `fleet_pods`, `auto_repos`. |
 
-Rate-limit variables (`MAPS_RATE_PER_IP_PER_MIN` and the others) land with PR #44. They are not in this repo yet and are not documented here.
+The maps limits are per isolate: each Worker isolate counts its own calls, and the Cloudflare rate-limiting rule in front of the Worker is the backstop (`src/rate-limit.js`).
 
 ## Fleet cleanup (ADR 0110, step 2)
 
@@ -167,7 +170,13 @@ Write and spend actions go through pending and approval first, then the same ada
 A capability whose `http` is `GET https://...` (an absolute URL, with `{param}` placeholders) on a `kind: "none"`
 connector runs without an adapter. The gateway fills each placeholder from `args` (URL-encoded, a missing one is
 400), sends one GET with `redirect: 'manual'`, and returns the JSON (or `{"text": ...}` for a non-JSON body). An
-upstream status other than 2xx is a 502. No other args are sent. Writes never take this path.
+upstream status other than 2xx is a 502 (except 400, 404, 422 and 429, which pass through). No other args are sent. Writes never take this path.
+
+Time limits (upstream.js, gateway.js): the generic GET gives the upstream 10 seconds for the whole answer, headers and body.
+The MCP run (one `initialize`, `notifications/initialized` and `tools/call`, used by OAuth MCP tools and the thor adapter)
+shares one 12-second deadline. Past either limit the caller gets `504 {"error": "upstream", "message": "upstream timeout"}`
+with `no-store`, and nothing hangs, even when the upstream or the fetch ignores the abort signal. Adapters set their own
+limits (for example `AbortSignal.timeout`). The MCP limit is `RUN_TOOL_TIMEOUT_MS` and the GET limit is `HTTP_TIMEOUT_MS`.
 
 A kind `none` connector with no adapter must write its GET as an absolute https URL. A relative path such as `GET /api/x` is refused by `validate.mjs`, because the generic transport would answer 501 "not wired yet".
 
@@ -247,6 +256,7 @@ before `bun test` on a fresh checkout. `bun test` alone fails until they exist.
   expiry, tampered args, the three MCP tools, and refresh on 401 and on expiry.
 - `test/embed.test.js` covers the `/embed` headers, the origin allow-list in the page script, and the body-token route.
 - `test/index.test.js`, `test/vault.test.js`, `test/app-token.test.js` and `test/catalog.test.js` cover the core.
+- `test/upstream-deadline.test.js` covers the time limits: a silent MCP upstream and a silent GET upstream are 504 in bounded time.
 - `test/transport.test.js` covers the generic GET transport and the weather adapter through the gateway. `test/adapters/weather.test.js` covers the weather adapter alone.
 
 ## GitHub App webhook (ADR 0102)

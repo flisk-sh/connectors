@@ -156,7 +156,7 @@ describe('day_out', () => {
     const s = stub({ [DAYOUT]: () => json(dayoutBody) });
     const out = await call({
       action: 'day_out',
-      args: { near: 'Breda', date: SOON, kids: [3, 7], km: 25, want: ['Swimming', 'golf'], indoor: true },
+      args: { near: 'Breda', date: SOON, kids: [3, 7], km: 25, want: ['Swimming'], indoor: true },
       env,
       fetch: s.fetch,
     });
@@ -370,5 +370,75 @@ describe('documented string lengths are refused, not truncated', () => {
     await expect(call({ action: 'find_place', args: { q: 'P'.repeat(200) }, env, fetch: s.fetch })).resolves.toMatchObject({ places: [] });
     await expect(call({ action: 'directions', args: { from: 'L'.repeat(120), to: 'B'.repeat(120) }, env, fetch: s.fetch })).resolves.toMatchObject({ from: 'L'.repeat(120) });
     await expect(call({ action: 'day_out', args: { near: 'B'.repeat(100) }, env, fetch: s.fetch })).resolves.toMatchObject({ near: 'Breda' });
+  });
+});
+
+describe('upstream rate limits (429)', () => {
+  test('find_place and directions: a 429 from maps is a 429 with the retry-after, not a 502', async () => {
+    const limited = () => new Response('', { status: 429, headers: { 'retry-after': '7' } });
+    const s = stub({ [MCP]: limited });
+    const err1 = await call({ action: 'find_place', args: { q: 'Breda' }, env, fetch: s.fetch }).catch((e) => e);
+    expect(err1).toMatchObject({ status: 429, message: 'HTTP 429', retryAfter: '7' });
+    const err2 = await call({ action: 'directions', args: { from: 'A', to: 'B' }, env, fetch: s.fetch }).catch((e) => e);
+    expect(err2).toMatchObject({ status: 429, message: 'HTTP 429', retryAfter: '7' });
+  });
+
+  test('day_out: a 429 from maps is a 429 with the retry-after', async () => {
+    const s = stub({ [DAYOUT]: () => new Response('', { status: 429, headers: { 'retry-after': '7' } }) });
+    const err = await call({ action: 'day_out', args: { near: 'Breda' }, env, fetch: s.fetch }).catch((e) => e);
+    expect(err).toMatchObject({ status: 429, retryAfter: '7' });
+  });
+
+  test('through the gateway the 429 keeps its status and its retry-after header', async () => {
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: async () => new Response('', { status: 429, headers: { 'retry-after': '7' } }) });
+    const res = await h.post('/api/call', { connector: 'maps', action: 'find_place', args: { q: 'Breda' } }, { auth: await appAuth(['read']) });
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('7');
+    expect((await res.json()).message).toBe('HTTP 429');
+  });
+});
+
+describe('day_out refuses what it cannot send, never silently cuts or coerces it', () => {
+  const none = () => stub({});
+
+  test('more than 12 kids is a 400, not a silent cut to 12', async () => {
+    const s = none();
+    await expect(call({ action: 'day_out', args: { near: 'Breda', kids: Array(13).fill(3) }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    expect(() => cleanDayOut({ near: 'Breda', kids: '3,3,3,3,3,3,3,3,3,3,3,3,3' })).toThrow(/kids/);
+    expect(s.seen.length).toBe(0);
+  });
+
+  test('exactly 12 kids is accepted', () => {
+    expect(cleanDayOut({ near: 'Breda', kids: Array(12).fill(3) }).kids.length).toBe(12);
+  });
+
+  test('an unknown want value is a 400, not a query with no interest', async () => {
+    const s = none();
+    await expect(call({ action: 'day_out', args: { near: 'Breda', want: 'bogus' }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    expect(() => cleanDayOut({ near: 'Breda', want: ['swimming', 'golf'] })).toThrow(/want must be among/);
+    expect(s.seen.length).toBe(0);
+  });
+
+  test('an empty want still means all interests', () => {
+    expect(cleanDayOut({ near: 'Breda', want: '' }).want).toEqual([]);
+    expect(cleanDayOut({ near: 'Breda', want: [] }).want).toEqual([]);
+  });
+
+  test('kids as a JSON list of numeric strings is accepted as ages', () => {
+    expect(cleanDayOut({ near: 'Breda', kids: ['3', '7'] })).toMatchObject({ kids: [3, 7] });
+    expect(() => cleanDayOut({ near: 'Breda', kids: ['3', 'x'] })).toThrow(/kids must be ages/);
+  });
+
+  test('adults null or boolean is a 400, the way km is refused', () => {
+    expect(() => cleanDayOut({ near: 'Breda', adults: null })).toThrow(/adults/);
+    expect(() => cleanDayOut({ near: 'Breda', adults: true })).toThrow(/adults/);
+    expect(() => cleanDayOut({ near: 'Breda', adults: false })).toThrow(/adults/);
+    expect(cleanDayOut({ near: 'Breda', adults: '3' }).adults).toBe(3);
+    expect(cleanDayOut({ near: 'Breda' }).adults).toBe(2);
+  });
+
+  test('a calendar-impossible date gets its own message, not the 60-day one', () => {
+    expect(() => cleanDayOut({ near: 'Breda', date: '2026-02-30' })).toThrow(/not a real calendar date/);
+    expect(() => cleanDayOut({ near: 'Breda', date: '2026-13-01' })).toThrow(/not a real calendar date/);
   });
 });
