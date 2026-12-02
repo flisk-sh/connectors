@@ -69,3 +69,26 @@ describe('the generic GET transport has a deadline even when the fetch ignores i
     expect(await res.json()).toEqual({ error: 'upstream', message: 'upstream timeout' });
   }, 20000);
 });
+
+describe('the MCP run caps the bytes it reads', () => {
+  // An answer to tools/call padded past the cap, sent in one body with no content-length (a streamed answer).
+  const hugeAnswer = (id) => {
+    const pad = 'x'.repeat(2_000_000);
+    return new Response(JSON.stringify({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: pad }] } }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+
+  test('an oversize tools/call answer is a 502 upstream, not a 200 that buffers the whole body', async () => {
+    const fetchImpl = (url, init) => {
+      const body = JSON.parse(init.body);
+      if (body.method === 'initialize') return Promise.resolve(rpcJson({ jsonrpc: '2.0', id: body.id, result: {} }));
+      if (body.method === 'notifications/initialized') return Promise.resolve(new Response(null, { status: 202 }));
+      return Promise.resolve(hugeAnswer(body.id));
+    };
+    const out = await settles(runTool(DESC, fetchImpl, 'tok', 'list', {}, { timeoutMs: 5000 }), 6000);
+    expect(out.status).toBe(502);
+    expect(out.error).toBe('upstream answer too large');
+  });
+});
