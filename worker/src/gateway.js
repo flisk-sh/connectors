@@ -23,6 +23,8 @@ const MUTATION = /\b(mutation|subscription)\b/i;
 const ACCESS_SCOPES = { read: 'read', write: 'write', spend: 'spend' };
 const HTTP_GET = /^GET (https:\/\/\S+)$/;
 const HTTP_RESULT_LIMIT = 200_000;
+// The longest URL the generic GET transport sends. A longer one is the caller's oversized input, refused before any fetch.
+export const HTTP_URL_LIMIT = 8192;
 
 // Keyless public connectors (ADR 0107): their calls are rate limited per client IP and per app. Value: the env prefix
 // of the limits, e.g. MAPS_RATE_PER_IP_PER_MIN and MAPS_RATE_PER_APP_PER_MIN. A non-numeric or <= 0 value uses the default.
@@ -234,6 +236,7 @@ async function runHttp(ctx, desc, cap, input) {
   const filled = fillUrl(template, merged);
   if (filled.missing) return { status: 400, body: { error: 'args', message: `missing ${filled.missing}` } };
   if (filled.invalid) return { status: 400, body: { error: 'args', message: `${filled.invalid} is not valid text` } };
+  if (filled.url.length > HTTP_URL_LIMIT) return { status: 400, body: { error: 'args', message: `url is longer than ${HTTP_URL_LIMIT} characters` } };
   const bad = enumError(cap, merged);
   if (bad) return { status: 400, body: { error: 'args', message: bad } };
   let r;
