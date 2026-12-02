@@ -1,7 +1,7 @@
 // The fleet-computers adapter with a stubbed fetch: every action's happy path, an upstream error, and the refusals.
 // The gateway's approval rule (spend and write wait for a person) is in fleet-computers-gateway.test.js.
 import { describe, expect, test } from 'bun:test';
-import { call, friendlyUrl, ROUTES } from '../../src/adapters/fleet-computers.js';
+import { call, friendlyUrl, FLEET_TIMEOUT_MS, ROUTES } from '../../src/adapters/fleet-computers.js';
 import { CATALOG } from '../../src/catalog.generated.js';
 
 const BASE = 'https://fleet.flisk.si';
@@ -278,5 +278,40 @@ describe('pod answers never carry a key or token back to the caller', () => {
     expect(list).toEqual({ pods: [{ id: 'p1' }] });
     const ran = await run('pod_run', { id: 'p1', command: 'ls' }, ENV, stub(() => json({ stdout: 'ok', token: 'tk-FAKE' })).fetch);
     expect(ran).toEqual({ stdout: 'ok' });
+  });
+});
+
+describe('an upstream that never answers', () => {
+  // The stand-in for a fetch that the timeout aborted: it rejects with the TimeoutError an AbortSignal.timeout raises.
+  const timedOut = () => {
+    const err = new DOMException('The operation timed out.', 'TimeoutError');
+    return async (_url, init = {}) => {
+      if (!(init.signal instanceof AbortSignal)) throw new Error('fleet call has no timeout signal');
+      throw err;
+    };
+  };
+
+  test('every fleet call carries a timeout signal, and the bound is above the 60 second pod_run timeout', async () => {
+    const s = stub(() => json({ pods: [] }));
+    await run('pod_list', {}, ENV, s.fetch);
+    expect(s.calls.length).toBe(1);
+    const fetch = async (_url, init = {}) => {
+      expect(init.signal).toBeInstanceOf(AbortSignal);
+      return json({ pods: [] });
+    };
+    await run('pod_list', {}, ENV, fetch);
+    expect(FLEET_TIMEOUT_MS).toBeGreaterThan(60_000);
+  });
+
+  test('a timed-out fleet call is a 504, not a generic 502', async () => {
+    await expect(run('pod_list', {}, ENV, timedOut())).rejects.toMatchObject({ status: 504 });
+    await expect(run('pod_run', { id: 'p1', command: 'ls' }, ENV, timedOut())).rejects.toMatchObject({ status: 504 });
+  });
+
+  test('a network failure that is not a timeout stays a 502', async () => {
+    const fetch = async () => {
+      throw new TypeError('fetch failed');
+    };
+    await expect(run('pod_list', {}, ENV, fetch)).rejects.toThrow('fetch failed');
   });
 });

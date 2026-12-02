@@ -7,6 +7,8 @@
 const DEFAULT_URL = 'https://fleet.flisk.si';
 const MAX_CONTENT_BYTES = 256 * 1024; // fleet moves at most 256 KB per call (chat's FILE_PART_CHARS keeps parts under it)
 const RUN_TIMEOUT_SECONDS = 60; // sent as "timeout" on pod_run; fleet stops the command then
+// Bound on every call to fleet: above the 60 s pod_run timeout, so a slow command is answered by fleet, not cut off here.
+export const FLEET_TIMEOUT_MS = 90_000;
 const MAX_ORDER = 10;
 // Keys and secrets never go back to the caller, even when fleet sends them: fleet() strips them from every answer.
 const SECRET_NAME = /key|token|secret|password/i;
@@ -62,18 +64,28 @@ function num(v, name, lo, hi, fallback) {
 async function fleet(ctx, method, path, body, login) {
   const secret = ctx.env.FLEET_SERVICE_SECRET;
   if (!secret) throw unavailable('fleet is not configured');
-  const res = await ctx.fetch(`${base(ctx.env)}${path}`, {
-    method,
-    headers: {
-      authorization: `Bearer ${secret}`,
-      'x-on-behalf-of': login,
-      'content-type': 'application/json',
-      accept: 'application/json',
-      'user-agent': 'flisk-connectors',
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    redirect: 'manual',
-  });
+  let res;
+  try {
+    res = await ctx.fetch(`${base(ctx.env)}${path}`, {
+      method,
+      signal: AbortSignal.timeout(FLEET_TIMEOUT_MS),
+      headers: {
+        authorization: `Bearer ${secret}`,
+        'x-on-behalf-of': login,
+        'content-type': 'application/json',
+        accept: 'application/json',
+        'user-agent': 'flisk-connectors',
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      redirect: 'manual',
+    });
+  } catch (err) {
+    // The bound ran out: fleet is slow or hung. A 504 tells the caller it was a timeout, not a bad answer.
+    if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+      throw Object.assign(new Error('fleet did not answer in time'), { status: 504 });
+    }
+    throw err;
+  }
   if (res.status < 200 || res.status > 299) throw Object.assign(new Error(`fleet answered ${res.status}`), { status: 502 });
   const data = await res.json().catch(() => null);
   return withoutSecrets(data);
