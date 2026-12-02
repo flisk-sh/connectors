@@ -502,7 +502,9 @@ export const MCP_TOOLS = [
   },
 ];
 
-const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
+// JSON-RPC 2.0 ids are a string, a number or null. Anything else (including an absent id) is answered with null.
+const isValidRpcId = (id) => id === null || typeof id === 'string' || (typeof id === 'number' && Number.isFinite(id));
+const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: isValidRpcId(id) ? id : null, error: { code, message } });
 
 async function toolCall(ctx, claims, name, args) {
   const { catalog } = ctx;
@@ -529,8 +531,13 @@ async function toolCall(ctx, claims, name, args) {
 }
 
 async function oneMessage(ctx, claims, msg) {
-  if (!isPlainObject(msg) || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
-    return rpcError(msg && msg.id, -32600, 'invalid request');
+  if (
+    !isPlainObject(msg) ||
+    msg.jsonrpc !== '2.0' ||
+    typeof msg.method !== 'string' ||
+    (msg.id !== undefined && !isValidRpcId(msg.id))
+  ) {
+    return rpcError(isPlainObject(msg) ? msg.id : null, -32600, 'invalid request');
   }
   if (msg.id === undefined) return null; // notification: no answer
   const { id, method, params } = msg;

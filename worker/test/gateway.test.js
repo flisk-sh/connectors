@@ -175,6 +175,34 @@ describe('MCP endpoint', () => {
     expect(body).toEqual({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'invalid request' } });
   });
 
+  test('an id that is not a string, finite number or null is answered with id null', async () => {
+    const h = harness({ fetch: createUpstream().fetch });
+    const auth = await appAuth(['read']);
+    const bodies = [
+      [0],
+      [false],
+      { jsonrpc: '2.0', id: { a: 1 }, method: 'ping' },
+      { jsonrpc: '2.0', id: [1], method: 'ping' },
+    ];
+    for (const body of bodies) {
+      const body2 = await (await h.post('/mcp', body, { auth })).json();
+      const replies = Array.isArray(body2) ? body2 : [body2];
+      expect(replies.length).toBe(1);
+      expect(replies[0].id).toBe(null);
+      expect(replies[0].error.code).toBe(-32600);
+    }
+  });
+
+  test('string, numeric and null ids are echoed on results', async () => {
+    const h = harness({ fetch: createUpstream().fetch });
+    const auth = await appAuth(['read']);
+    for (const id of ['abc', 7, null]) {
+      const res = await (await h.post('/mcp', { jsonrpc: '2.0', id, method: 'ping' }, { auth })).json();
+      expect(res.id).toBe(id);
+      expect(res.result).toEqual({});
+    }
+  });
+
   test('a batch made only of notifications still answers 202', async () => {
     const h = harness({ fetch: createUpstream().fetch });
     const res = await h.post('/mcp', [{ jsonrpc: '2.0', method: 'notifications/initialized' }], { auth: await appAuth(['read']) });
