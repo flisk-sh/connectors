@@ -19,6 +19,8 @@ export const DISCOVER_QUERY = 'query DiscoverStore { stores { nodes { id name } 
 async function mcp(fetchImpl, token, tool, args) {
   const out = await runTool(desc, fetchImpl, token, tool, args);
   if (out.status === 401) throw Object.assign(new Error('upstream rejected the token'), { status: 401 });
+  // A run that ran out of its deadline is a 504 (the caller says it timed out), not a bad answer.
+  if (out.status === 504) throw Object.assign(new Error('upstream timeout'), { status: 504 });
   if (out.status !== 200) throw Object.assign(new Error(out.error || `upstream HTTP ${out.status}`), { status: 502 });
   const failure = toolFailure(out.result);
   if (failure !== null) throw Object.assign(new Error(failure), { status: 502 });

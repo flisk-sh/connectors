@@ -180,7 +180,14 @@ async function readUpstream(ctx, desc, cap, login, args) {
 async function runAdapter(ctx, desc, cap, login, input, { force = false } = {}) {
   const adapter = adapterOf(desc.name);
   const needsToken = usesUserToken(desc) && cap.needsToken !== false;
-  const token = needsToken ? await userToken(ctx, desc, login, { force }) : null;
+  let token = null;
+  try {
+    token = needsToken ? await userToken(ctx, desc, login, { force }) : null;
+  } catch (err) {
+    // The token endpoint did not answer in time (a 504 from oauth): the call is a timeout, and the grant is left as it was.
+    if (err && err.status === 504) return { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
+    throw err;
+  }
   try {
     const data = await adapter.call({
       action: cap.id,
@@ -368,7 +375,14 @@ async function execute(ctx, desc, cap, login, input) {
   if (transport === 'adapter') return runAdapter(ctx, desc, cap, login, input);
   if (transport === 'http') return runHttp(ctx, desc, cap, input);
   if (transport === 'mcp') {
-    const out = await readUpstream(ctx, desc, cap, login, input);
+    let out;
+    try {
+      out = await readUpstream(ctx, desc, cap, login, input);
+    } catch (err) {
+      // The token endpoint did not answer in time: a timeout, not a connection problem.
+      if (err && err.status === 504) return { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
+      throw err;
+    }
     if (out.status === 504) return { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
     if (out.error) return { status: 502, body: { error: 'upstream', message: out.error } };
     const failure = toolFailure(out.result);
