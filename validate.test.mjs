@@ -166,3 +166,18 @@ test('a chat link that differs from the adapter link is refused', () => {
   chat.capabilities[1].link = 'https://studio.flisk.si/#pdf';
   assert.equal(studioCopyProblems(chat, gatewayStudio).length, 1);
 });
+
+// ADR 0102 is the record people configure the GitHub App from: its catalog and secret names must be the shipped ones.
+test('ADR 0102 lists the shipped github-app catalog actions and the connectors secret and route names', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const root = fileURLToPath(new URL('.', import.meta.url));
+  const adr = readFileSync(root + 'docs/adr/0102-migrate-github.md', 'utf8');
+  const catalog = JSON.parse(readFileSync(root + 'connectors/github-app.json', 'utf8')).capabilities.map((c) => c.id);
+  const catalogLine = adr.split('\n').find((line) => line.includes('Catalog `connectors/github-app.json`'));
+  for (const id of catalog) assert.ok(catalogLine.includes(`\`${id}\``), `ADR 0102 catalog line is missing ${id}`);
+  for (const gone of ['start_pr_run', 'installation_token']) assert.ok(!catalogLine.includes(gone), `ADR 0102 catalog line still names ${gone}`);
+  assert.ok(!/connectors\.flisk\.si\/webhooks\/github(?!-app)/.test(adr), 'ADR 0102 names the webhook route as /webhooks/github; the shipped route is /webhooks/github-app');
+  const connectorsSide = adr.split('\n').filter((line) => /connectors/.test(line) && /GITHUB_\w*WEBHOOK_SECRET/.test(line));
+  for (const line of connectorsSide) assert.ok(!/(?<!APP_)GITHUB_WEBHOOK_SECRET/.test(line.replace(/[Cc]hat's `GITHUB_WEBHOOK_SECRET`/g, '')), `ADR 0102 names the connectors secret as GITHUB_WEBHOOK_SECRET: ${line.slice(0, 80)}`);
+});
