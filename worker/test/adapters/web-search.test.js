@@ -228,6 +228,18 @@ describe('lookup (Wikipedia)', () => {
   test('a query that is missing is a 400', async () => {
     await expect(call({ action: 'lookup', args: {}, env: {}, fetch: wiki([]) })).rejects.toMatchObject({ status: 400 });
   });
+
+  test('a plain Ukrainian question keeps its Wikipedia page (filler words are not search words)', async () => {
+    // "Що таке Київ?": the question words що and таке are filler, so the search is for Київ alone and the page is about it.
+    const urls = [];
+    const fetch = async (u, init) => { urls.push(String(u)); return wiki([
+      page(1, 'Київ', 'Київ — столиця та найбільше місто України, адміністративний центр Київської області.'),
+    ])(u, init); };
+    const out = await call({ action: 'lookup', args: { query: 'Що таке Київ?' }, env: {}, fetch });
+    expect(hostOf(urls[0])).toBe('uk.wikipedia.org');
+    expect(new URL(urls[0]).searchParams.get('gsrsearch')).toBe('київ');
+    expect(out.map((p) => p.title)).toEqual(['Київ']);
+  });
 });
 
 describe('mentions (Hacker News, GitHub, npm, Wikipedia)', () => {
