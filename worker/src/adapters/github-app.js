@@ -3,7 +3,8 @@
 // permission), the two write actions (a pull request review and a comment), and the webhook intake (handle_webhook).
 // The webhook route is worker/src/webhooks.js: it verifies the signature, then calls handle_webhook here.
 // The review model call and the Fleet run are not here yet (ADR 0102, open items).
-// Write actions reach this adapter only after a person approves the pending call (the gateway's write rule).
+// The two write actions (post_pr_review, post_pr_comment) are internal only: the gateway refuses them (403) and never parks
+// them. Only the review pipeline calls them, and that pipeline is not built yet (ADR 0102, open items).
 // handle_webhook is not a catalog action: only the webhook route calls it. The App id and private key come only from
 // platformEnv (GITHUB_APP_ID, GITHUB_APP_KEY). Nothing is returned that is a secret.
 
