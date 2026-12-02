@@ -145,6 +145,7 @@ async function runAdapter(ctx, desc, cap, login, input, { force = false } = {}) 
     }
     if (status === 400) return { status: 400, body: { error: 'args', message: String(err.message || '').slice(0, 200) } };
     if (status === 501) return { status: 501, body: { error: 'not_wired', message: String(err.message).slice(0, 200) } };
+    if (status === 503) return { status: 503, body: { error: 'unavailable', message: String(err.message).slice(0, 200) } };
     return { status: 502, body: { error: 'upstream', message: String((err && err.message) || 'adapter failed').slice(0, 200) } };
   }
 }

@@ -157,7 +157,8 @@ export async function call({ action, capability, args, env, fetch, token, login,
 - `login` is the user the call is for. Adapters must not use it to pick a different user's data.
 - To refuse bad input, throw an Error with `status: 400`. The gateway answers 400 with the message.
   A `status: 401` from upstream with a `token` means the token was refused: the gateway refreshes an oauth token once,
-  then answers `needs_reconnect`. Any other throw is a 502 `upstream` with the message (truncated).
+  then answers `needs_reconnect`. A `status: 501` answers 501 `not_wired` and a `status: 503` answers 503 `unavailable`,
+  each with the message (truncated). Any other throw is a 502 `upstream` with the message (truncated).
 
 Write and spend actions go through pending and approval first, then the same adapter call, exactly like MCP tools.
 
