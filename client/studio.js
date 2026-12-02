@@ -16,14 +16,20 @@ function shapeOf(t) {
   return SHAPES.includes(id) ? id : null;
 }
 
+// "Remove the background" in a clause that says not to ("don't remove the background", "remove the text and keep the
+// background") is not a removal request. Clauses split on and/but/then/or; a negation or keep word in the clause vetoes it.
+const REMOVE_BG = /\b(remove|delete|erase|clear|cut out|get rid of|take off|take out|drop)\b.*\b(background|backdrop)\b/;
+const CUT_SUBJECT = /\bcut out (the |this )?(subject|person|object)\b/;
+const BG_REMOVER = /\b(background|backdrop) (remover|removal)\b/;
+const NEGATED = /\b(don['\u2019]?t|do not|never|no|not|keep|stop)\b/;
+function asksToRemoveBackground(t) {
+  return t.split(/\b(?:and|but|then|or)\b/).some((c) => !NEGATED.test(c) && (REMOVE_BG.test(c) || CUT_SUBJECT.test(c) || BG_REMOVER.test(c)));
+}
+
 export function parseStudioCommand(text) {
   const t = String(text || '').toLowerCase().replace(/[.,!?]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!t || t.length > 80) return null;
-  if (
-    /\b(remove|delete|erase|clear|cut out|get rid of|take off|take out|drop)\b.*\b(background|backdrop)\b/.test(t)
-    || /\bcut out (the |this )?(subject|person|object)\b/.test(t)
-    || /\b(background|backdrop) (remover|removal)\b/.test(t)
-  ) return { cmd: 'removeBackground' };
+  if (asksToRemoveBackground(t)) return { cmd: 'removeBackground' };
   if (/\bcrop\b/.test(t)) return { cmd: 'crop', ratio: shapeOf(t) };
   return parseOcrCommand(t);
 }

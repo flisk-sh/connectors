@@ -6,6 +6,10 @@ describe('Studio phrase parser (ported from chat web/src/studio-commands.js)', (
     expect(parseStudioCommand(t)).toEqual({ cmd: 'removeBackground' });
   });
 
+  test.each(["don't remove the background", 'do not remove the background', 'never remove the background', 'remove the text and keep the background', 'remove the text but keep the background', 'stop, do not remove the backdrop'])('%p is not a background removal', (t) => {
+    expect(parseStudioCommand(t)?.cmd).not.toBe('removeBackground');
+  });
+
   test.each([
     ['crop to square', '1:1'],
     ['crop this to 16:9', '16:9'],
