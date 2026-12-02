@@ -40,9 +40,16 @@ describe('find_place', () => {
   test('a Russian spelling is aliased and the biggest match wins', async () => {
     const s = stub({ [GEO]: () => ({ results: [kyivVillage, kyiv] }) });
     const place = await call({ action: 'find_place', args: { name: 'Киев' }, env, fetch: s.fetch });
-    expect(place).toEqual({ name: 'Київ', country: 'Ukraine', latitude: 50.45, longitude: 30.52, population: 2950000 });
+    expect(place).toEqual({ name: 'Київ', admin1: '', country: 'Ukraine', latitude: 50.45, longitude: 30.52, population: 2950000 });
     expect(s.urls.some((u) => u.url.includes(`name=${encodeURIComponent('Київ')}`))).toBe(true);
     expect(s.urls.every((u) => u.url.includes('language=uk'))).toBe(true);
+  });
+
+  test('the region (admin1) comes back so two places of one name can be told apart', async () => {
+    const bled = { name: 'Bled', admin1: 'Municipality of Bled', country: 'Slovenia', country_code: 'SI', latitude: 46.37, longitude: 14.12, population: 5181 };
+    const s = stub({ [GEO]: () => ({ results: [bled] }) });
+    const place = await call({ action: 'find_place', args: { name: 'Bled' }, env, fetch: s.fetch });
+    expect(place.admin1).toBe('Municipality of Bled');
   });
 
   test('a Latin name asks in English', async () => {

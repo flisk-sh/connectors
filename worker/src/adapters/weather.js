@@ -109,6 +109,8 @@ export async function findPlace(args, { fetch: fetchImpl, env }) {
   return {
     name: String(best.name || ''),
     country: String(best.country || ''),
+    // The region (admin1) tells two places of one name apart ("Bled, Municipality of Bled, Slovenia"). Chat showed it before the port.
+    admin1: String(best.admin1 || ''),
     latitude: best.latitude,
     longitude: best.longitude,
     population: num(best.population),

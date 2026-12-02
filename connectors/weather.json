@@ -9,7 +9,7 @@
     {
       "id": "find_place",
       "title": "Find a place",
-      "does": "Finds the most populous place whose name matches (Open-Meteo geocoding). Russian spellings of Ukrainian cities are mapped. Returns the name, country, latitude, longitude and population, or null when no place matches the minimum population.",
+      "does": "Finds the most populous place whose name matches (Open-Meteo geocoding). Russian spellings of Ukrainian cities are mapped. Returns the name, region (admin1, may be empty), country, latitude, longitude and population, or null when no place matches the minimum population.",
       "access": "read",
       "http": "GET https://geocoding-api.open-meteo.com/v1/search?name={name}&count=10",
       "input": {
