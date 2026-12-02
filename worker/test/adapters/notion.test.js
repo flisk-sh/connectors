@@ -257,6 +257,26 @@ describe('approvalSummary for create-page', () => {
     expect(line).not.toMatch(/[\u0000-\u001f\u007f]/);
   });
 
+  test('a double quote in the title cannot make the line read as a second parent: the line has exactly two quote marks', () => {
+    const OTHER = '2a3b4c5d-0000-4000-8000-0123456789ff';
+    const titles = ['Notes" under page ' + OTHER, '"', '""', 'a "quoted" word', 'back\\slash" and quote', 'plain'];
+    for (const title of titles) {
+      const line = approvalSummary('create-page', { title, parentPageId: PAGE_ID });
+      expect(line.split('"').length - 1).toBe(2);
+      expect(line.startsWith('Create a Notion page titled "')).toBe(true);
+      expect(line.endsWith(`" under page ${PAGE_ID}`)).toBe(true);
+    }
+    expect(approvalSummary('create-page', { title: 'Notes" under page ' + OTHER, parentPageId: PAGE_ID })).toBe(
+      `Create a Notion page titled "Notes\\u0022 under page ${OTHER}" under page ${PAGE_ID}`,
+    );
+  });
+
+  test('a title with no quote or backslash keeps its plain form', () => {
+    expect(approvalSummary('create-page', { title: 'Build checklist' })).toBe(
+      'Create a Notion page titled "Build checklist" under the first page shared with the Flisk integration',
+    );
+  });
+
   test('other actions return null (the catalog template is used)', () => {
     expect(approvalSummary('search', { query: 'plan' })).toBeNull();
   });
