@@ -199,6 +199,19 @@ describe('helpers', () => {
 // The approval line the gateway stores on a pending create-page (ADR 0110). Pure: no fetch. A bad request throws 400 here.
 // The HTTP-like status a thrown error carries, or null when nothing throws.
 const statusOf = (fn) => { try { fn(); return null; } catch (err) { return err.status ?? -1; } };
+// The title the person approves must be the title Notion receives: control characters are spaces in both, never dropped from one.
+describe('create-page title: approved line and executed title match', () => {
+  const raw = 'Plan\u0007\u001b[2J done';
+  test('the summary and the /pages body carry the same title', async () => {
+    const line = approvalSummary('create-page', { title: raw, parentPageId: PAGE_ID });
+    expect(line).toBe(`Create a Notion page titled "Plan  [2J done" under page ${PAGE_ID}`);
+    const s = stub({ '/pages': () => ({ id: 'new3', url: null }) });
+    const out = await call({ action: 'create-page', args: { title: raw, parentPageId: PAGE_ID }, env, fetch: s.fetch, token });
+    expect(out.title).toBe('Plan  [2J done');
+    expect(s.calls[0].body.properties.title.title[0].text.content).toBe('Plan  [2J done');
+  });
+});
+
 describe('approvalSummary for create-page', () => {
   test('a valid create names the title and the parent page', () => {
     expect(approvalSummary('create-page', { title: 'Build checklist', parentPageId: PAGE_ID })).toBe(
