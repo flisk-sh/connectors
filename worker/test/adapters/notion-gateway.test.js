@@ -42,6 +42,17 @@ describe('notion through the gateway', () => {
     expect((await approved.json()).result.data).toMatchObject({ id: 'new1', title: 'Build checklist' });
   });
 
+  test('a create with the connector disabled is refused 503 at call time and never parked for approval', async () => {
+    const log = [];
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: notionFetch(log) });
+    await saveGrant(h.db, ENV, 'alice', 'notion', GRANT, NOW);
+    const res = await h.post('/api/call', { connector: 'notion', action: 'create-page', args: { title: 'Build checklist' } }, { auth: await appAuth(['write']), env: ENV });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'unavailable', message: 'Notion is not enabled yet' });
+    expect(log.length).toBe(0);
+    expect((await h.db.prepare('SELECT COUNT(*) AS n FROM pending').first()).n).toBe(0);
+  });
+
   test('a create without the write scope is refused 403 and never sent', async () => {
     const log = [];
     const h = harness({ catalog: createCatalog(CATALOG), fetch: notionFetch(log) });

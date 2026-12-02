@@ -450,6 +450,9 @@ export async function runCall(ctx, claims, connector, action, args) {
     throw err;
   }
   // Refused up front, the same as a read: nobody is asked to approve a call that cannot run (it would burn the pending row).
+  // A connector that is not enabled yet (its adapter's gate, e.g. NOTION_ENABLED) answers 503 now, before anything is parked.
+  const disabled = adapterDisabledReason(connector, ctx.env);
+  if (disabled) return { status: 503, body: { error: 'unavailable', message: disabled } };
   const refused = await connectionRefusal(ctx, desc, cap, claims.login);
   if (refused) return refusedBody(refused);
   // The adapter's normalized args are what is stored, hashed and later run, so the approval matches the call.
@@ -479,6 +482,13 @@ async function insertPending(db, [id, login, app, connector, action, argsJson, a
       .bind(id, login, app, connector, action, argsJson, argsHash, created, 'waiting')
       .run();
   }
+}
+
+// The reason an adapter's connector is not enabled (its env gate is closed), or null. The adapter decides; the gateway only asks.
+function adapterDisabledReason(connector, env) {
+  const adapter = adapterOf(connector);
+  if (!adapter || typeof adapter.disabledReason !== 'function') return null;
+  return adapter.disabledReason(env) ?? null;
 }
 
 // The adapter's approval line for a write or spend, or null (then the catalog's summary template is used). It may throw a 400 for bad args (see approvalSummary in the adapter).
