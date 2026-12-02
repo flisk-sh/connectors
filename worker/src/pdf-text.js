@@ -119,6 +119,8 @@ function btBlocks(content) {
   return blocks.length ? blocks : [content];
 }
 
+const TJ_NUMBER_RE = /[+-]?(?:\d+\.?\d*|\.\d+)/y;
+
 // Extracts readable text tokens from BT ... ET content stream blocks.
 function textFromStream(content) {
   const lines = [];
@@ -127,9 +129,23 @@ function textFromStream(content) {
     if (!/\b(?:Tj|TJ|['"])\b|\)\s*['"]/.test(blk)) continue;
     let cur = '';
     let noMoreGt = false;
+    let inArray = false;
     for (let i = 0; i < blk.length; i++) {
       const ch = blk[i];
-      if (ch === '(') {
+      if (ch === '[') {
+        inArray = true;
+      } else if (ch === ']') {
+        inArray = false;
+      } else if (inArray && (ch === '-' || ch === '.' || (ch >= '0' && ch <= '9'))) {
+        // A kerning number inside a TJ array. Below -200 (thousandths of text space) it is a word space (TeX,
+        // office exporters); a small one is glyph spacing and adds nothing.
+        TJ_NUMBER_RE.lastIndex = i;
+        const num = TJ_NUMBER_RE.exec(blk);
+        if (num) {
+          if (parseFloat(num[0]) < -200 && cur && !/\s$/.test(cur)) cur += ' ';
+          i = TJ_NUMBER_RE.lastIndex - 1;
+        }
+      } else if (ch === '(') {
         let depth = 1, raw = '';
         for (i++; i < blk.length && depth > 0; i++) {
           const c = blk[i];
