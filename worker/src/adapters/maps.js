@@ -72,7 +72,8 @@ export async function mcpCall(fetchImpl, base, tool, args) {
     }
   }
   const out = j && j.result;
-  if (!out) throw upstream(str(j && j.error && j.error.message, 100) || 'no result');
+  // maps.flisk.si's error text is its own data: it is never passed on (a JSON-RPC error may carry any words), only a fixed phrase.
+  if (!out) throw upstream(j && j.error ? 'upstream returned an error' : 'no result');
   const text = (out.content || []).filter((c) => c && c.type === 'text').map((c) => c.text).join('\n');
   if (out.isError) return { notice: text.slice(0, 300) || 'nothing found' };
   let data = out.structuredContent;
@@ -216,9 +217,10 @@ async function dayOut(input, ctx) {
   const d = await r.json().catch(() => null);
   // 400, 404 and 422 are the caller's input (an unknown place, a bad parameter): the upstream message goes back as a 400.
   // Any other non-2xx is the upstream failing, so it stays a 502.
-  if (!r.ok && [400, 404, 422].includes(r.status)) throw badInput(str(d && d.error, 200) || 'maps.flisk.si refused the request');
+  // The upstream text is not passed on (it is untrusted, and is not wrapped): the caller gets a fixed phrase.
+  if (!r.ok && [400, 404, 422].includes(r.status)) throw badInput('maps.flisk.si refused the request');
   if (r.status === 429) throw upstreamFailure(r, 'HTTP 429');
-  if (!r.ok) throw upstream(d && d.error ? `maps.flisk.si: ${str(d.error, 200)}` : 'maps.flisk.si did not answer');
+  if (!r.ok) throw upstream('maps.flisk.si answered with an error');
   if (!d || !Array.isArray(d.places)) throw upstream('maps.flisk.si sent no places');
 
   return {
