@@ -18,3 +18,8 @@ test('an arg cut at 80 keeps an emoji whole, as the adapter path does', () => {
   expect(line).toBe('Publish ' + 'a'.repeat(79) + '🍰');
   expect(line).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
 });
+
+test('bidi overrides and zero-width characters in an arg become spaces', () => {
+  const cap = { summary: 'Run {command}' };
+  expect(summaryOf(cap, { command: 'echo‮ evil​⁦x⁩' })).toBe('Run echo  evil  x ');
+});
