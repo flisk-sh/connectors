@@ -4,14 +4,16 @@
 //
 //   POST /connect/<name>/start            form t (manage) + return: 302 to login's /start with connect=<connect>
 //                                         and return=<this origin>/connect/<name>/done?s=<state>
-//   POST /connect/<name>/done?s=<state>  login's form post: field flisk_<connect>_grant (must start with t1.).
+//   POST /connect/<name>/done?s=<state>  login's form post: field flisk_<connect>_grant (must start with t1.) and
+//                                         field flisk_token (an fa1 token signed with env.APP_SECRETS.login, app "login",
+//                                         naming the login that consented). The token's login must be the starter's login.
 //                                         Needs the state cookie set by start AND the same state. 303 to return.
 //
 // The state cookie is SameSite=None: login's form post back is cross-site and a Lax cookie would not be sent with it.
 
-import { timingSafeEqual } from './app-token.js';
+import { AppTokenError, timingSafeEqual, verifyAppToken } from './app-token.js';
 import { encodeUtf8 } from './base64url.js';
-import { NO_STORE, json } from './http.js';
+import { NO_STORE, appSecrets, json } from './http.js';
 import { connectStartForm, cookieName, cookieValue, pendingInfo, PENDING_SECONDS } from './oauth.js';
 import { openAt, sealAt, saveGrant } from './vault.js';
 
@@ -24,6 +26,18 @@ export function isLoginBrokered(desc) {
 
 // The form field login posts the grant in: flisk_<connect>_grant with dashes as underscores (thor -> flisk_thor_grant).
 export const grantField = (connect) => `flisk_${connect.replace(/-/g, '_')}_grant`;
+
+// The login that consented, from login's flisk_token. Only a token that login signed (app "login", not anon) counts. Any
+// other reading is null, and then the grant is not stored. With no login secret configured nothing verifies (fails closed).
+async function consentingLogin(env, deps, token) {
+  try {
+    const claims = await verifyAppToken(token, { secrets: appSecrets(env), now: deps.now() });
+    return claims.app === 'login' && !claims.anon ? claims.login : null;
+  } catch (err) {
+    if (err instanceof AppTokenError) return null;
+    throw err;
+  }
+}
 
 const setCookie = (name, value, age) => `${cookieName(name)}=${value}; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=${age}`;
 
@@ -53,7 +67,8 @@ export async function startLoginConnect(req, ctx, desc) {
   return new Response(null, { status: 302, headers });
 }
 
-// POST /connect/<name>/done: login's form post. Stores the grant under the login that started the connect.
+// POST /connect/<name>/done: login's form post. Stores the grant under the login that started the connect, and only when
+// login's token names that same login (a grant consented by another login is refused, not stored under the starter).
 export async function loginConnectDone(req, ctx, desc) {
   const { env, deps, db } = ctx;
   const url = new URL(req.url);
@@ -68,7 +83,8 @@ export async function loginConnectDone(req, ctx, desc) {
   headers.append('set-cookie', setCookie(desc.name, '', 0));
   const form = await req.formData().catch(() => null);
   const grant = String(form?.get(grantField(desc.connect)) || '');
-  if (!grant.startsWith('t1.')) {
+  const owner = await consentingLogin(env, deps, String(form?.get('flisk_token') || ''));
+  if (!grant.startsWith('t1.') || owner !== pending.login) {
     back.searchParams.set('connect_error', desc.name);
     headers.set('location', back.href);
     return new Response(null, { status: 303, headers });
