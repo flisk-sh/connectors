@@ -14,6 +14,7 @@ Every route is listed below. "App token" means `Authorization: App <fa1 token>` 
 
 | Route | Auth | What it does |
 | --- | --- | --- |
+| `GET /api/connections` | App token, `read`; guest allowed (kind `none` only) | Lists connectors with this user's status (`connected`, `needs_reconnect`, `not_connected`, `available`, `not_wired`, `not_available`). `not_wired` is a platform connector with no adapter: every action answers 501 (see Adapters). `not_available` is a connector whose enable flag is not `'true'` (google-drive: `GDRIVE_ENABLED`), or a platform connector whose `platformEnv` names are not all set to a value (github-app before `GITHUB_APP_ID` and `GITHUB_APP_KEY` are set); its connect start and callback answer 503 `unavailable` too (the same error code the gateway uses for adapter gates). |
 | `GET /api/connections` | App token, `read`; guest allowed (kind `none` only) | Lists connectors with this user's status (`connected`, `needs_reconnect`, `not_connected`, `available`, `not_wired`, `not_available`). `not_wired` is a platform connector with no adapter: every action answers 501 (see Adapters). `not_available` is a connector whose enable flag is not `'true'` (google-drive: `GDRIVE_ENABLED`); its connect start and callback answer 503 `unavailable` too (the same error code the gateway uses for adapter gates). |
 | `POST /api/call` | App token, scope by the action's `access` (`read`, `write` or `spend`); guest reads of kind `none` only | Body `{connector, action, args}`. Read answers 200 now; write or spend answers 202 with a pending id. |
 | `POST /api/pending/<id>/approve` | App token, `approve`, same login | Runs a pending call once. Expired (more than 10 minutes) or used: 410. |
@@ -186,6 +187,7 @@ A kind `none` connector with no adapter must write its GET as an absolute https 
 
 `connectors/weather.json` with `src/adapters/weather.js` is the worked example: `find_place` (geocode) and
 `forecast` (Open-Meteo), with its tests in `test/adapters/weather.test.js` and `test/transport.test.js`.
+`forecast` `days` takes 1 to 7 (default 7 when omitted or null). A number outside that range is clamped, not refused: 0 gives 1 day and 99 gives 7. Empty strings, booleans and arrays are refused 400.
 
 Tests for an adapter stub `fetch` and call `call()` directly, as `test/adapters/weather.test.js` does.
 

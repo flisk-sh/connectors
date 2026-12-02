@@ -6,6 +6,8 @@ import { parseOcrCommand } from './ocr.js';
 
 const WORDS = { one: 1, two: 2, three: 3, four: 4, nine: 9, sixteen: 16 };
 const SHAPES = ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2'];
+// Non-photo requests that mention "crop" (a question, a writing task, a how-to) are not a Studio crop.
+const NON_PHOTO = /(?:^(?:what|why|how|when|where|who)\b)|\b(?:write|story|poem|essay|caption|ideas?|tips?|guide|tutorial|explain|describe|build|website|clone|script)\b/;
 
 // "16:9", "16x9", "16 by 9", "sixteen to nine", or "square".
 function shapeOf(t) {
@@ -30,6 +32,6 @@ export function parseStudioCommand(text) {
   const t = String(text || '').toLowerCase().replace(/[.,!?]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!t || t.length > 80) return null;
   if (asksToRemoveBackground(t)) return { cmd: 'removeBackground' };
-  if (/\bcrop\b/.test(t)) return { cmd: 'crop', ratio: shapeOf(t) };
+  if (/\bcrop\b/.test(t) && !NON_PHOTO.test(t)) return { cmd: 'crop', ratio: shapeOf(t) };
   return parseOcrCommand(t);
 }
