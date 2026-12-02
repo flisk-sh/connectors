@@ -10,6 +10,8 @@ const FILES = 'https://www.googleapis.com/drive/v3/files';
 const MY_DRIVE = 'https://drive.google.com/drive/my-drive';
 const TIMEOUT_MS = 5000;
 const MAX_TEXT = 200;
+const MAX_FILES = 10;
+const MAX_BODY_BYTES = 1024 * 1024;
 const FIELDS = 'files(id,name,mimeType,webViewLink,modifiedTime)';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -35,6 +37,43 @@ export function toFile(f) {
   };
 }
 
+// Reads the upstream body up to MAX_BODY_BYTES. A bigger body is a 502 and is never read in full.
+async function readBounded(r) {
+  const declared = Number(r.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) throw fail(502, 'Google Drive response too large');
+  if (!r.body) return '';
+  const reader = r.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_BODY_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw fail(502, 'Google Drive response too large');
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    bytes.set(c, offset);
+    offset += c.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+// Parses a bounded body as JSON. Returns null when it is not JSON.
+async function readJson(r) {
+  try {
+    return JSON.parse(await readBounded(r));
+  } catch (e) {
+    if (e?.status) throw e;
+    return null;
+  }
+}
+
 // One GET on the Drive files endpoint. Throws an Error whose status tells the gateway what to do.
 async function driveGet(fetchImpl, token, params) {
   let r;
@@ -49,13 +88,13 @@ async function driveGet(fetchImpl, token, params) {
     throw fail(502, 'Google Drive unreachable');
   }
   if (r.ok) {
-    const j = await r.json().catch(() => null);
+    const j = await readJson(r);
     if (!j || typeof j !== 'object') throw fail(502, 'Google Drive gave no JSON');
     return j;
   }
   if (r.status === 401) throw fail(401, 'Google Drive refused the token');
   if (r.status === 403) {
-    const body = await r.json().catch(() => null);
+    const body = await readJson(r).catch(() => null);
     const reasons = Array.isArray(body?.error?.errors) ? body.error.errors.map((e) => e?.reason) : [];
     if (reasons.includes('insufficientPermissions')) throw fail(401, 'Google Drive needs a new grant');
     throw fail(502, 'Google Drive refused the request (HTTP 403)');
@@ -69,7 +108,7 @@ async function searchFiles(args, { fetch: fetchImpl, token }) {
   const q = `fullText contains '${escapeQ(query)}' and trashed = false`;
   const j = await driveGet(fetchImpl, token, new URLSearchParams({ q, fields: FIELDS, pageSize: '10' }));
   const files = Array.isArray(j.files) ? j.files : [];
-  return { files: files.map(toFile) };
+  return { files: files.slice(0, MAX_FILES).map(toFile) };
 }
 
 async function openFile(args, { fetch: fetchImpl, token }) {
