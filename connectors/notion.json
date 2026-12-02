@@ -33,6 +33,7 @@
       "does": "Creates a page with the given title under a parent page the person shared with the Flisk integration (the first shared page when no parent is given). Needs an approved pending action before it runs.",
       "access": "write",
       "http": "POST /v1/pages",
+      "summary": "Create a Notion page titled {title}",
       "input": {
         "title": "the page title, 1 to 200 characters",
         "parentPageId": "optional, the id of a page shared with the integration"

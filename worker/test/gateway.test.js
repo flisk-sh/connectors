@@ -1,7 +1,7 @@
 // Gateway: mutation refusal, write -> pending -> approve (once, then 410), MCP tools, refresh on 401 and on expiry.
 import { describe, expect, test } from 'bun:test';
 import { DESC, NAME, NOW, appAuth, createUpstream, harness } from './support.js';
-import { claimRefresh, saveGrant } from '../src/vault.js';
+import { claimRefresh, markNeedsReconnect, saveGrant } from '../src/vault.js';
 import { createLimiter } from '../src/rate-limit.js';
 import { ENV } from './support.js';
 import { createCatalog } from '../src/catalog.js';
@@ -80,6 +80,34 @@ describe('write -> pending -> approve', () => {
     const second = await h.post(`/api/pending/${pending.id}/approve`, {}, { auth: approver });
     expect(second.status).toBe(410);
     expect(toolCallCount(up, 'remove_item')).toBe(1);
+  });
+
+  test('a write without a connection is 409 not_connected up front: no pending row, nothing to approve', async () => {
+    const up = createUpstream();
+    const h = harness({ fetch: up.fetch });
+    const res = await h.post(
+      '/api/call',
+      { connector: NAME, action: 'items_remove', args: { id: 7, reason: 'dup' } },
+      { auth: await appAuth(['write']) },
+    );
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe('not_connected');
+    expect((await h.db.prepare('SELECT COUNT(*) AS n FROM pending').first()).n).toBe(0);
+    expect(up.state.toolCalls.length).toBe(0);
+  });
+
+  test('a write on a connection that needs reconnect is 409 needs_reconnect up front, with no pending row', async () => {
+    const h = harness({ fetch: createUpstream().fetch });
+    await seeded(h);
+    await markNeedsReconnect(h.db, 'alice', NAME, 'revoked', NOW);
+    const res = await h.post(
+      '/api/call',
+      { connector: NAME, action: 'items_remove', args: { id: 7, reason: 'dup' } },
+      { auth: await appAuth(['write']) },
+    );
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe('needs_reconnect');
+    expect((await h.db.prepare('SELECT COUNT(*) AS n FROM pending').first()).n).toBe(0);
   });
 
   test('a write needs the write scope; approve needs the approve scope and the same login', async () => {

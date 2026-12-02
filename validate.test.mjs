@@ -135,3 +135,25 @@ test('the README commerce row counts the actions in commerce.json and names the 
   assert.match(row, new RegExp(`\\|\\s*${count} \\(`));
   assert.match(row, /product_publish.*product_update.*501/);
 });
+
+// Chat's copy of studio (capabilities/studio.json) used the ids photo-editor and pdf-tools, so chat's calls to the gateway got 404.
+import { studioCopyProblems } from './studio-copy.mjs';
+const gatewayStudio = JSON.parse(readFileSync(new URL('./connectors/studio.json', import.meta.url), 'utf8'));
+const chatStudio = (ids) => ({
+  service: 'studio', origin: 'https://studio.flisk.si', auth: 'none',
+  capabilities: [
+    { id: ids[0], title: 'Photo editor', link: 'https://studio.flisk.si/#editor' },
+    { id: ids[1], title: 'PDF tools', link: 'https://studio.flisk.si/#merge' },
+  ],
+});
+test('chat and the gateway agree on the studio action ids and links', () => assert.deepEqual(studioCopyProblems(chatStudio(['open_editor', 'open_pdf_tools']), gatewayStudio), []));
+test('chat copy with its own ids (photo-editor, pdf-tools) is refused', () => {
+  const found = studioCopyProblems(chatStudio(['photo-editor', 'pdf-tools']), gatewayStudio);
+  assert.ok(found.some((p) => /photo-editor is not a studio gateway action/.test(p)));
+  assert.ok(found.some((p) => /gateway action open_editor is missing from chat/.test(p)));
+});
+test('a chat link that differs from the adapter link is refused', () => {
+  const chat = chatStudio(['open_editor', 'open_pdf_tools']);
+  chat.capabilities[1].link = 'https://studio.flisk.si/#pdf';
+  assert.equal(studioCopyProblems(chat, gatewayStudio).length, 1);
+});
