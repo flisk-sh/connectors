@@ -32,8 +32,13 @@ const unconfirmed = () => Object.assign(new Error(UNCONFIRMED), { status: 501, b
 // The line a person reads before approving a cart write (stored on the pending record). Pure: it checks the args the way the call
 // does and throws 400 for bad args, so a request Thor would refuse is never parked for approval. Other actions use the catalog's template.
 export function approvalSummary(action, args) {
-  if (action !== 'cart_add_line') return null;
   const input = args && typeof args === 'object' ? args : {};
+  if (action === 'cart_create') {
+    if (input.marketId === undefined) return null;
+    if (!idOk(input.marketId)) throw bad(BAD_REQUEST);
+    return `Create a new empty cart for market ${input.marketId} on the shop's Thor store`;
+  }
+  if (action !== 'cart_add_line') return null;
   const q = input.quantity;
   if (!idOk(input.cartId) || !idOk(input.variantId) || !Number.isSafeInteger(q) || q < 1 || q > THOR_QUANTITY_MAX) {
     throw bad(BAD_REQUEST);
