@@ -10,3 +10,11 @@ test('newlines and other control characters in an arg become spaces', () => {
 test('plain args are unchanged and missing args show as ?', () => {
   expect(summaryOf({ summary: 'Add {quantity} of {variantId}' }, { quantity: 2 })).toBe('Add 2 of ?');
 });
+
+// An arg is cut to 80 characters by code point: an emoji on the 80th unit must not leave a lone high surrogate.
+test('an arg cut at 80 keeps an emoji whole, as the adapter path does', () => {
+  const title = 'a'.repeat(79) + '🍰';
+  const line = summaryOf({ summary: 'Publish {title}' }, { title });
+  expect(line).toBe('Publish ' + 'a'.repeat(79) + '🍰');
+  expect(line).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+});

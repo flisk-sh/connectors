@@ -292,14 +292,17 @@ const guestMayRun = (desc, cap) => desc.kind === 'none' && cap.access === 'read'
 
 // A readable line for the person who approves a write or spend: the capability's summary template with {name} filled from the args.
 // Args are the caller's own text, so each value is cut short; a missing value shows as "?". Null when the capability has no template.
+// Cuts are by code point (Array.from), never by UTF-16 unit, so an emoji on the cut is not left as a lone surrogate.
 export function summaryOf(cap, input) {
   if (typeof cap.summary !== 'string' || !cap.summary) return null;
   const line = cap.summary.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, key) => {
     const v = input[key];
     // Control characters become spaces, so an arg cannot break the approval line in two.
-    return v === undefined || v === null || typeof v === 'object' ? '?' : String(v).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 80);
+    return v === undefined || v === null || typeof v === 'object'
+      ? '?'
+      : Array.from(String(v).replace(/[\u0000-\u001f\u007f]/g, ' ')).slice(0, 80).join('');
   });
-  return line.slice(0, 300);
+  return Array.from(line).slice(0, 300).join('');
 }
 
 // A 429 when a RATE_LIMITED connector's call is over its per-IP or per-app limit for this minute; null otherwise.
