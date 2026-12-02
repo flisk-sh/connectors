@@ -27,7 +27,10 @@ const NO_CONTROL = /^[^\u0000-\u001f\u007f]+$/;
 const charCount = (v) => Array.from(v).length;
 export const idOk = (v) => typeof v === 'string' && charCount(v) >= 1 && charCount(v) <= 200 && NO_CONTROL.test(v);
 export const cursorOk = (v) => typeof v === 'string' && charCount(v) >= 1 && charCount(v) <= 500 && NO_CONTROL.test(v);
-const clip = (s, n) => String(s ?? '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+// Upstream text is shown to a person or a model, so the characters gateway.js's approval-line sanitizer removes (C0 and C1 controls,
+// zero-width marks, bidi overrides and isolates, line separators, BOM) become spaces here too: a reversed or spoofed name cannot get through.
+const UNSAFE_TEXT_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2028\u2029\u2060\u2066-\u2069\ufeff]/g;
+const clip = (s, n) => String(s ?? '').replace(UNSAFE_TEXT_CHARS, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 const https = (u) => {
   try {
     const x = new URL(String(u));
