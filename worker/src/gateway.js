@@ -176,6 +176,12 @@ async function runAdapter(ctx, desc, cap, login, input, { force = false } = {}) 
     if (status === 501) return { status: 501, body: { error: 'not_wired', message: String(err.message).slice(0, 200) } };
     if (status === 503) return { status: 503, body: { error: 'unavailable', message: String(err.message).slice(0, 200) } };
     if (status === 504) return { status: 504, body: { error: 'timeout', message: String(err.message).slice(0, 200) } };
+    // An upstream rate limit passes through as a 429 with its retry-after, the same as the generic GET transport does.
+    if (status === 429) {
+      const retryAfter = typeof err.retryAfter === 'string' ? err.retryAfter : '';
+      const headers = retryAfter ? { 'retry-after': retryAfter } : undefined;
+      return { status: 429, body: { error: 'upstream', message: String(err.message).slice(0, 200) }, headers };
+    }
     return { status: 502, body: { error: 'upstream', message: String((err && err.message) || 'adapter failed').slice(0, 200) } };
   }
 }
