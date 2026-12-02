@@ -176,6 +176,48 @@ describe('the shared helpers', () => {
   });
 });
 
+describe('product publish and update (501 until Thor confirms its write API)', () => {
+  const stubCall = (action, args, token = GRANT) => {
+    const p = proxy(() => reply({}));
+    return { p, run: () => call({ action, args, token, fetch: p.fetch }) };
+  };
+
+  test('product_publish answers 501 thor_write_api_unconfirmed and never calls Thor', async () => {
+    const { p, run } = stubCall('product_publish', { handle: 'wax-candle', title: 'Wax Candle', description: 'Soy wax', status: 'draft' });
+    const err = await run().catch((e) => e);
+    expect(err.status).toBe(501);
+    expect(err.body).toEqual({ error: 'thor_write_api_unconfirmed' });
+    expect(p.calls.length).toBe(0);
+  });
+
+  test('product_update answers 501 thor_write_api_unconfirmed and never calls Thor', async () => {
+    const { p, run } = stubCall('product_update', { id: 'p1', title: 'Wax Candle 2' });
+    const err = await run().catch((e) => e);
+    expect(err.status).toBe(501);
+    expect(err.body).toEqual({ error: 'thor_write_api_unconfirmed' });
+    expect(p.calls.length).toBe(0);
+  });
+
+  test('the 501 does not depend on a grant: a stub with no token is still 501, not a connection error', async () => {
+    const { p, run } = stubCall('product_publish', { title: 'x' }, null);
+    await expect(run()).rejects.toMatchObject({ status: 501 });
+    expect(p.calls.length).toBe(0);
+  });
+
+  test('a publish or update waits for the owner approval: the pending summary names the product, and nothing is sent', async () => {
+    const p = proxy(() => reply({}));
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: p.fetch });
+    const res = await h.post('/api/call', { connector: 'commerce', action: 'product_publish', args: { handle: 'wax-candle', title: 'Wax Candle', status: 'draft' } }, { auth: await appAuth(['read', 'write']) });
+    expect(res.status).toBe(202);
+    const body = await res.json();
+    expect(body.pending.summary).toBe("Publish product Wax Candle to the shop's Thor store");
+    expect(p.calls.length).toBe(0);
+    const up = await h.post('/api/call', { connector: 'commerce', action: 'product_update', args: { id: 'p1', title: 'New' } }, { auth: await appAuth(['read', 'write']) });
+    expect(up.status).toBe(202);
+    expect((await up.json()).pending.summary).toBe("Update product p1 on the shop's Thor store");
+  });
+});
+
 describe('through the gateway', () => {
   test('a cart write without an approval is a pending answer and nothing is sent to Thor', async () => {
     const p = proxy(() => reply({}));

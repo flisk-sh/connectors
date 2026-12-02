@@ -8,11 +8,15 @@
 // platformEnv (GITHUB_APP_ID, GITHUB_APP_KEY). Nothing is returned that is a secret.
 
 const API = 'https://api.github.com';
+import { getAutoRepo, setAutoRepo } from '../auto-repos.js';
+
 const enc = new TextEncoder();
 const EVENTS = ['COMMENT', 'APPROVE', 'REQUEST_CHANGES'];
 const BODY_MAX = 65536;
 const DIFF_MAX = 200_000;
 const WRITE = new Set(['write', 'maintain', 'admin']);
+// "auto on|off" is for people who can manage the repo, not every writer.
+const MANAGE = new Set(['maintain', 'admin']);
 // The comment that asks for a review (chat's TRIGGER, unchanged): "@flisk-chat review", "review run", "auto on|off".
 const TRIGGER = /(?:^|[\s(])@(?:flisk-chat|chat)\b[^\n]*?\b(review(?:\s+run)?|auto\s+(?:on|off))\b/i;
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
@@ -122,8 +126,9 @@ function target(input) {
 }
 
 // The gateway calls this for an approved write or a catalog read. token is null for kind platform, and env holds only
-// platformEnv names. The webhook route calls it with action handle_webhook.
-export async function call({ action, args, env, fetch: fetchImpl }) {
+// platformEnv names. The webhook route calls it with action handle_webhook and db (the D1 binding, env.DB); db is given
+// only on that path, never through platformEnv.
+export async function call({ action, args, env, fetch: fetchImpl, db }) {
   const input = args && typeof args === 'object' ? args : {};
   if (action === 'post_pr_review') {
     const t = target(input);
@@ -157,15 +162,18 @@ export async function call({ action, args, env, fetch: fetchImpl }) {
     const d = await res.json().catch(() => ({}));
     return { permission: typeof d.permission === 'string' ? d.permission : 'none' };
   }
-  if (action === 'handle_webhook') return handleWebhook({ event: input.event, payload: input.payload, env, fetchImpl });
+  if (action === 'handle_webhook') return handleWebhook({ event: input.event, payload: input.payload, env, fetchImpl, db });
   throw badInput(`unknown github-app action: ${action}`);
 }
 
-// The webhook intake (ADR 0102). The route has checked the signature already. Decides whether a delivery asks for a review.
-// Returns {ignored: reason} or {accepted: command, repo, number, installation, sender, private, run}. It posts nothing.
-// The write-access check on the sender uses the installation token. Auto reviews (pull_request events, "auto on|off")
-// need the auto_repos store, which is not ported yet, so they are ignored here with that reason.
-export async function handleWebhook({ event, payload, env, fetchImpl }) {
+// The webhook intake (ADR 0102). The route has checked the signature already. Decides whether a delivery asks for a review,
+// turns automatic reviews on or off for a repo, or notes that a pull request would be auto-reviewed.
+// Returns {ignored: reason}; {accepted: command, repo, number, installation, sender, private, run} for a review command;
+// {auto: 'on'|'off', repo, sender} once the auto_repos row is written; or {queued: false, reason, repo} for a pull request
+// in a repo where auto is on. It never posts a review: automatic posting waits for the ruling in ADR 0102.
+// db is the D1 binding (env.DB). Without it, auto commands and pull requests are ignored.
+export async function handleWebhook({ event, payload, env, fetchImpl, db }) {
+  if (event === 'pull_request') return pullRequestEvent(payload, db);
   if (event !== 'issue_comment') return { ignored: 'event not handled' };
   const c = payload && typeof payload === 'object' ? payload : {};
   if (c.action !== 'created') return { ignored: 'not a new comment' };
@@ -175,7 +183,8 @@ export async function handleWebhook({ event, payload, env, fetchImpl }) {
   const m = TRIGGER.exec(String(c.comment.body || ''));
   const command = m ? m[1].toLowerCase().replace(/\s+/, ' ') : '';
   if (!command) return { ignored: 'no review command' };
-  if (command.startsWith('auto')) return { ignored: 'auto reviews need the auto_repos store, not ported yet' };
+  const auto = command.startsWith('auto');
+  if (auto && !db) return { ignored: 'auto_repos store is not bound' };
   const installation = c.installation?.id;
   const repo = c.repository?.full_name;
   const sender = c.comment.user?.login;
@@ -185,6 +194,24 @@ export async function handleWebhook({ event, payload, env, fetchImpl }) {
   const token = await installationToken(env, installation, fetchImpl);
   const res = await ghGet(fetchImpl, token, `/repos/${repo}/collaborators/${encodeURIComponent(sender)}/permission`);
   const perm = res.ok ? (await res.json().catch(() => ({}))).permission : 'none';
+  if (auto) {
+    if (!MANAGE.has(perm)) return { ignored: 'auto needs admin or maintain' };
+    const on = command === 'auto on';
+    await setAutoRepo(db, { repo, login: sender, on });
+    return { auto: on ? 'on' : 'off', repo, sender };
+  }
   if (!WRITE.has(perm)) return { ignored: 'no write access' };
   return { accepted: command, repo, number, installation, sender, private: !!c.repository.private, run: command === 'review run' };
+}
+
+// A pull request event. Only opened, reopened, synchronize and ready_for_review matter. Where auto is on, the review is not
+// queued: posting it automatically waits for the ruling in ADR 0102.
+async function pullRequestEvent(payload, db) {
+  const p = payload && typeof payload === 'object' ? payload : {};
+  if (!['opened', 'reopened', 'synchronize', 'ready_for_review'].includes(p.action)) return { ignored: 'event not handled' };
+  const repo = p.repository?.full_name;
+  if (!validRepo(repo)) return { ignored: 'no repository' };
+  if (!db) return { ignored: 'auto_repos store is not bound' };
+  if (!(await getAutoRepo(db, repo))) return { ignored: 'auto is off for this repo' };
+  return { queued: false, reason: 'auto posting waits for the ruling in ADR 0102', repo };
 }

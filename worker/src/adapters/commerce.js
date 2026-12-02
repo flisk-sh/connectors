@@ -23,7 +23,14 @@ function settle(out) {
   throw Object.assign(new Error(out.error), { status: 502 });
 }
 
+// Product publish and update (ADR 0106, Decision: product publish shape). Thor's write API is not confirmed, so these never call Thor:
+// they answer 501 with the reason. The gateway runs them only after the shop owner's approval (the pending action).
+export const UNCONFIRMED = 'thor_write_api_unconfirmed';
+const STUBS = new Set(['product_publish', 'product_update']);
+const unconfirmed = () => Object.assign(new Error(UNCONFIRMED), { status: 501, body: { error: UNCONFIRMED } });
+
 export async function call({ action, args, token, fetch: fetchImpl }) {
+  if (STUBS.has(action)) throw unconfirmed();
   const input = args && typeof args === 'object' ? args : {};
   const run = ACTIONS[action];
   if (!run) throw bad(`unknown commerce action: ${action}`);

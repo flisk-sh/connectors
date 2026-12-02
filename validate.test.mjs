@@ -94,3 +94,21 @@ test('a commerce write needs a summary template for the approver', () => {
   assert.deepEqual(problems('commerce.json', commerce({ id: 'cart_create', access: 'write', summary: 'Create a cart', http: 'POST /storefront/graphql', graphql: true, input: { operation: 'CartCreate' } })), []);
   assert.equal(problems('commerce.json', commerce({ id: 'cart_create', access: 'write', http: 'POST /storefront/graphql', graphql: true, input: { operation: 'CartCreate' } })).length, 1);
 });
+
+// Product publish and update (ADR 0106, Decision: product publish shape): write capabilities with a readable summary, and refused without one.
+const commerceFile = JSON.parse(readFileSync(new URL('connectors/commerce.json', import.meta.url), 'utf8'));
+test('product_publish and product_update are accepted write capabilities with a summary', () => {
+  assert.deepEqual(problems('commerce.json', commerceFile), []);
+  for (const id of ['product_publish', 'product_update']) {
+    const cap = commerceFile.capabilities.find((c) => c.id === id);
+    assert.ok(cap, id);
+    assert.equal(cap.access, 'write');
+    assert.equal(typeof cap.summary, 'string');
+  }
+});
+test('a product update without a summary is refused', () => {
+  assert.equal(problems('commerce.json', commerce({ id: 'product_update', access: 'write', http: 'POST /storefront/graphql', graphql: true, input: { operation: 'ProductUpdate' } })).length, 1);
+});
+test('a product publish that is not access write is refused', () => {
+  assert.equal(problems('commerce.json', commerce({ id: 'product_publish', access: 'read', summary: 'Publish', http: 'POST /storefront/graphql', graphql: true, input: { operation: 'ProductGrid' } })).length, 1);
+});

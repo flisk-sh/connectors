@@ -91,3 +91,13 @@ Only after migration steps 3 to 7 have run for a week with no gateway errors:
 - `src/connector-grants.js` (the `connector_grants` store; `commerce` is refused there today, so no storefront rows exist). Drop the D1 table `connector_grants` in a later migration. Keep the `thor` rows until the admin-connector ADR moves them.
 - The `publicThorSource` and `thorSource` fallbacks in `src/shop-source.js` (and `src/shop-route.js` source choice) once the gateway path serves every shop read. The rendering and the `moneyText` tests move with them.
 - Everything in the "Deleted from chat at the end" list above still applies.
+
+## Decision: product publish shape
+
+Shop owners publish and update products on their Thor store from connectors. The shape is decided here; the Thor write API is not.
+
+- Capabilities. `product_publish` (new product) and `product_update` (existing product) in `connectors/commerce.json`, both access `write`. Inputs are concrete: `handle`, `title`, `description`, `status` (draft or active), and `id` for an update. Each has a summary template (`Publish product {title} to the shop's Thor store`, `Update product {id} on the shop's Thor store`) so the approval line reads as one sentence.
+- Writes go through the pending path. A `write` never runs on the call. The gateway stores a pending row with the summary and runs the adapter only after an approve (ADR 0005). Nothing in this decision bypasses that.
+- The pending action is the shop owner's publish approval, scoped per shop store. The owner approves the publish or update of a product on that shop's store; an approval for one store does not cover another store. This is the approval that ADR 0106 (Decision, write approval) left open for cart writes.
+- The Thor write API is unconfirmed. Thor has not confirmed the operation names or the mutation shapes, so `worker/src/adapters/commerce.js` answers both actions with HTTP 501 and body `{"error":"thor_write_api_unconfirmed"}`. The adapter never calls Thor for them. The operation names `ProductPublish` and `ProductUpdate` in the catalog are placeholders.
+- Follow-up when Thor confirms: replace the two stubs with real operations, keep the summary templates and the pending path, and add the eval cases. Until then an approved publish or update fails: `worker/src/gateway.js` maps an adapter error that is not 400 or 401 to a 502 `upstream` answer carrying the message `thor_write_api_unconfirmed`, and the pending row is marked failed. The 501 itself is seen at the adapter, not by the caller. Making the gateway pass the adapter's status through is a gateway change, outside this step.

@@ -32,6 +32,8 @@ export async function githubAppWebhook(req, ctx) {
       args: { event: req.headers.get('x-github-event') || '', payload },
       env: platformEnvOf(desc, env),
       fetch: deps.fetch,
+      // The D1 binding for the auto_repos store (ADR 0102). Only this call gets it, never platformEnv.
+      db: env.DB,
       token: null,
       login: null,
       connector: desc,

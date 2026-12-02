@@ -123,7 +123,7 @@ describe('handle_webhook intake', () => {
       [comment({ issue: { number: 12, state: 'closed', pull_request: { url: 'x' } } }), 'issue_comment', 'pull request is closed'],
       [comment({ comment: { body: '@flisk-chat review', user: { login: 'bot', type: 'Bot' } } }), 'issue_comment', 'bot comment'],
       [comment({ comment: { body: 'nice work, reviewers', user: { login: 'alice', type: 'User' } } }), 'issue_comment', 'no review command'],
-      [comment({ comment: { body: '@flisk-chat auto on', user: { login: 'alice', type: 'User' } } }), 'issue_comment', 'auto reviews need the auto_repos store, not ported yet'],
+      [comment({ comment: { body: '@flisk-chat auto on', user: { login: 'alice', type: 'User' } } }), 'issue_comment', 'auto_repos store is not bound'],
       [comment({ installation: undefined }), 'issue_comment', 'no App installation'],
     ];
     for (const [payload, event, reason] of cases) {
