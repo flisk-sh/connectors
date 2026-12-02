@@ -11,6 +11,7 @@
       "title": "Get a pull request diff",
       "does": "Reads the unified diff of one pull request as the GitHub App. The answer is cut to 200000 characters and says so when it is.",
       "access": "read",
+      "internal": true,
       "http": "GET /repos/{repo}/pulls/{number}",
       "input": {
         "installation": "the App installation id on the repository",
@@ -23,6 +24,7 @@
       "title": "Get a collaborator's permission",
       "does": "Reads what permission a GitHub login has on a repository as the GitHub App: admin, maintain, write, triage, read or none. The review bot uses it to decide whether a comment may ask for a review.",
       "access": "read",
+      "internal": true,
       "http": "GET /repos/{repo}/collaborators/{login}/permission",
       "input": {
         "installation": "the App installation id on the repository",
