@@ -90,7 +90,8 @@ async function searchMessages(args, { fetch: fetchImpl, token }) {
   const matches = Array.isArray(j.messages && j.messages.matches) ? j.messages.matches : [];
   return {
     messages: matches.map((m) => ({
-      text: typeof m.text === 'string' ? m.text.slice(0, MAX_SHOWN) : '',
+      // Cut by code point, not UTF-16 unit, so an emoji at the limit is never left as a lone surrogate.
+      text: typeof m.text === 'string' ? Array.from(m.text).slice(0, MAX_SHOWN).join('') : '',
       user: typeof m.username === 'string' ? m.username : typeof m.user === 'string' ? m.user : null,
       channel: m.channel && typeof m.channel.name === 'string' ? m.channel.name : null,
       ts: typeof m.ts === 'string' ? m.ts : null,
