@@ -32,3 +32,24 @@ describe('github-app public actions', () => {
     expect(rows.find((r) => r.name === 'github-app').actions).toBe(2);
   });
 });
+
+describe('github-app write docs match the gateway rule', () => {
+  const WRITES = GITHUB_APP.capabilities.filter((c) => c.access === 'write');
+
+  test('the two writes say they are internal, called only by the review pipeline, and that it is not built yet', () => {
+    expect(WRITES.map((c) => c.id)).toEqual(['post_pr_review', 'post_pr_comment']);
+    for (const c of WRITES) {
+      expect(c.does).toMatch(/internal only/i);
+      expect(c.does).toMatch(/review pipeline/i);
+      expect(c.does).toMatch(/not built yet/i);
+      expect(c.does).not.toMatch(/person approves|approved first|after approval/i);
+    }
+  });
+
+  test('the adapter header does not say the writes wait for a person to approve them', () => {
+    const src = readFileSync(new URL('../../src/adapters/github-app.js', import.meta.url), 'utf8');
+    expect(src).not.toMatch(/only after a person approves/i);
+    expect(src).toMatch(/internal only/i);
+    expect(src).toMatch(/review pipeline/i);
+  });
+});
