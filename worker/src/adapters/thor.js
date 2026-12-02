@@ -7,7 +7,21 @@ import { CATALOG } from '../catalog.generated.js';
 import { runTool, toolFailure } from '../upstream.js';
 
 const desc = CATALOG.thor;
-const PASS_THROUGH = { projects_list: 'list_projects', schema_describe: 'describe_schema', admin_query: 'query_graphql' };
+const PASS_THROUGH = { projects_list: 'list_projects', schema_describe: 'describe_schema' };
+// The only args admin_query forwards. The query is the one caller-written GraphQL document, and the gateway's mutation check
+// scans the query key. The operation is pinned to AdminQuery. Any other key (graphql, Query, document, ...) could carry a
+// document the gateway does not scan, so it is refused here rather than forwarded.
+const ADMIN_QUERY_KEYS = new Set(['project', 'query', 'variables', 'operation']);
+
+export function adminQueryArgs(input) {
+  for (const key of Object.keys(input)) {
+    if (!ADMIN_QUERY_KEYS.has(key)) throw bad(`admin_query takes project, query and variables; ${key} is not one of them`);
+  }
+  if (input.query !== undefined && typeof input.query !== 'string') throw bad('query must be a GraphQL document string');
+  const out = { operation: 'AdminQuery', project: input.project, query: input.query };
+  if (input.variables !== undefined) out.variables = input.variables;
+  return out;
+}
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const bad = (message) => Object.assign(new Error(message), { status: 400 });
 
@@ -67,6 +81,7 @@ function pinnedArgs(action, input) {
 export async function call({ action, args, token, fetch: fetchImpl }) {
   const input = args && typeof args === 'object' ? args : {};
   if (!token) throw bad('This connection has no token.');
+  if (action === 'admin_query') return mcp(fetchImpl, token, 'query_graphql', adminQueryArgs(pinnedArgs(action, input)));
   if (action in PASS_THROUGH) return mcp(fetchImpl, token, PASS_THROUGH[action], pinnedArgs(action, input));
   if (action === 'discover_store') return discoverStore(fetchImpl, token, input);
   throw bad(`unknown thor action: ${action}`);

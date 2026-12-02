@@ -38,11 +38,30 @@ describe('the pass-through reads', () => {
     expect(s.tools).toEqual([{ name: 'list_projects', arguments: { operation: 'ListProjects' } }]);
   });
 
-  test('admin_query passes its arguments through to query_graphql', async () => {
+  test('admin_query passes its project and query through to query_graphql with the pinned operation', async () => {
     const s = mcp({ query_graphql: () => asText({ stores: { nodes: [] } }) });
     const args = { operation: 'AdminQuery', project: 'acme-shop', query: 'query X { stores { nodes { id } } }' };
     await call({ action: 'admin_query', args, token: TOKEN, fetch: s.fetch });
     expect(s.tools).toEqual([{ name: 'query_graphql', arguments: args }]);
+  });
+
+  test('admin_query forwards only project, query and variables: any other key is refused 400 and never sent', async () => {
+    const s = mcp({ query_graphql: () => asText({ stores: { nodes: [] } }) });
+    for (const args of [
+      { project: 'acme-shop', query: 'query { a }', graphql: 'mutation { productCreate { id } }' },
+      { project: 'acme-shop', Query: 'mutation { x }' },
+      { project: 'acme-shop', query: 'query { a }', document: 'mutation { x }' },
+    ]) {
+      await expect(call({ action: 'admin_query', args, token: TOKEN, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    }
+    expect(s.tools).toEqual([]);
+  });
+
+  test('admin_query sends operation AdminQuery, and only project, query and variables', async () => {
+    const s = mcp({ query_graphql: () => asText({ stores: { nodes: [] } }) });
+    const args = { project: 'acme-shop', query: 'query X { stores { nodes { id } } }', variables: { a: 1 } };
+    await call({ action: 'admin_query', args, token: TOKEN, fetch: s.fetch });
+    expect(s.tools).toEqual([{ name: 'query_graphql', arguments: { operation: 'AdminQuery', project: 'acme-shop', query: 'query X { stores { nodes { id } } }', variables: { a: 1 } } }]);
   });
 
   test('schema_describe passes through to describe_schema', async () => {
