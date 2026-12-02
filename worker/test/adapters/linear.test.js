@@ -76,6 +76,14 @@ describe('get_issue', () => {
     expect(s.calls[0].variables).toEqual({ id: 'ENG-12' });
   });
 
+  test('an oversized assignee name and label are cut, not passed through whole', async () => {
+    const big = { ...ISSUE, assignee: { name: 'A'.repeat(5000) }, labels: { nodes: [{ name: 'L'.repeat(3000) }] } };
+    const { out } = run('get_issue', { key: 'ENG-12' }, { GetIssue: () => ({ data: { issue: big } }) });
+    const got = await out;
+    expect(got.assignee.length).toBe(200);
+    expect(got.labels[0].length).toBe(100);
+  });
+
   test('an unknown issue is null, not an error', async () => {
     const { out } = run('get_issue', { key: 'ENG-999' }, { GetIssue: () => ({ status: 200, body: { data: null, errors: [{ message: 'Entity not found: Issue' }] } }) });
     expect(await out).toBeNull();

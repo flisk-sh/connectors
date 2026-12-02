@@ -89,11 +89,11 @@ async function listMyIssues(ctx) {
   const nodes = d.viewer?.assignedIssues?.nodes || [];
   return {
     issues: nodes.map((n) => ({
-      identifier: String(n.identifier || ''),
+      identifier: clip(n.identifier, 32),
       title: clip(n.title, 200),
-      url: String(n.url || ''),
-      priority: n.priorityLabel || '',
-      state: n.state?.name || '',
+      url: clip(n.url, 300),
+      priority: clip(n.priorityLabel, 50),
+      state: clip(n.state?.name, 100),
     })),
   };
 }
@@ -111,15 +111,15 @@ async function getIssue(args, ctx) {
   const n = d.issue;
   if (!n) return null;
   return {
-    identifier: String(n.identifier || ''),
+    identifier: clip(n.identifier, 32),
     title: clip(n.title, 300),
-    url: String(n.url || ''),
+    url: clip(n.url, 300),
     description: clip(n.description, 4000),
-    priority: n.priorityLabel || '',
-    state: n.state?.name || '',
-    assignee: n.assignee?.name || null,
-    team: n.team?.key || '',
-    labels: (n.labels?.nodes || []).map((l) => String(l.name || '')).slice(0, 20),
+    priority: clip(n.priorityLabel, 50),
+    state: clip(n.state?.name, 100),
+    assignee: clip(n.assignee?.name, 200) || null,
+    team: clip(n.team?.key, 20),
+    labels: (n.labels?.nodes || []).map((l) => clip(l.name, 100)).slice(0, 20),
   };
 }
 
