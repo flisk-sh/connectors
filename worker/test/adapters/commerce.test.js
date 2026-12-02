@@ -228,6 +228,30 @@ describe('product publish and update (501 until Thor confirms its write API)', (
     expect(up.status).toBe(202);
     expect((await up.json()).pending.summary).toBe("Update product p1 on the shop's Thor store");
   });
+
+  test('a publish or update with args the catalog refuses is a 400 at park time: no pending row, nothing sent', async () => {
+    const p = proxy(() => reply({}));
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: p.fetch });
+    await seedGrant(h);
+    const auth = await appAuth(['read', 'write']);
+    const bad = [
+      { action: 'product_publish', args: { handle: 'BAD HANDLE!!', title: 'T', status: 'draft' } },
+      { action: 'product_publish', args: { handle: 'ok-handle', title: 'T'.repeat(5000), status: 'draft' } },
+      { action: 'product_publish', args: { handle: 'ok-handle', title: 'T', description: 'D'.repeat(5001), status: 'draft' } },
+      { action: 'product_publish', args: { handle: 'ok-handle', title: 'T', status: 'bogus' } },
+      { action: 'product_publish', args: { title: 'T', status: 'draft' } },
+      { action: 'product_update', args: { id: 'p1', handle: 'Not Valid' } },
+      { action: 'product_update', args: { id: 'p1', title: 'T'.repeat(201) } },
+      { action: 'product_update', args: { id: 'p1', status: 'bogus' } },
+      { action: 'product_update', args: { title: 'New' } },
+    ];
+    for (const { action, args } of bad) {
+      const res = await h.post('/api/call', { connector: 'commerce', action, args }, { auth });
+      expect(res.status).toBe(400);
+    }
+    expect((await h.db.prepare('SELECT COUNT(*) AS n FROM pending').first()).n).toBe(0);
+    expect(p.calls.length).toBe(0);
+  });
 });
 
 describe('through the gateway', () => {
