@@ -5,7 +5,7 @@
 // Apps call the gateway's notion.search and notion.create-page with what this returns (create-page needs an approval).
 import { words } from './words.js';
 
-const MAX_LENGTH = 120;
+const MAX_LENGTH = 200;
 
 // {cmd: 'save-to-notion' | 'search-notion' | 'create-page', ...} for a Notion command, or null for anything else.
 export function parseNotionCommand(text) {

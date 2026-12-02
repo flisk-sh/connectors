@@ -30,7 +30,7 @@ export async function readText(args) {
   if (!files || files.length < 1 || files.length > MAX_FILES) throw badInput(`files must be a list of 1 to ${MAX_FILES} PDFs`);
   const out = [];
   for (const f of files) {
-    if (!f || typeof f !== 'object' || typeof f.data !== 'string' || !f.data) throw badInput('each file needs data (base64)');
+    if (!f || typeof f !== 'object' || typeof f.data !== 'string' || !f.data.replace(/\s+/g, '')) throw badInput('each file needs data (base64)');
     const bytes = fromBase64(f.data);
     if (bytes.length > MAX_BYTES) throw badInput('each file is at most 3 MB');
     // Cut by code points, not UTF-16 units: a slice at 200 units can split an emoji and leave a lone surrogate.

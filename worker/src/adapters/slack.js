@@ -54,12 +54,19 @@ async function slack(fetchImpl, token, endpoint, { params, body } = {}) {
       redirect: 'manual',
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-  } catch {
+  } catch (err) {
+    // The bound ran out (AbortSignal.timeout): Slack is slow or hung, a 504 timeout answer, not an unreachable one.
+    if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) throw fail(504, 'Slack did not answer in time');
     throw fail(502, 'Slack unreachable');
   }
   if (r.status === 429) {
+    // A rate limit is a 429 that keeps the Retry-After seconds, so the caller can back off (the gateway passes both through).
     const wait = Math.ceil(Number(r.headers.get('retry-after')));
-    throw fail(502, `Slack rate limit reached; retry in ${Number.isFinite(wait) && wait > 0 ? wait : 'a few'} seconds`);
+    const known = Number.isFinite(wait) && wait > 0;
+    throw Object.assign(new Error(`Slack rate limit reached; retry in ${known ? wait : 'a few'} seconds`), {
+      status: 429,
+      retryAfter: known ? String(wait) : '',
+    });
   }
   if (r.status === 401) throw fail(401, 'Slack refused the token');
   if (!r.ok) throw fail(502, `Slack HTTP ${r.status}`);

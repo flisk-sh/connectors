@@ -79,8 +79,19 @@ export function formatDirections(d) {
 
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
 
+// A whole number, or a string of digits such as '3' (what a form field or a model sends). Anything else is NaN.
+const toInt = (v) => {
+  if (typeof v === 'number') return v;
+  if (typeof v === 'string' && /^\s*\d+\s*$/.test(v)) return Number(v);
+  return NaN;
+};
+
+// A list, or comma separated text ('3,7' or 'swimming,sights'), as an array. Other values are an empty list.
+const listOf = (v) => (typeof v === 'string' ? v.split(',') : Array.isArray(v) ? v : []);
+
 // The model's day-out input made safe for maps.day_out. A date in the past or more than 60 days ahead is a guess, so
-// today is used instead; out-of-range numbers fall back to the defaults; unknown interests are dropped.
+// today is used instead; out-of-range numbers fall back to the defaults; unknown interests are dropped. kids and want
+// may be lists or comma separated text, and numbers may be numeric strings; indoor is true or 'true'.
 // Returns null when there is no place to search near.
 export function dayoutClean(i) {
   const near = String(i.near ?? '').trim().slice(0, 100);
@@ -88,9 +99,18 @@ export function dayoutClean(i) {
   const day = isDate(i.date) ? String(i.date) : '';
   const ahead = day ? (Date.parse(day) - Date.parse(new Date().toISOString().slice(0, 10))) / 864e5 : NaN;
   const date = ahead >= 0 && ahead <= 60 ? day : '';
-  const adults = Number.isInteger(i.adults) && i.adults >= 0 && i.adults <= 20 ? i.adults : 2;
-  const kids = (Array.isArray(i.kids) ? i.kids : []).filter((k) => Number.isInteger(k) && k >= 0 && k <= 17).slice(0, 12);
-  const km = [5, 10, 25, 50, 100].includes(i.km) ? i.km : 25;
-  const want = (Array.isArray(i.want) ? i.want : []).map((w) => String(w).toLowerCase()).filter((w) => INTERESTS.includes(w));
-  return { near, date, adults, kids, km, want, indoor: i.indoor === true };
+  const adults = toInt(i.adults);
+  const kids = listOf(i.kids).map(toInt).filter((k) => Number.isInteger(k) && k >= 0 && k <= 17).slice(0, 12);
+  const kmIn = toInt(i.km);
+  const km = [5, 10, 25, 50, 100].includes(kmIn) ? kmIn : 25;
+  const want = listOf(i.want).map((w) => String(w).trim().toLowerCase()).filter((w) => INTERESTS.includes(w));
+  return {
+    near,
+    date,
+    adults: Number.isInteger(adults) && adults >= 0 && adults <= 20 ? adults : 2,
+    kids,
+    km,
+    want,
+    indoor: i.indoor === true || i.indoor === 'true',
+  };
 }

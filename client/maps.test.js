@@ -100,4 +100,29 @@ describe('dayoutClean', () => {
     expect(dayoutClean({ near: 'Breda', indoor: true }).indoor).toBe(true);
     expect(dayoutClean({ near: 'Breda', indoor: 'yes' }).indoor).toBe(false);
   });
+
+  it('reads kids as a list or comma separated text, and numeric strings as ages', () => {
+    expect(dayoutClean({ near: 'Bled', kids: '3,7' }).kids).toEqual([3, 7]);
+    expect(dayoutClean({ near: 'Bled', kids: ['3', '7'] }).kids).toEqual([3, 7]);
+    expect(dayoutClean({ near: 'Bled', kids: ' 3 , 18, x ' }).kids).toEqual([3]);
+  });
+
+  it('reads want as a list or comma separated text', () => {
+    expect(dayoutClean({ near: 'Bled', want: 'swimming,sights' }).want).toEqual(['swimming', 'sights']);
+    expect(dayoutClean({ near: 'Bled', want: ' Swimming , golf ' }).want).toEqual(['swimming']);
+  });
+
+  it('reads km and adults from numeric strings, and falls back when out of range', () => {
+    expect(dayoutClean({ near: 'Bled', km: '10' }).km).toBe(10);
+    expect(dayoutClean({ near: 'Bled', km: '7' }).km).toBe(25);
+    expect(dayoutClean({ near: 'Bled', adults: '3' }).adults).toBe(3);
+    expect(dayoutClean({ near: 'Bled', adults: ' 4 ' }).adults).toBe(4);
+    expect(dayoutClean({ near: 'Bled', adults: 'many' }).adults).toBe(2);
+    expect(dayoutClean({ near: 'Bled', adults: '99' }).adults).toBe(2);
+  });
+
+  it('reads indoor as the text true', () => {
+    expect(dayoutClean({ near: 'Bled', indoor: 'true' }).indoor).toBe(true);
+    expect(dayoutClean({ near: 'Bled', indoor: 'false' }).indoor).toBe(false);
+  });
 });
