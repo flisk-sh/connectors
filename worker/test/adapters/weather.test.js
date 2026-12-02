@@ -64,6 +64,30 @@ describe('find_place', () => {
     expect(await call({ action: 'find_place', args: { name: 'Nowhereville' }, env, fetch: s.fetch })).toBeNull();
   });
 
+  test('an outage at the geocoder is a 502, never read as no matching place', async () => {
+    const down = async () => { throw new Error('connection reset'); };
+    await expect(call({ action: 'find_place', args: { name: 'Outageville' }, env, fetch: down })).rejects.toMatchObject({ status: 502 });
+    const serverError = async () => new Response('oops', { status: 500 });
+    await expect(call({ action: 'find_place', args: { name: 'Outageville' }, env, fetch: serverError })).rejects.toMatchObject({ status: 502 });
+    const html = async () => new Response('<html>maintenance</html>', { status: 200, headers: { 'content-type': 'text/html' } });
+    await expect(call({ action: 'find_place', args: { name: 'Outageville' }, env, fetch: html })).rejects.toMatchObject({ status: 502 });
+  });
+
+  test('an empty results array is no match (null), even though the upstream answered', async () => {
+    const s = stub({ [GEO]: () => ({ results: [] }) });
+    expect(await call({ action: 'find_place', args: { name: 'Nowhereville' }, env, fetch: s.fetch })).toBeNull();
+  });
+
+  test('one failed spelling does not hide a match from another spelling', async () => {
+    // "Львові" is tried as typed and shortened; the typed one fails, the shortened one finds Lviv.
+    const fetch = async (url) => {
+      if (decodeURIComponent(String(url)).includes('name=Львові')) throw new Error('flaky');
+      return new Response(JSON.stringify({ results: [lviv] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const place = await call({ action: 'find_place', args: { name: 'Львові' }, env, fetch });
+    expect(place.name).toBe('Львів');
+  });
+
   test('a name that is empty or longer than 120 characters is refused 400', async () => {
     const s = stub({});
     await expect(call({ action: 'find_place', args: { name: '' }, env, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });

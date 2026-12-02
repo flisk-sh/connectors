@@ -32,20 +32,22 @@ const ALIAS = [[/^киев/i, 'Київ'], [/^харьков/i, 'Харків'],
 // In-memory answers per Worker isolate, with a time to live. Cleared by clearWeatherCache (tests).
 const mem = new Map();
 const now = () => Date.now();
+// A failed upstream (network error, non-2xx, a body that is not a JSON object) is a 502, never a null: null means "no match".
+const upstreamDown = () => Object.assign(new Error('the weather service did not answer'), { status: 502 });
 async function cachedJson(url, fetchImpl, ttl) {
   const hit = mem.get(url);
   if (hit && now() - hit.at < ttl * 1000) return hit.v;
-  let v = null;
+  let v;
   try {
     const r = await fetchImpl(url, { method: 'GET', headers: { accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
-    if (r && r.ok) v = await r.json();
+    if (!r || !r.ok) throw upstreamDown();
+    v = await r.json();
   } catch {
-    v = null;
+    throw upstreamDown();
   }
-  if (v) {
-    if (mem.size > MAX_CACHE) mem.clear();
-    mem.set(url, { at: now(), v });
-  }
+  if (v === null || typeof v !== 'object') throw upstreamDown();
+  if (mem.size > MAX_CACHE) mem.clear();
+  mem.set(url, { at: now(), v });
   return v;
 }
 export const clearWeatherCache = () => mem.clear();
@@ -80,13 +82,18 @@ export async function findPlace(args, { fetch: fetchImpl, env }) {
   // "Львові" is not in any list, but its start is: ask for the word and for the word shortened, all at once.
   const tries = [word, word.slice(0, -1), word.slice(0, -2), word.slice(0, -3)].filter((n) => n.length >= (cyr ? 3 : 4));
   const geocode = base(env, 'GEOCODING_URL', GEOCODE);
-  const answers = await Promise.all(
+  const settled = await Promise.allSettled(
     tries.map((n) => cachedJson(`${geocode}?name=${encodeURIComponent(n)}&count=10&language=${lang}`, fetchImpl, PLACE_TTL)),
   );
-  const found = answers.flatMap((j) => (j && Array.isArray(j.results) ? j.results : []));
+  const failed = settled.some((s) => s.status === 'rejected');
+  const found = settled
+    .filter((s) => s.status === 'fulfilled')
+    .flatMap((s) => (Array.isArray(s.value.results) ? s.value.results : []));
   // The biggest place wins: a city, not a village that happens to start the same way.
   found.sort((a, b) => (num(b.population) || 0) - (num(a.population) || 0));
   const best = found.find((r) => num(r.latitude) !== null && num(r.longitude) !== null);
+  // No usable answer while a spelling failed: the failed one may have had the place, so this is an outage, not "no match".
+  if (!best && failed) throw upstreamDown();
   if (!best || (num(best.population) || 0) < minPop) return null;
   return {
     name: String(best.name || ''),
