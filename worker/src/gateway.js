@@ -292,12 +292,15 @@ const guestMayRun = (desc, cap) => desc.kind === 'none' && cap.access === 'read'
 
 // A readable line for the person who approves a write or spend: the capability's summary template with {name} filled from the args.
 // Args are the caller's own text, so each value is cut short; a missing value shows as "?". Null when the capability has no template.
+// Controls (C0, DEL, C1), bidi overrides and isolates, line separators and zero-width characters: shown as spaces in an approval line.
+const UNSAFE_SUMMARY_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2028\u2029\u2060\u2066-\u2069\ufeff]/g;
+
 export function summaryOf(cap, input) {
   if (typeof cap.summary !== 'string' || !cap.summary) return null;
   const line = cap.summary.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, key) => {
     const v = input[key];
     // Control characters become spaces, so an arg cannot break the approval line in two.
-    return v === undefined || v === null || typeof v === 'object' ? '?' : String(v).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 80);
+    return v === undefined || v === null || typeof v === 'object' ? '?' : String(v).replace(UNSAFE_SUMMARY_CHARS, ' ').slice(0, 80);
   });
   return line.slice(0, 300);
 }
@@ -402,8 +405,10 @@ function adapterSummaryOf(connector, action, input) {
   const adapter = adapterOf(connector);
   if (!adapter || typeof adapter.approvalSummary !== 'function') return null;
   const line = adapter.approvalSummary(action, input);
-  // Cut by code points so an emoji straddling the 500-character line is not split into a lone surrogate.
-  return typeof line === 'string' && line ? Array.from(line).slice(0, 500).join('') : null;
+  if (typeof line !== 'string' || !line) return null;
+  // Unsafe characters (controls, bidi overrides, zero-width) become spaces first, then the line is cut by code points so an emoji
+  // straddling the 500-character line is not split into a lone surrogate.
+  return Array.from(line.replace(UNSAFE_SUMMARY_CHARS, ' ')).slice(0, 500).join('');
 }
 
 // The adapter's normalized args for a write, or the args unchanged when the adapter has no normalizeArgs.
