@@ -32,20 +32,22 @@ const ALIAS = [[/^киев/i, 'Київ'], [/^харьков/i, 'Харків'],
 // In-memory answers per Worker isolate, with a time to live. Cleared by clearWeatherCache (tests).
 const mem = new Map();
 const now = () => Date.now();
+// A failed upstream (network error, non-2xx, a body that is not a JSON object) is a 502, never a null: null means "no match".
+const upstreamDown = () => Object.assign(new Error('the weather service did not answer'), { status: 502 });
 async function cachedJson(url, fetchImpl, ttl) {
   const hit = mem.get(url);
   if (hit && now() - hit.at < ttl * 1000) return hit.v;
-  let v = null;
+  let v;
   try {
     const r = await fetchImpl(url, { method: 'GET', headers: { accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
-    if (r && r.ok) v = await r.json();
+    if (!r || !r.ok) throw upstreamDown();
+    v = await r.json();
   } catch {
-    v = null;
+    throw upstreamDown();
   }
-  if (v) {
-    if (mem.size > MAX_CACHE) mem.clear();
-    mem.set(url, { at: now(), v });
-  }
+  if (v === null || typeof v !== 'object') throw upstreamDown();
+  if (mem.size > MAX_CACHE) mem.clear();
+  mem.set(url, { at: now(), v });
   return v;
 }
 export const clearWeatherCache = () => mem.clear();
@@ -85,13 +87,18 @@ export async function findPlace(args, { fetch: fetchImpl, env }) {
   const cut = (k) => cps.slice(0, cps.length - k).join('');
   const tries = [word, cut(1), cut(2), cut(3)].filter((n) => wellFormed(n) && Array.from(n).length >= (cyr ? 3 : 4));
   const geocode = base(env, 'GEOCODING_URL', GEOCODE);
-  const answers = await Promise.all(
+  const settled = await Promise.allSettled(
     tries.map((n) => cachedJson(`${geocode}?name=${encodeURIComponent(n)}&count=10&language=${lang}`, fetchImpl, PLACE_TTL)),
   );
-  const found = answers.flatMap((j) => (j && Array.isArray(j.results) ? j.results : []));
+  const failed = settled.some((s) => s.status === 'rejected');
+  const found = settled
+    .filter((s) => s.status === 'fulfilled')
+    .flatMap((s) => (Array.isArray(s.value.results) ? s.value.results : []));
   // The biggest place wins: a city, not a village that happens to start the same way.
   found.sort((a, b) => (num(b.population) || 0) - (num(a.population) || 0));
   const best = found.find((r) => num(r.latitude) !== null && num(r.longitude) !== null);
+  // No usable answer while a spelling failed: the failed one may have had the place, so this is an outage, not "no match".
+  if (!best && failed) throw upstreamDown();
   if (!best || (num(best.population) || 0) < minPop) return null;
   return {
     name: String(best.name || ''),
@@ -107,7 +114,8 @@ export async function forecast(args, { fetch: fetchImpl, env }) {
   const lon = numArg(args.longitude);
   if (lat === null || lat < -90 || lat > 90) throw badInput('latitude must be between -90 and 90');
   if (lon === null || lon < -180 || lon > 180) throw badInput('longitude must be between -180 and 180');
-  const units = args.units === undefined ? 'c' : String(args.units);
+  // An omitted or null units takes the documented default (c), like the gateway's withDefaults does for HTTP capabilities.
+  const units = args.units === undefined || args.units === null ? 'c' : String(args.units);
   if (units !== 'c' && units !== 'f') throw badInput('units must be c or f');
   const days = args.days === undefined ? 7 : numArg(args.days);
   if (days === null) throw badInput('days must be a number from 1 to 7');
@@ -127,7 +135,8 @@ export async function forecast(args, { fetch: fetchImpl, env }) {
   const j = await cachedJson(`${base(env, 'WEATHER_URL', FORECAST)}?${params}`, fetchImpl, FORECAST_TTL);
   const c = j && j.current;
   const d = j && j.daily;
-  if (!c || !d || !Array.isArray(d.time)) throw Object.assign(new Error('the weather service did not answer'), { status: 502 });
+  const arrays = d && ['time', 'temperature_2m_min', 'temperature_2m_max', 'precipitation_probability_max', 'weather_code'].every((k) => Array.isArray(d[k]));
+  if (!c || !arrays) throw Object.assign(new Error('the weather service did not answer'), { status: 502 });
 
   return {
     units,

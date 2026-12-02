@@ -50,11 +50,17 @@ async function sha256Hex(text) {
   return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-// True when any string inside args contains the words mutation or subscription (read actions only).
-function mentionsMutation(value) {
-  if (typeof value === 'string') return MUTATION.test(value);
-  if (Array.isArray(value)) return value.some(mentionsMutation);
-  if (value && typeof value === 'object') return Object.values(value).some(mentionsMutation);
+// The args keys that can carry a GraphQL document or its operation name. Plain search text (search, collection, ...) cannot
+// change the operation: the adapters quote it (JSON.stringify in thorVariables), so it is not scanned.
+const DOCUMENT_KEYS = new Set(['query', 'document', 'operation', 'operationName']);
+
+// True when a document-carrying field inside args (at any depth) contains the words mutation or subscription (read actions only).
+function mentionsMutation(value, underDocumentKey = false) {
+  if (typeof value === 'string') return underDocumentKey && MUTATION.test(value);
+  if (Array.isArray(value)) return value.some((v) => mentionsMutation(v, underDocumentKey));
+  if (value && typeof value === 'object') {
+    return Object.entries(value).some(([k, v]) => mentionsMutation(v, underDocumentKey || DOCUMENT_KEYS.has(k)));
+  }
   return false;
 }
 

@@ -128,6 +128,7 @@ export function toBase64(bytes) {
   return btoa(s);
 }
 
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 const badInput = (message) => Object.assign(new Error(message), { status: 400 });
 
 // The gateway calls this. Only speak exists; anything else is refused.
@@ -136,6 +137,8 @@ export async function call({ action, args, fetch: fetchImpl, ...rest }) {
   const input = args && typeof args === 'object' ? args : {};
   const text = typeof input.text === 'string' ? input.text.trim() : '';
   if (!text || text.length > MAX_SPEAK) throw badInput(`text must be 1 to ${MAX_SPEAK} characters`);
+  // A lone surrogate is not text: the service cannot encode it, so refuse it here instead of as an upstream failure.
+  if (LONE_SURROGATE.test(text)) throw badInput('text must be valid unicode');
   const lang = typeof input.lang === 'string' ? input.lang.slice(0, 2).toLowerCase() : '';
   const open = rest.open || ((url) => openSocket(url, fetchImpl));
   const bytes = await speakBytes(text, lang, { open });

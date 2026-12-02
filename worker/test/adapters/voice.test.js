@@ -140,6 +140,15 @@ describe('call (the gateway entry point)', () => {
     await expect(call({ action: 'set', args: { text: 'x' }, fetch, open })).rejects.toMatchObject({ status: 400 });
     expect(calls).toHaveLength(0);
   });
+
+  test('text with a lone UTF-16 surrogate is a 400 (malformed input), not an upstream 502, and nothing is opened', async () => {
+    const calls = [];
+    const open = async () => (calls.push(1), socket('audio'));
+    await expect(call({ action: 'speak', args: { text: 'ab\ud800cd' }, fetch, open })).rejects.toMatchObject({ status: 400, message: 'text must be valid unicode' });
+    await expect(call({ action: 'speak', args: { text: 'ab\udc00cd' }, fetch, open })).rejects.toMatchObject({ status: 400, message: 'text must be valid unicode' });
+    await expect(call({ action: 'speak', args: { text: 'ab\ud83d\ude00cd' }, fetch, open: async () => (calls.push(1), socket('audio', new Uint8Array(600).fill(7))) })).resolves.toMatchObject({ mime: 'audio/mpeg' });
+    expect(calls).toHaveLength(1);
+  });
 });
 
 // An opener for a single ask that answers with the given bytes.

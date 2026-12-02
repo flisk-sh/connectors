@@ -224,11 +224,15 @@ function sourceOver(call, { checkout, redact = (s) => String(s) } = {}) {
   };
   return {
     live: true,
-    // The shop's collections, each matched by name to one of Thor's categories (the Storefront schema has categories only).
+    // The shop's collections: each spec entry matched by name to one of Thor's categories (the Storefront schema has categories only),
+    // then every Thor category no spec entry matched, so a category is never hidden from the caller (an empty spec lists them all).
     collections: async (spec = []) => {
       const c = await categories();
       if (c.error) return c;
-      return spec.map((x) => ({ ...x, categoryId: c.find((k) => k.name.toLowerCase() === x.name.toLowerCase())?.id || null }));
+      const matched = spec.map((x) => ({ ...x, categoryId: c.find((k) => k.name.toLowerCase() === x.name.toLowerCase())?.id || null }));
+      const used = new Set(matched.map((m) => m.categoryId).filter(Boolean));
+      const unmatched = c.filter((k) => !used.has(k.id)).map((k) => ({ name: k.name, slug: '', blurb: '', categoryId: k.id }));
+      return [...matched, ...unmatched];
     },
     // Thor's categories as { id, name } with no spec (the login grant has no shop spec), for the commerce adapter's collections action.
     categoryList: () => categories(),

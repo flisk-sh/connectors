@@ -64,6 +64,30 @@ describe('find_place', () => {
     expect(await call({ action: 'find_place', args: { name: 'Nowhereville' }, env, fetch: s.fetch })).toBeNull();
   });
 
+  test('an outage at the geocoder is a 502, never read as no matching place', async () => {
+    const down = async () => { throw new Error('connection reset'); };
+    await expect(call({ action: 'find_place', args: { name: 'Outageville' }, env, fetch: down })).rejects.toMatchObject({ status: 502 });
+    const serverError = async () => new Response('oops', { status: 500 });
+    await expect(call({ action: 'find_place', args: { name: 'Outageville' }, env, fetch: serverError })).rejects.toMatchObject({ status: 502 });
+    const html = async () => new Response('<html>maintenance</html>', { status: 200, headers: { 'content-type': 'text/html' } });
+    await expect(call({ action: 'find_place', args: { name: 'Outageville' }, env, fetch: html })).rejects.toMatchObject({ status: 502 });
+  });
+
+  test('an empty results array is no match (null), even though the upstream answered', async () => {
+    const s = stub({ [GEO]: () => ({ results: [] }) });
+    expect(await call({ action: 'find_place', args: { name: 'Nowhereville' }, env, fetch: s.fetch })).toBeNull();
+  });
+
+  test('one failed spelling does not hide a match from another spelling', async () => {
+    // "Львові" is tried as typed and shortened; the typed one fails, the shortened one finds Lviv.
+    const fetch = async (url) => {
+      if (decodeURIComponent(String(url)).includes('name=Львові')) throw new Error('flaky');
+      return new Response(JSON.stringify({ results: [lviv] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const place = await call({ action: 'find_place', args: { name: 'Львові' }, env, fetch });
+    expect(place.name).toBe('Львів');
+  });
+
   test('a name that ends in an emoji or another astral character is not an error', async () => {
     // Shortening by UTF-16 code units splits the surrogate pair; encodeURIComponent throws on the lone half.
     for (const name of ['Kyiv\u{1F600}', 'Odesa\u{1F600}', '\u{1F327}\uFE0F\u{1F327}\uFE0F\u{1F327}\uFE0F']) {
@@ -135,6 +159,13 @@ describe('forecast', () => {
     expect(s.urls[0].url).toContain('longitude=30.52');
   });
 
+  test('units that is null takes the default c, the same as leaving it out', async () => {
+    const s = stub({ [FC]: () => forecastBody });
+    const out = await call({ action: 'forecast', args: { latitude: 50.4501, longitude: 30.5234, units: null }, env, fetch: s.fetch });
+    expect(out.units).toBe('c');
+    expect(s.urls[0].url).toContain('temperature_unit=celsius');
+  });
+
   test('days that is null or empty is refused 400 instead of clamping to 1', async () => {
     const s = stub({});
     for (const days of [null, '', true, []]) {
@@ -162,6 +193,22 @@ describe('forecast', () => {
   test('an upstream that gives no forecast is a 502', async () => {
     const fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
     await expect(call({ action: 'forecast', args: { latitude: 5, longitude: 5 }, env, fetch })).rejects.toMatchObject({ status: 502 });
+  });
+
+  test('a partial upstream (daily arrays missing) is the same 502, never a raw engine error', async () => {
+    const partial = [
+      { current: {}, daily: { time: ['2026-12-02'] } },
+      { current: forecastBody.current, daily: { time: ['2026-12-02'], temperature_2m_min: [1], temperature_2m_max: [9], precipitation_probability_max: [20] } },
+      { current: forecastBody.current, daily: { time: ['2026-12-02'], temperature_2m_min: [1], temperature_2m_max: [9], weather_code: [2] } },
+      { current: forecastBody.current, daily: { time: ['2026-12-02'], temperature_2m_min: 'x', temperature_2m_max: [9], precipitation_probability_max: [20], weather_code: [2] } },
+    ];
+    for (const body of partial) {
+      clearWeatherCache();
+      const fetch = async () => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+      const err = await call({ action: 'forecast', args: { latitude: 5, longitude: 5 }, env, fetch }).catch((e) => e);
+      expect(err.status).toBe(502);
+      expect(err.message).toBe('the weather service did not answer');
+    }
   });
 
   test('WEATHER_URL from platform env is used when https; a plain http value is ignored', async () => {
