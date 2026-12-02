@@ -55,6 +55,17 @@ describe('search_files', () => {
     expect(s.calls.length).toBe(0);
   });
 
+  test('length counts characters (code points), not UTF-16 units: 200 emoji are accepted, 201 are refused', async () => {
+    const rocket = '\u{1F680}';
+    const s = stub(200, twoFiles);
+    // 101 rockets are 101 characters but 202 UTF-16 units: must be accepted.
+    await expect(call({ action: 'search_files', args: { query: rocket.repeat(101) }, env, fetch: s.fetch, token })).resolves.toMatchObject({ files: expect.any(Array) });
+    expect(s.calls.length).toBe(1);
+    // 201 rockets are over the 200-character limit.
+    await expect(call({ action: 'search_files', args: { query: rocket.repeat(201) }, env, fetch: s.fetch, token })).rejects.toMatchObject({ status: 400 });
+    expect(s.calls.length).toBe(1);
+  });
+
   test('upstream 500 is a 502, not a silent empty list', async () => {
     await expect(call({ action: 'search_files', args: { query: 'a' }, env, fetch: stub(500, 'boom').fetch, token })).rejects.toMatchObject({ status: 502 });
   });
