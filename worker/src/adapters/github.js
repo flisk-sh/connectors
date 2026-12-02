@@ -34,17 +34,24 @@ const repoOf = (item) => String(item?.repository_url || '').split('/repos/')[1] 
 // One GET. A 401 from upstream is thrown with status 401 (the gateway refreshes the token once, then asks to reconnect).
 // Any other status comes back to the caller, which decides what it means.
 async function ghGet(fetchImpl, token, path) {
-  const res = await fetchImpl(`${API}${path}`, {
-    method: 'GET',
-    headers: {
-      accept: 'application/vnd.github+json',
-      'x-github-api-version': '2022-11-28',
-      'user-agent': 'flisk-connectors',
-      authorization: `Bearer ${token}`,
-    },
-    redirect: 'manual',
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  let res;
+  try {
+    res = await fetchImpl(`${API}${path}`, {
+      method: 'GET',
+      headers: {
+        accept: 'application/vnd.github+json',
+        'x-github-api-version': '2022-11-28',
+        'user-agent': 'flisk-connectors',
+        authorization: `Bearer ${token}`,
+      },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (err) {
+    // The deadline passed (AbortSignal.timeout, or an abort): a 504 upstream timeout, never the raw DOMException text.
+    if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) throw Object.assign(new Error('upstream timeout'), { status: 504 });
+    throw err;
+  }
   if (res.status === 401) throw Object.assign(new Error('GitHub refused the sign-in'), { status: 401 });
   return { status: res.status, data: res.ok ? await res.json().catch(() => null) : null };
 }
@@ -52,10 +59,13 @@ async function ghGet(fetchImpl, token, path) {
 // A 200 whose body is not the JSON we asked for is no answer at all, so it is reported as one (no status code).
 const searchStatus = (r) => (r.status === 200 && Array.isArray(r.data?.items) ? 200 : r.status === 200 ? 0 : r.status);
 
-// The message for an upstream answer that is not 200. Gateway turns any plain Error into 502 upstream.
+// The error for an upstream answer that is not 200. The status is carried so the gateway answers the caller with it:
+// a plain Error would become a 502 upstream, which blames GitHub for what is the caller's not-found.
 function failed(status, what) {
-  if (status === 404) return new Error(`${what} was not found. Only repositories the user can see are read.`);
-  if (status === 403 || status === 429) return new Error('GitHub is limiting requests right now. Try again in a minute.');
+  if (status === 404) return Object.assign(new Error(`${what} was not found. Only repositories the user can see are read.`), { status: 404 });
+  if (status === 403 || status === 429) {
+    return Object.assign(new Error('GitHub is limiting requests right now. Try again in a minute.'), { status: 429 });
+  }
   return new Error(`GitHub could not answer just now (${status || 'no answer'}).`);
 }
 
