@@ -35,14 +35,33 @@ describe('the pass-through reads', () => {
     const result = asText([{ slug: 'acme-shop' }]);
     const s = mcp({ list_projects: () => result });
     expect(await call({ action: 'projects_list', args: {}, token: TOKEN, fetch: s.fetch })).toEqual(result);
-    expect(s.tools).toEqual([{ name: 'list_projects', arguments: {} }]);
+    expect(s.tools).toEqual([{ name: 'list_projects', arguments: { operation: 'ListProjects' } }]);
   });
 
-  test('admin_query passes its arguments through to query_graphql', async () => {
+  test('admin_query passes its project and query through to query_graphql with the pinned operation', async () => {
     const s = mcp({ query_graphql: () => asText({ stores: { nodes: [] } }) });
     const args = { operation: 'AdminQuery', project: 'acme-shop', query: 'query X { stores { nodes { id } } }' };
     await call({ action: 'admin_query', args, token: TOKEN, fetch: s.fetch });
     expect(s.tools).toEqual([{ name: 'query_graphql', arguments: args }]);
+  });
+
+  test('admin_query forwards only project, query and variables: any other key is refused 400 and never sent', async () => {
+    const s = mcp({ query_graphql: () => asText({ stores: { nodes: [] } }) });
+    for (const args of [
+      { project: 'acme-shop', query: 'query { a }', graphql: 'mutation { productCreate { id } }' },
+      { project: 'acme-shop', Query: 'mutation { x }' },
+      { project: 'acme-shop', query: 'query { a }', document: 'mutation { x }' },
+    ]) {
+      await expect(call({ action: 'admin_query', args, token: TOKEN, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    }
+    expect(s.tools).toEqual([]);
+  });
+
+  test('admin_query sends operation AdminQuery, and only project, query and variables', async () => {
+    const s = mcp({ query_graphql: () => asText({ stores: { nodes: [] } }) });
+    const args = { project: 'acme-shop', query: 'query X { stores { nodes { id } } }', variables: { a: 1 } };
+    await call({ action: 'admin_query', args, token: TOKEN, fetch: s.fetch });
+    expect(s.tools).toEqual([{ name: 'query_graphql', arguments: { operation: 'AdminQuery', project: 'acme-shop', query: 'query X { stores { nodes { id } } }', variables: { a: 1 } } }]);
   });
 
   test('schema_describe passes through to describe_schema', async () => {
@@ -131,5 +150,28 @@ describe('a Thor tool that reports an error (isError) is a 502 upstream, not a s
     const s = mcp({ list_projects: () => ({ isError: true, content: [{ type: 'text', text: 'boom' }] }) });
     await expect(call({ action: 'discover_store', args: { project: 'acme-shop' }, token: TOKEN, fetch: s.fetch })).rejects.toMatchObject({ status: 502 });
     expect(s.tools.map((t) => t.name)).toEqual(['list_projects']);
+  });
+});
+
+describe('the GraphQL operation name is pinned by the catalog, not chosen by the caller', () => {
+  test('admin_query: a caller operation other than AdminQuery is refused 400, and nothing upstream runs', async () => {
+    const s = mcp({ query_graphql: () => asText({ ok: true }) });
+    const args = { operation: 'ListProjects', project: 'shop-a', query: '{ x }' };
+    await expect(call({ action: 'admin_query', args, token: TOKEN, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    expect(s.tools.length).toBe(0);
+  });
+
+  test('admin_query: with no operation given, the pinned AdminQuery is sent upstream', async () => {
+    const s = mcp({ query_graphql: () => asText({ ok: true }) });
+    await call({ action: 'admin_query', args: { project: 'shop-a', query: '{ x }' }, token: TOKEN, fetch: s.fetch });
+    expect(s.tools).toEqual([{ name: 'query_graphql', arguments: { operation: 'AdminQuery', project: 'shop-a', query: '{ x }' } }]);
+  });
+
+  test('projects_list: a caller operation is refused, and the pinned ListProjects is sent', async () => {
+    const s = mcp({ list_projects: () => asText([]) });
+    await expect(call({ action: 'projects_list', args: { operation: 'DescribeSchema' }, token: TOKEN, fetch: s.fetch })).rejects.toMatchObject({ status: 400 });
+    expect(s.tools.length).toBe(0);
+    await call({ action: 'projects_list', args: {}, token: TOKEN, fetch: s.fetch });
+    expect(s.tools).toEqual([{ name: 'list_projects', arguments: { operation: 'ListProjects' } }]);
   });
 });

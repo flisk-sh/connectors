@@ -48,7 +48,7 @@ What stays in chat: presentation only. Chat renders the gateway's text or card a
 Each step ships alone. Steps 1-3 are invisible to users.
 
 1. Connectors repo only: add `connectors/notion.json` (status `soon`), move `plugin-notion.js` to `connectors/client/notion.js` and port `test/plugin-notion.test.js`. Chat untouched.
-2. Connectors Worker: generic oauth connect flow for notion behind `NOTION_ENABLED=false`. Add the new callback URL to the Notion integration as an extra redirect URI (add, do not replace). Live impact: none, since no chat user has a Notion token.
+2. Connectors Worker: generic oauth connect flow for notion behind `NOTION_ENABLED=false`. The connect start (`POST /connect/notion/start`) is refused with 503 while the flag is not `'true'`, the same as `/api/call`, so no grant can be made while it is off. Add the new callback URL to the Notion integration as an extra redirect URI (add, do not replace). Live impact: none, since no chat user has a Notion token.
 3. Connectors Worker: `adapters/notion.js` with `search` and `create-page`. Flag: none for users. Enable only in staging first.
 4. Chat: `web/src/connector-commands.js` imports the notion parser from the connectors client package instead of `src/plugin-notion.js`. Behavior unchanged (still "not connected"). Flag: the client package delivery method must follow the packaging decision in ADRs 0001-0008 (not re-read for this task).
 5. Chat: a non-live connector no longer needs a Notion row. `plugins/catalog.json` is read from the connectors catalog. Flag: until step 6 flips notion to `ready`, Notion stays "coming soon" for everyone.

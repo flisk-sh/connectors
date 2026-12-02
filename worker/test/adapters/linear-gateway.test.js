@@ -32,11 +32,12 @@ describe('linear through the gateway', () => {
     expect(created.status).toBe(202);
     const { pending } = await created.json();
     expect(pending).toMatchObject({ connector: 'linear', action: 'create_issue' });
-    expect(log.length).toBe(0);
+    // The one read before parking is the team check (LinearTeams); no create reaches Linear before the approval.
+    expect(log.map((c) => c.op)).toEqual(['LinearTeams']);
 
     const approved = await h.post(`/api/pending/${pending.id}/approve`, {}, { auth: await appAuth(['approve']) });
     expect(approved.status).toBe(200);
-    expect(log.map((c) => c.op)).toEqual(['LinearTeams', 'CreateIssue']);
+    expect(log.map((c) => c.op)).toEqual(['LinearTeams', 'LinearTeams', 'CreateIssue']);
     expect(log.every((c) => c.auth === `Bearer ${GRANT.access}`)).toBe(true);
     expect((await approved.json()).result.data).toMatchObject({ identifier: 'ENG-21', team: 'ENG' });
   });
@@ -68,6 +69,33 @@ describe('linear through the gateway', () => {
     expect(res.status).toBe(202);
     const { pending } = await res.json();
     expect(pending.summary).toBe('Create a Linear issue titled "Fix login" in your Linear team');
+  });
+
+  test('a create in several teams with no team named is refused 400 at the request and never parked', async () => {
+    const log = [];
+    const twoTeams = async (url, init) => {
+      const body = JSON.parse(init.body);
+      const op = /^(?:query|mutation) (\w+)/.exec(body.query)[1];
+      log.push({ op });
+      if (op === 'LinearTeams') return json({ data: { teams: { nodes: [{ id: 't1', key: 'ENG' }, { id: 't2', key: 'OPS' }] } } });
+      throw new Error(`must not reach ${op}`);
+    };
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: twoTeams });
+    await saveGrant(h.db, ENV, 'alice', 'linear', GRANT, NOW);
+    const res = await h.post('/api/call', { connector: 'linear', action: 'create_issue', args: { title: 'Fix login' } }, { auth: await appAuth(['write']) });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'args', message: 'You are in more than one Linear team (ENG, OPS). Name the team key.' });
+    expect(log.map((c) => c.op)).toEqual(['LinearTeams']);
+    expect((await h.db.prepare('SELECT COUNT(*) AS n FROM pending').first()).n).toBe(0);
+  });
+
+  test('a create for a team the person is not in is refused 400 at the request and never parked', async () => {
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: linearFetch([]) });
+    await saveGrant(h.db, ENV, 'alice', 'linear', GRANT, NOW);
+    const res = await h.post('/api/call', { connector: 'linear', action: 'create_issue', args: { title: 'Fix login', team: 'NOPE' } }, { auth: await appAuth(['write']) });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'args', message: 'Linear has no team NOPE. Your teams: ENG.' });
+    expect((await h.db.prepare('SELECT COUNT(*) AS n FROM pending').first()).n).toBe(0);
   });
 
   test('a bad write is refused 400 at the request, never parked for approval', async () => {

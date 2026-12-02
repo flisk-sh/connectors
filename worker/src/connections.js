@@ -1,16 +1,18 @@
 // GET /api/connections: one line per catalog connector with its status for this login.
 // status: "connected" | "needs_reconnect" | "not_connected" for oauth and user-key,
 //         "available" for platform and none (Flisk's own key or no auth),
-//         "not_wired" for a platform connector with no adapter: every action answers 501 (README "Adapters").
+//         "not_wired" for a platform connector with no adapter: every action answers 501 (README "Adapters"),
+//         "not_available" for a connector whose enable flag (catalog.js connectorEnabled) is not 'true', whatever grant is stored.
 import { ADAPTERS } from './adapters.generated.js';
-import { publicCapabilities } from './catalog.js';
+import { connectorEnabled, publicCapabilities } from './catalog.js';
 
 // Mirrors gateway.js adapterOf: an adapter module with a call function exists for this connector.
 const hasAdapter = (name) => Object.hasOwn(ADAPTERS, name) && typeof ADAPTERS[name]?.call === 'function';
 
-export function statusOf(kind, row, wired = true) {
+export function statusOf(kind, row, wired = true, enabled = true) {
   if (kind === 'platform') return wired ? 'available' : 'not_wired';
   if (kind === 'none') return 'available';
+  if (!enabled) return 'not_available';
   if (!row || row.revoked_at) return 'not_connected';
   if (row.status === 'needs_reconnect') return 'needs_reconnect';
   if (row.grant_enc && row.status === 'ok') return 'connected';
@@ -18,7 +20,7 @@ export function statusOf(kind, row, wired = true) {
 }
 
 // A guest (anon) has no grants and sees only the kind none connectors, which need no sign-in.
-export async function listConnections(db, login, catalog, { anon = false } = {}) {
+export async function listConnections(db, login, catalog, { anon = false, env } = {}) {
   const { results } = anon
     ? { results: [] }
     : await db.prepare('SELECT connector, status, grant_enc, revoked_at FROM grants WHERE login = ?').bind(login).all();
@@ -30,7 +32,7 @@ export async function listConnections(db, login, catalog, { anon = false } = {})
       name,
       kind: desc.kind,
       title: desc.title || desc.service || name,
-      status: statusOf(desc.kind, rows.get(name), hasAdapter(name)),
+      status: statusOf(desc.kind, rows.get(name), hasAdapter(name), connectorEnabled(desc, env)),
       // Same set as describe: a returnsSecret action is never exposed, so it is not counted.
       actions: publicCapabilities(desc).filter((c) => c.returnsSecret !== true).length,
     };
