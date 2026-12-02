@@ -53,6 +53,20 @@ describe('find_place', () => {
     expect(s.urls[0].init.redirect).toBe('manual');
   });
 
+  test('a short name is still asked upstream as typed; the minimum length only limits the shortened prefixes', async () => {
+    const rio = { name: 'Rio de Janeiro', country: 'Brazil', latitude: -22.9, longitude: -43.2, population: 6000000 };
+    const s = stub({ [GEO]: () => ({ results: [rio] }) });
+    const place = await call({ action: 'find_place', args: { name: 'Rio' }, env, fetch: s.fetch });
+    expect(place?.country).toBe('Brazil');
+    expect(s.urls.some((u) => u.url.includes('name=Rio&'))).toBe(true);
+    // Shortened prefixes of a 3-letter name are under the floor, so only the full name is asked.
+    expect(s.urls.length).toBe(1);
+
+    const ur = stub({ [GEO]: () => ({ results: [{ name: 'Ur', country: 'Iraq', latitude: 30.9, longitude: 46.1, population: 1000 }] }) });
+    expect((await call({ action: 'find_place', args: { name: 'Ur' }, env, fetch: ur.fetch }))?.country).toBe('Iraq');
+    expect(ur.urls.some((u) => u.url.includes('name=Ur&'))).toBe(true);
+  });
+
   test('the population floor drops a small place', async () => {
     const s = stub({ [GEO]: () => ({ results: [kyivVillage] }) });
     expect(await call({ action: 'find_place', args: { name: 'Kyivka', minPopulation: 100000 }, env, fetch: s.fetch })).toBeNull();
