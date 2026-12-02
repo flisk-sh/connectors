@@ -57,6 +57,13 @@ function mentionsMutation(value) {
   return false;
 }
 
+// A read whose caller can send a query document: a GraphQL capability, or any transport but the pinned GET (http).
+// The GET path is fixed by the catalog (ADR 0004), so its args (for example a page URL) are not scanned.
+function canCarryDocument(cap, transport) {
+  if (cap.graphql === true || (cap.input && typeof cap.input.operation === 'string')) return true;
+  return transport !== 'http';
+}
+
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 // The adapter registered for a connector name, or null. Only own keys count.
@@ -295,13 +302,14 @@ export async function runCall(ctx, claims, connector, action, args) {
 
   vaultKey(env); // a missing VAULT_KEY is 503 for every call, never an empty key
   // Neither an adapter nor an mcpTool (nor a generic GET): the action is not wired yet.
-  if (!transportOf(desc, cap)) return { status: 501, body: { error: 'not wired yet' } };
+  const transport = transportOf(desc, cap);
+  if (!transport) return { status: 501, body: { error: 'not wired yet' } };
 
   const limited = rateLimitFor(ctx, claims, connector);
   if (limited) return limited;
 
   if (cap.access === 'read') {
-    if (mentionsMutation(input)) return { status: 400, body: { error: 'mutation_refused' } };
+    if (canCarryDocument(cap, transport) && mentionsMutation(input)) return { status: 400, body: { error: 'mutation_refused' } };
     try {
       return await execute(ctx, desc, cap, claims.login, input);
     } catch (err) {
