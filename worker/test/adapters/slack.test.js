@@ -227,7 +227,7 @@ describe('catalog and gateway', () => {
     const res = await h.post(
       '/api/call',
       { connector: 'slack', action: 'post_message', args: { channel: '#ops', text: 'hi' } },
-      { auth: await appAuth(['write']) },
+      { auth: await appAuth(['write']), env: ENV_ON },
     );
     expect(res.status).toBe(202);
     expect((await res.json()).pending.connector).toBe('slack');
@@ -294,6 +294,25 @@ describe('post_message is refused at call time, before any pending row', () => {
       expect(calls.length).toBe(0);
     });
   }
+});
+
+describe('post_message with the Slack gate closed', () => {
+  test('answers 503 at call time and parks nothing, so nobody is asked to approve a call that cannot run', async () => {
+    const calls = [];
+    const h = harness({
+      catalog: createCatalog(CATALOG),
+      fetch: async (url) => (calls.push(String(url)), new Response('{}', { status: 200 })),
+    });
+    await saveGrant(h.db, ENV, 'alice', 'slack', { access: 'xoxb-test', refresh: '', expires: null }, NOW);
+    const res = await h.post(
+      '/api/call',
+      { connector: 'slack', action: 'post_message', args: { channel: '#ops', text: 'x' } },
+      { auth: await appAuth(['write']) },
+    );
+    expect(res.status).toBe(503);
+    expect(h.db.raw.query('SELECT id FROM pending').all()).toEqual([]);
+    expect(calls.length).toBe(0);
+  });
 });
 
 describe('approvalSummary for post_message', () => {

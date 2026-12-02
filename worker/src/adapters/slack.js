@@ -164,9 +164,14 @@ async function postMessage(args, { fetch: fetchImpl, token }) {
   };
 }
 
+// The Worker env gate. The gateway asks it before parking a write for approval, so a closed gate never gets a pending row.
+export function isEnabled(env) {
+  return !!env && env.SLACK_ENABLED === 'true';
+}
+
 // The gateway calls this. action is the catalog id; anything else is refused.
 export async function call({ action, args, env, fetch: fetchImpl, token }) {
-  if (!env || env.SLACK_ENABLED !== 'true') throw fail(503, 'Slack is not enabled yet');
+  if (!isEnabled(env)) throw fail(503, 'Slack is not enabled yet');
   const input = args && typeof args === 'object' ? args : {};
   const ctx = { fetch: fetchImpl, token };
   if (action === 'search_messages') return searchMessages(input, ctx);

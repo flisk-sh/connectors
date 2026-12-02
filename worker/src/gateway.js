@@ -449,6 +449,11 @@ export async function runCall(ctx, claims, connector, action, args) {
     if (err && err.status === 400) return { status: 400, body: { error: 'args', message: String(err.message || '').slice(0, 200) } };
     throw err;
   }
+  // A closed adapter gate (its Worker env flag is off) is refused up front too: the same 503 the adapter would give, with no pending row.
+  const adapter = adapterOf(connector);
+  if (adapter && typeof adapter.isEnabled === 'function' && !adapter.isEnabled(ctx.env)) {
+    return { status: 503, body: { error: 'unavailable', message: `${connector} is not enabled yet` } };
+  }
   // Refused up front, the same as a read: nobody is asked to approve a call that cannot run (it would burn the pending row).
   const refused = await connectionRefusal(ctx, desc, cap, claims.login);
   if (refused) return refusedBody(refused);
