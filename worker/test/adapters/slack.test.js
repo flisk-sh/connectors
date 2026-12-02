@@ -1,11 +1,12 @@
 // The slack adapter with a stubbed fetch: every action, Slack's ok:false answers, 429, token refusals, channel resolution,
 // the bot-token refusal for search, the disabled gate, and the gateway's refusal of a write without approval.
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { call, clearSlackCache } from '../../src/adapters/slack.js';
+import { approvalSummary, call, clearSlackCache } from '../../src/adapters/slack.js';
 import { createCatalog } from '../../src/catalog.js';
 import { CATALOG } from '../../src/catalog.generated.js';
 import { transportOf } from '../../src/gateway.js';
-import { appAuth, harness } from '../support.js';
+import { appAuth, ENV, harness, NOW } from '../support.js';
+import { saveGrant } from '../../src/vault.js';
 
 const API = 'https://slack.com/api';
 const env = { SLACK_ENABLED: 'true' };
@@ -220,6 +221,7 @@ describe('catalog and gateway', () => {
       catalog: createCatalog(CATALOG),
       fetch: async (url) => (calls.push(String(url)), new Response('{}', { status: 200 })),
     });
+    await saveGrant(h.db, ENV, 'alice', 'slack', { access: token, refresh: '', expires: null }, NOW);
     const res = await h.post(
       '/api/call',
       { connector: 'slack', action: 'post_message', args: { channel: '#ops', text: 'hi' } },
@@ -244,5 +246,62 @@ describe('catalog and gateway', () => {
     expect(res.status).toBe(409);
     expect((await res.json()).error).toBe('not_connected');
     expect(calls.length).toBe(0);
+  });
+});
+
+describe('post_message is refused at call time, before any pending row', () => {
+  const pendingRows = (h) => h.db.raw.query('SELECT id, action, status FROM pending').all();
+  const bad = [
+    ['empty text', { channel: '#ops', text: '' }],
+    ['whitespace-only text', { channel: '#ops', text: '   ' }],
+    ['text over 4000 characters', { channel: '#ops', text: 'x'.repeat(4001) }],
+    ['text that is a number', { channel: '#ops', text: 42 }],
+    ['a channel that is not a name or id', { channel: 'Ops!!', text: 'hi' }],
+    ['a missing channel', { text: 'hi' }],
+  ];
+  for (const [label, args] of bad) {
+    test(`${label} answers 400 and parks nothing`, async () => {
+      const calls = [];
+      const h = harness({
+        catalog: createCatalog(CATALOG),
+        fetch: async (url) => (calls.push(String(url)), new Response('{}', { status: 200 })),
+      });
+      const res = await h.post('/api/call', { connector: 'slack', action: 'post_message', args }, { auth: await appAuth(['write']) });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe('args');
+      expect(pendingRows(h)).toEqual([]);
+      expect(calls.length).toBe(0);
+    });
+  }
+});
+
+describe('approvalSummary for post_message', () => {
+  test('names the channel and the text size for a good call, with no network', () => {
+    const line = approvalSummary('post_message', { channel: '#Ops', text: 'Deploy done' });
+    expect(line).toContain('#ops');
+    expect(line).toContain('11 UTF-16 code units');
+  });
+
+  test('a channel id is named as it is', () => {
+    expect(approvalSummary('post_message', { channel: 'C0123456789', text: 'hi' })).toContain('C0123456789');
+  });
+
+  test('bad text or channel throws 400', () => {
+    try {
+      approvalSummary('post_message', { channel: '#ops', text: '' });
+      throw new Error('expected a 400');
+    } catch (err) {
+      expect(err.status).toBe(400);
+    }
+    try {
+      approvalSummary('post_message', { channel: 'Ops!!', text: 'hi' });
+      throw new Error('expected a 400');
+    } catch (err) {
+      expect(err.status).toBe(400);
+    }
+  });
+
+  test('other actions have no approval line of their own', () => {
+    expect(approvalSummary('search_messages', { query: 'x' })).toBeNull();
   });
 });
