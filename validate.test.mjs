@@ -126,3 +126,12 @@ test('a default is a non-empty string for a placeholder of the http URL', () => 
   assert.equal(problems('x.json', withAction({ ...rel, defaults: { q: 'daily' } })).length, 1);
   assert.equal(problems('x.json', withAction({ ...rel, defaults: { p: '' } })).length, 1);
 });
+test('the README commerce row counts the actions in commerce.json and names the 501 write stubs', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const root = fileURLToPath(new URL('.', import.meta.url));
+  const row = readFileSync(root + 'README.md', 'utf8').split('\n').find((line) => line.includes('(connectors/commerce.json)'));
+  const count = JSON.parse(readFileSync(root + 'connectors/commerce.json', 'utf8')).capabilities.length;
+  assert.match(row, new RegExp(`\\|\\s*${count} \\(`));
+  assert.match(row, /product_publish.*product_update.*501/);
+});
