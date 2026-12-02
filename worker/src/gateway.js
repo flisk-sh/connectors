@@ -397,8 +397,10 @@ async function execute(ctx, desc, cap, login, input) {
 
 const refusedBody = (reason) => ({ status: 409, body: { error: reason } });
 
-// A guest may run only a read of a kind none connector (no sign-in, no vault, no platform key).
-const guestMayRun = (desc, cap) => desc.kind === 'none' && cap.access === 'read';
+// A guest may run only a read of a kind none connector (no sign-in, no vault, no platform key), or a read the catalog marks
+// public: true (a platform read with no account needed, e.g. fleet-computers providers, the public price list). validate.mjs keeps
+// public to platform reads.
+const guestMayRun = (desc, cap) => cap.access === 'read' && (desc.kind === 'none' || cap.public === true);
 
 // A readable line for the person who approves a write or spend: the capability's summary template with {name} filled from the args.
 // Args are the caller's own text, so each value is cut short; a missing value shows as "?". Null when the capability has no template.

@@ -55,6 +55,8 @@ export function problems(file, m) {
     if (c.needsToken !== undefined && typeof c.needsToken !== 'boolean') out.push(`${c.id}: needsToken must be true or false`);
     if (!ACCESS.includes(c.access)) out.push(`${c.id}: access must be read, write or spend`);
     if (c.access === 'read' && !/^GET /.test(c.http || '') && !(c.graphql === true && /^POST /.test(c.http || '')) && !(c.postRead === true && /^POST \//.test(c.http || ''))) out.push(`${c.id}: a read action must use GET (a GraphQL read may POST when it says graphql: true; a provider search that is a POST says postRead: true and has an adapter)`);
+    // public: true lets a guest (no sign-in) run the read. Only a platform read may be public (the catalog says it needs no account).
+    if (c.public !== undefined && (c.public !== true || c.access !== 'read' || m.kind !== 'platform')) out.push(`${c.id}: public is only true on a read of a kind platform connector`);
     if (c.postRead !== undefined && (c.postRead !== true || c.access !== 'read' || m.kind !== 'oauth' || !/^POST \//.test(c.http || ''))) out.push(`${c.id}: postRead is only true on a read POST path of a kind oauth connector`);
     if (c.graphql === true && !/^POST /.test(c.http || '')) out.push(`${c.id}: graphql: true needs a POST`);
     if (c.access === 'read' && c.graphql === true) {
