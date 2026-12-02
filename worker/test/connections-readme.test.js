@@ -13,7 +13,7 @@ describe('worker/README.md GET /api/connections status list', () => {
   });
 
   test('every status statusOf can return is documented', () => {
-    for (const status of ['connected', 'needs_reconnect', 'not_connected', 'available', 'not_wired']) {
+    for (const status of ['connected', 'needs_reconnect', 'not_connected', 'available', 'not_wired', 'not_available']) {
       expect(row).toContain(`\`${status}\``);
     }
   });

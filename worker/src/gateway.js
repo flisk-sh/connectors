@@ -631,7 +631,7 @@ const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: isValidRpcId(id) 
 async function toolCall(ctx, claims, name, args) {
   const { catalog } = ctx;
   if (name === 'list_connections') {
-    return { status: 200, body: { connections: await listConnections(ctx.db, claims.login, catalog, { anon: claims.anon }) } };
+    return { status: 200, body: { connections: await listConnections(ctx.db, claims.login, catalog, { anon: claims.anon, env: ctx.env }) } };
   }
   if (name === 'describe') {
     const desc = catalog.get(args.connector);
