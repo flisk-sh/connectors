@@ -133,14 +133,36 @@ function target(input) {
 // worker, never by the gateway). The gateway passes the caller's args and nothing else, so a caller cannot set it.
 const REVIEW_READS = new Set(['get_pr_diff', 'get_collaborator_permission']);
 
+// The checks of the two write actions, shared by the call path and approvalSummary so a bad request is refused 400 before
+// anything is parked for approval (ADR 0110).
+function reviewArgs(input) {
+  const t = target(input);
+  if (!EVENTS.includes(input.event)) throw badInput(`event must be one of ${EVENTS.join(', ')}`);
+  return { ...t, event: input.event };
+}
+
+// The approval line the gateway stores on a pending write (ADR 0110). Pure: no fetch. Bad args throw 400 (status) so
+// the gateway answers 400 and never parks them. Other actions return null (the catalog's summary is used).
+export function approvalSummary(action, args) {
+  const input = args && typeof args === 'object' ? args : {};
+  if (action === 'post_pr_review') {
+    const t = reviewArgs(input);
+    return `Post a ${t.event} review on ${t.repo} pull request #${t.number} as the Flisk GitHub App (${t.body.length} characters of body).`;
+  }
+  if (action === 'post_pr_comment') {
+    const t = target(input);
+    return `Post a comment on ${t.repo} pull request #${t.number} as the Flisk GitHub App (${t.body.length} characters).`;
+  }
+  return null;
+}
+
 export async function call({ action, args, env, fetch: fetchImpl, db, internal = false }) {
   const input = args && typeof args === 'object' ? args : {};
   if (REVIEW_READS.has(action) && internal !== true) {
     throw Object.assign(new Error(`${action} is not wired for callers: the review-bot reads run only on the internal review path`), { status: 501 });
   }
   if (action === 'post_pr_review') {
-    const t = target(input);
-    if (!EVENTS.includes(input.event)) throw badInput(`event must be one of ${EVENTS.join(', ')}`);
+    const t = reviewArgs(input);
     const token = await installationToken(env, t.installation, fetchImpl);
     const d = await ghPost(fetchImpl, token, `/repos/${t.repo}/pulls/${t.number}/reviews`, { event: input.event, body: t.body });
     return { id: d.id ?? null, url: typeof d.html_url === 'string' ? d.html_url : null, event: input.event };
