@@ -91,4 +91,15 @@ describe('vault rows in D1', () => {
     expect(rows.results.find((r) => r.login === 'bob').grant_enc).toBeTruthy();
     expect(await loadGrant(db, ENV, 'alice', 'thor')).toEqual({ row: expect.anything(), grant: null });
   });
+
+  test('revokeAll counts only live rows, so a repeat revoke of the same login counts 0', async () => {
+    const db = createFakeD1();
+    await saveGrant(db, ENV, 'alice', 'thor', GRANT, NOW);
+    await saveGrant(db, ENV, 'alice', 'linear', GRANT, NOW);
+    expect(await revokeAll(db, 'alice', NOW)).toBe(2);
+    expect(await revokeAll(db, 'alice', NOW + 60)).toBe(0);
+    const rows = await db.prepare("SELECT revoked_at, updated FROM grants WHERE login = 'alice'").all();
+    const firstRevokedAt = new Date(NOW * 1000).toISOString();
+    expect(rows.results.every((r) => r.revoked_at === firstRevokedAt)).toBe(true);
+  });
 });
