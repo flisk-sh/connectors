@@ -1,7 +1,7 @@
 // The GitHub App adapter's review-bot reads (get_pr_diff, get_collaborator_permission) and the webhook intake
 // (handle_webhook). Fetch is stubbed; the App key is generated per run. Nothing here calls GitHub.
 import { describe, expect, test } from 'bun:test';
-import { call, handleWebhook } from '../../src/adapters/github-app.js';
+import { call, handleWebhook, reviewCommand } from '../../src/adapters/github-app.js';
 
 const INSTALL_TOKEN = 'ghs_installation_test_token';
 
@@ -171,5 +171,38 @@ describe('handle_webhook intake', () => {
       expect(await hook(env, none.fetch, payload, event)).toEqual({ ignored: reason });
     }
     expect(none.calls.length).toBe(0);
+  });
+});
+
+describe('the review command is found in linear time', () => {
+  // A single comment body of "@chat " repeated (up to GitHub's 65,536-character limit) with no command in it. The old
+  // lazy-gap regex took about 600 ms on this per delivery; the scan takes well under a millisecond.
+  test('a long line of mentions with no command is ignored quickly, with no network call', async () => {
+    const env = await appEnv();
+    const none = stub({});
+    const body = '@chat '.repeat(11000).slice(0, 65000);
+    const started = performance.now();
+    expect(await hook(env, none.fetch, comment({ comment: { body, user: { login: 'alice', type: 'User' } } }))).toEqual({ ignored: 'no review command' });
+    expect(performance.now() - started).toBeLessThan(200);
+    expect(none.calls.length).toBe(0);
+  });
+
+  test('a command at the end of a long line of mentions is still found', () => {
+    const body = '@chat '.repeat(11000).slice(0, 65000) + ' review run';
+    const started = performance.now();
+    expect(reviewCommand(body)).toBe('review run');
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  test('the command is the same as the old lazy-gap rule on the cases that define it', () => {
+    expect(reviewCommand('@chat hi\n@chat review')).toBe('review');
+    expect(reviewCommand('@chat hi @chat review')).toBe('review');
+    expect(reviewCommand('(@chat auto off)')).toBe('auto off');
+    expect(reviewCommand('@Flisk-Chat   REVIEW   RUN')).toBe('REVIEW   RUN');
+    expect(reviewCommand('@chat auto\nreview')).toBeNull();
+    expect(reviewCommand('x@chat review')).toBeNull();
+    expect(reviewCommand('@chatx review')).toBeNull();
+    expect(reviewCommand('review without a mention')).toBeNull();
+    expect(reviewCommand('@chat review\nrun')).toBe('review\nrun');
   });
 });
