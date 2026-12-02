@@ -58,6 +58,23 @@ describe('fleet-computers through the gateway', () => {
     expect(log.length).toBe(0);
   });
 
+  test('a 200 KB pod_write_file is accepted through the gateway (202 pending), not refused by the 64 KB args cap', async () => {
+    const log = [];
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: fleetFetch(log) });
+    const res = await h.post('/api/call', { connector: 'fleet-computers', action: 'pod_write_file', args: { id: 'pod-1', path: 'a.txt', content: 'a'.repeat(200 * 1024) } }, { auth: await appAuth(['write']), env: FLEET_ENV });
+    expect(res.status).toBe(202);
+    expect(log.length).toBe(0);
+  });
+
+  test('a 257 KB pod_write_file is refused 400 naming the 256 KB content limit, and nothing is sent', async () => {
+    const log = [];
+    const h = harness({ catalog: createCatalog(CATALOG), fetch: fleetFetch(log) });
+    const res = await h.post('/api/call', { connector: 'fleet-computers', action: 'pod_write_file', args: { id: 'pod-1', path: 'a.txt', content: 'a'.repeat(257 * 1024) } }, { auth: await appAuth(['write']), env: FLEET_ENV });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(await res.json())).toContain('256 KB');
+    expect(log.length).toBe(0);
+  });
+
   test('a read (pod_list) runs now with the fleet secret and comes back wrapped as untrusted data', async () => {
     const log = [];
     const h = harness({ catalog: createCatalog(CATALOG), fetch: fleetFetch(log) });
