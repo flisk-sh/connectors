@@ -78,12 +78,15 @@ export async function askOnce(words, lang, open, totalMs) {
         if (e.data.includes('Path:turn.end')) end();
         return;
       }
+      // A frame that does not parse is skipped alone: a throw here would reject the chain and drop every later frame.
       chain = chain.then(async () => {
-        const buf = e.data instanceof ArrayBuffer ? e.data : await e.data.arrayBuffer();
-        const headLen = new DataView(buf).getUint16(0);
-        if (!new TextDecoder().decode(new Uint8Array(buf, 2, headLen)).includes('Path:audio')) return;
-        const audio = new Uint8Array(buf, 2 + headLen);
-        if (audio.length) chunks.push(audio);
+        try {
+          const buf = e.data instanceof ArrayBuffer ? e.data : await e.data.arrayBuffer();
+          const headLen = new DataView(buf).getUint16(0);
+          if (!new TextDecoder().decode(new Uint8Array(buf, 2, headLen)).includes('Path:audio')) return;
+          const audio = new Uint8Array(buf, 2 + headLen);
+          if (audio.length) chunks.push(audio);
+        } catch {}
       });
     });
     sock.addEventListener('close', end);

@@ -155,3 +155,41 @@ describe('call (the gateway entry point)', () => {
 function socketWithBytes(bytes) {
   return async () => socket('audio', bytes);
 }
+
+// A socket that answers the SSML with the given raw frames (binary ArrayBuffers or text), then turn.end.
+function socketWithFrames(frames) {
+  const listeners = {};
+  const emit = (type, ev) => (listeners[type] || []).forEach((fn) => fn(ev));
+  return {
+    addEventListener(type, fn) {
+      (listeners[type] ||= []).push(fn);
+    },
+    send(msg) {
+      if (!msg.includes('Path:ssml')) return;
+      queueMicrotask(() => {
+        for (const data of frames) emit('message', { data });
+        emit('message', { data: 'X-RequestId:x\r\nPath:turn.end\r\n' });
+      });
+    },
+    close() {
+      emit('close', {});
+    },
+  };
+}
+
+describe('malformed binary frames do not cost the audio that follows', () => {
+  const audio = frame('Path:audio', new Uint8Array(600).fill(7));
+
+  test('a 1-byte binary frame is skipped and the later audio still counts', async () => {
+    const sock = socketWithFrames([new Uint8Array([0x07]).buffer, audio]);
+    const out = await call({ action: 'speak', args: { text: 'Hello' }, fetch, open: async () => sock });
+    expect(Buffer.from(out.base64, 'base64').length).toBe(600);
+  });
+
+  test('a header length that exceeds the frame is skipped and the later audio still counts', async () => {
+    const bad = new Uint8Array([0x7f, 0xff, 0x41, 0x42]).buffer;
+    const sock = socketWithFrames([bad, audio]);
+    const out = await call({ action: 'speak', args: { text: 'Hello' }, fetch, open: async () => sock });
+    expect(Buffer.from(out.base64, 'base64').length).toBe(600);
+  });
+});
