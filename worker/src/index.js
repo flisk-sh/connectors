@@ -66,7 +66,14 @@ export async function handle(req, env, deps = {}) {
       if (!body || typeof body !== 'object' || typeof body.connector !== 'string' || typeof body.action !== 'string') {
         return json(400, { error: 'connector_and_action' });
       }
-      const out = await runCall(ctx, auth.claims, body.connector, body.action, body.args);
+      let out;
+      try {
+        out = await runCall(ctx, auth.claims, body.connector, body.action, body.args);
+      } catch (err) {
+        if (err instanceof VaultUnavailable) throw err;
+        // An unexpected throw answers JSON (no-store), not the runtime's bare 500.
+        return json(500, { error: 'internal' });
+      }
       const res = json(out.status, out.body);
       for (const [k, v] of Object.entries(out.headers || {})) res.headers.set(k, v);
       return res;

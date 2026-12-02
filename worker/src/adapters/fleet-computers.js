@@ -58,10 +58,8 @@ function num(v, name, lo, hi, fallback) {
   return v;
 }
 
-// One call to fleet, as the user. Any answer that is not 2xx is a 502 for the caller: the body is not passed on,
-// and a redirect (3xx, refused by redirect: 'manual') is never treated as success.
-// 204 has no body, so it stays a success with null.
-async function fleet(ctx, method, path, body, login) {
+// One request to fleet, as the user. The raw answer, whatever its status: callers that need the status (pod_stop) read it here.
+async function fleetRaw(ctx, method, path, body, login) {
   const secret = ctx.env.FLEET_SERVICE_SECRET;
   if (!secret) throw unavailable('fleet is not configured');
   let res;
@@ -86,9 +84,39 @@ async function fleet(ctx, method, path, body, login) {
     }
     throw err;
   }
+  return res;
+}
+
+// One call to fleet, as the user. Any answer that is not 2xx is a 502 for the caller: the body is not passed on,
+// and a redirect (3xx, refused by redirect: 'manual') is never treated as success.
+// 204 has no body, so it stays a success with null.
+async function answer(res) {
   if (res.status < 200 || res.status > 299) throw Object.assign(new Error(`fleet answered ${res.status}`), { status: 502 });
   const data = await res.json().catch(() => null);
   return withoutSecrets(data);
+}
+
+async function fleet(ctx, method, path, body, login) {
+  return answer(await fleetRaw(ctx, method, path, body, login));
+}
+
+// The fleet_pods ledger (ADR 0110, migration step 2). A computer the adapter starts is written down here, so the hourly cron
+// (src/fleet-cleanup.js) stops it when it is due. The two hours match chat's podTracker.started, which wrote the same window.
+const LEDGER_HOURS = 2;
+// fleet answers these to a pod_stop when the pod is stopped or was already gone: the row is then no longer needed.
+const STOPPED = new Set([200, 404, 410]);
+
+async function recordPod(ctx, id, login) {
+  const now = new Date();
+  const until = new Date(now.getTime() + LEDGER_HOURS * 3600_000).toISOString();
+  await ctx.db
+    .prepare('INSERT OR REPLACE INTO fleet_pods (id, login, url, created, until) VALUES (?, ?, NULL, ?, ?)')
+    .bind(id, login, now.toISOString(), until)
+    .run();
+}
+
+async function forgetPod(ctx, id) {
+  await ctx.db.prepare('DELETE FROM fleet_pods WHERE id = ?').bind(id).run();
 }
 // Every answer from fleet goes through this: any field, at any depth, whose name looks like a key, token, secret or password is dropped.
 export function withoutSecrets(value) {
@@ -142,7 +170,18 @@ export function podCreateBody(input) {
 }
 
 async function podCreate(ctx, input, login) {
-  return fleet(ctx, 'POST', ROUTES.pod_create[1], podCreateBody(input), login);
+  const data = await fleet(ctx, 'POST', ROUTES.pod_create[1], podCreateBody(input), login);
+  const id = data && typeof data.id === 'string' ? data.id : '';
+  if (ctx.db && id) {
+    try {
+      await recordPod(ctx, id, login);
+    } catch {
+      // The pod runs on fleet and no row names it, so ask fleet to stop it rather than leave it running. Best effort.
+      await fleetRaw(ctx, ROUTES.pod_stop[0], `/v1/pods/${encodeURIComponent(id)}`, undefined, login).catch(() => null);
+      throw unavailable('could not record the new computer; fleet was asked to stop it');
+    }
+  }
+  return data;
 }
 
 // The line a person reads before approving a write or spend (stored on the pending record, ADR 0110).
@@ -205,9 +244,10 @@ async function podShare(ctx, input, login) {
   return data;
 }
 
-export async function call({ action, args, env, fetch, login }) {
+// db is the D1 binding (the gateway passes env.DB). Without it no ledger row is written, as in the unit tests.
+export async function call({ action, args, env, fetch, login, db }) {
   const input = args && typeof args === 'object' ? args : {};
-  const ctx = { env: env || {}, fetch };
+  const ctx = { env: env || {}, fetch, db };
   const pod = (route) => route.replace('{id}', () => encodeURIComponent(podId(input.id)));
 
   switch (action) {
@@ -230,8 +270,12 @@ export async function call({ action, args, env, fetch, login }) {
     }
     case 'pod_share':
       return podShare(ctx, input, login);
-    case 'pod_stop':
-      return fleet(ctx, ROUTES.pod_stop[0], pod(ROUTES.pod_stop[1]), undefined, login);
+    case 'pod_stop': {
+      const res = await fleetRaw(ctx, ROUTES.pod_stop[0], pod(ROUTES.pod_stop[1]), undefined, login);
+      // Forgetting the row is best effort: if it fails, the cron calls pod_stop again later and fleet answers 404.
+      if (ctx.db && STOPPED.has(res.status)) await forgetPod(ctx, podId(input.id)).catch(() => null);
+      return answer(res);
+    }
     case 'pod_list': {
       const status = input.status === undefined ? '' : text(input.status, 'status', 40);
       const path = status ? `/v1/pods?status=${encodeURIComponent(status)}` : ROUTES.pod_list[1];

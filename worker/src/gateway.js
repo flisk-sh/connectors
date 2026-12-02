@@ -10,7 +10,7 @@
 
 import { encodeUtf8, bytesToB64url } from './base64url.js';
 import { ConnectionError, accessToken } from './oauth.js';
-import { runTool, toolFailure } from './upstream.js';
+import { runTool, toolFailure, withDeadline } from './upstream.js';
 import { listConnections } from './connections.js';
 import { publicCapabilities } from './catalog.js';
 import { json, NO_STORE, SIGN_IN } from './http.js';
@@ -22,6 +22,7 @@ export const PENDING_TTL_SECONDS = 600;
 const MUTATION = /\b(mutation|subscription)\b/i;
 const ACCESS_SCOPES = { read: 'read', write: 'write', spend: 'spend' };
 const HTTP_GET = /^GET (https:\/\/\S+)$/;
+// The most upstream body bytes the generic GET transport reads. A larger body is refused with a 502, never truncated.
 const HTTP_RESULT_LIMIT = 200_000;
 // The generic GET transport gives the upstream this long to answer; past it the caller gets a 504, never a hang.
 const HTTP_TIMEOUT_MS = 10000;
@@ -74,6 +75,33 @@ function canCarryDocument(cap, transport) {
 }
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+// Limits on a call's args, checked before anything walks them (mentionsMutation and canonicalJson recurse). Deeper or larger
+// args are the caller's mistake: a 400 args answer.
+export const ARGS_MAX_DEPTH = 16;
+export const ARGS_MAX_BYTES = 64 * 1024;
+
+// True when some container in value is nested deeper than max levels (the args object itself is level 1). Iterative, and it
+// stops at the first container past the limit.
+export function argsTooDeep(value, max = ARGS_MAX_DEPTH) {
+  const stack = [[value, 1]];
+  while (stack.length > 0) {
+    const [v, depth] = stack.pop();
+    if (v === null || typeof v !== 'object') continue;
+    if (depth > max) return true;
+    for (const child of Array.isArray(v) ? v : Object.values(v)) {
+      if (child !== null && typeof child === 'object') stack.push([child, depth + 1]);
+    }
+  }
+  return false;
+}
+
+// True when the args are nested too deep or serialize to more than ARGS_MAX_BYTES. The depth test runs first, so the
+// serialization (which recurses) only ever sees args within the depth limit.
+export function argsTooLarge(value) {
+  if (argsTooDeep(value)) return true;
+  return encodeUtf8(JSON.stringify(value)).byteLength > ARGS_MAX_BYTES;
+}
 
 // The adapter registered for a connector name, or null. Only own keys count.
 export function adapterOf(name) {
@@ -160,6 +188,8 @@ async function runAdapter(ctx, desc, cap, login, input, { force = false } = {}) 
       args: input,
       env: platformEnvOf(desc, ctx.env),
       fetch: ctx.deps.fetch,
+      // The D1 binding, for adapters that keep their own rows (fleet-computers writes the fleet_pods ledger, ADR 0110).
+      db: ctx.db,
       token,
       login,
       connector: desc.name,
@@ -176,6 +206,12 @@ async function runAdapter(ctx, desc, cap, login, input, { force = false } = {}) 
     if (status === 501) return { status: 501, body: { error: 'not_wired', message: String(err.message).slice(0, 200) } };
     if (status === 503) return { status: 503, body: { error: 'unavailable', message: String(err.message).slice(0, 200) } };
     if (status === 504) return { status: 504, body: { error: 'timeout', message: String(err.message).slice(0, 200) } };
+    // An upstream rate limit passes through as a 429 with its retry-after, the same as the generic GET transport does.
+    if (status === 429) {
+      const retryAfter = typeof err.retryAfter === 'string' ? err.retryAfter : '';
+      const headers = retryAfter ? { 'retry-after': retryAfter } : undefined;
+      return { status: 429, body: { error: 'upstream', message: String(err.message).slice(0, 200) }, headers };
+    }
     return { status: 502, body: { error: 'upstream', message: String((err && err.message) || 'adapter failed').slice(0, 200) } };
   }
 }
@@ -228,6 +264,38 @@ export function withDefaults(cap, input) {
   return out;
 }
 
+// Reads an upstream body up to HTTP_RESULT_LIMIT bytes and returns its text, or null when it is larger. A declared
+// content-length over the cap is refused before any byte is read, and a streamed body is cancelled as soon as it passes
+// the cap, so a large upstream answer is never buffered whole.
+async function readCappedText(r) {
+  const declared = r.headers && r.headers.get ? Number(r.headers.get('content-length')) : NaN;
+  if (Number.isFinite(declared) && declared > HTTP_RESULT_LIMIT) return null;
+  if (!r.body) {
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    return bytes.byteLength > HTTP_RESULT_LIMIT ? null : new TextDecoder().decode(bytes);
+  }
+  const reader = r.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > HTTP_RESULT_LIMIT) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
 // Upstream statuses that are the caller's own input error, passed to the caller unchanged by the generic GET transport.
 const PASS_THROUGH_STATUS = new Set([400, 404, 422]);
 
@@ -239,18 +307,21 @@ async function runHttp(ctx, desc, cap, input) {
   if (filled.invalid) return { status: 400, body: { error: 'args', message: `${filled.invalid} is not valid text` } };
   const bad = enumError(cap, merged);
   if (bad) return { status: 400, body: { error: 'args', message: bad } };
+  const signal = AbortSignal.timeout(HTTP_TIMEOUT_MS);
+  const timedOut = { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
   let r;
   try {
-    r = await ctx.deps.fetch(filled.url, {
-      method: 'GET',
-      headers: { accept: 'application/json' },
-      redirect: 'manual',
-      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
-    });
+    r = await withDeadline(
+      signal,
+      ctx.deps.fetch(filled.url, {
+        method: 'GET',
+        headers: { accept: 'application/json' },
+        redirect: 'manual',
+        signal,
+      }),
+    );
   } catch (e) {
-    if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) {
-      return { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
-    }
+    if (signal.aborted) return timedOut;
     return { status: 502, body: { error: 'upstream', message: 'upstream unreachable' } };
   }
   if (!r.ok) {
@@ -267,11 +338,15 @@ async function runHttp(ctx, desc, cap, input) {
   }
   let text;
   try {
-    text = (await r.text()).slice(0, HTTP_RESULT_LIMIT);
+    text = await withDeadline(signal, readCappedText(r));
   } catch {
-    // The body stream failed mid-read (a reset, a timeout): an upstream problem, answered as a 502 and never a thrown error.
+    // The body stream stalled past the deadline: a 504. Any other mid-read failure (a reset) is an upstream problem, a 502. Never a thrown error.
+    if (signal.aborted) return timedOut;
     return { status: 502, body: { error: 'upstream', message: 'upstream body unreadable' } };
   }
+  // A body over the cap is an upstream problem for the caller to see, not a truncated answer: only a complete body that is not
+  // JSON is returned as {text}.
+  if (text === null) return { status: 502, body: { error: 'upstream', message: 'upstream body too large' } };
   let data;
   try {
     data = JSON.parse(text);
@@ -294,6 +369,7 @@ async function execute(ctx, desc, cap, login, input) {
   if (transport === 'http') return runHttp(ctx, desc, cap, input);
   if (transport === 'mcp') {
     const out = await readUpstream(ctx, desc, cap, login, input);
+    if (out.status === 504) return { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
     if (out.error) return { status: 502, body: { error: 'upstream', message: out.error } };
     const failure = toolFailure(out.result);
     if (failure !== null) return { status: 502, body: { error: 'upstream', message: failure } };
@@ -309,6 +385,7 @@ const guestMayRun = (desc, cap) => desc.kind === 'none' && cap.access === 'read'
 
 // A readable line for the person who approves a write or spend: the capability's summary template with {name} filled from the args.
 // Args are the caller's own text, so each value is cut short; a missing value shows as "?". Null when the capability has no template.
+// Cuts are by code point (Array.from), never by UTF-16 unit, so an emoji on the cut is not left as a lone surrogate.
 // Controls (C0, DEL, C1), bidi overrides and isolates, line separators and zero-width characters: shown as spaces in an approval line.
 const UNSAFE_SUMMARY_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2028\u2029\u2060\u2066-\u2069\ufeff]/g;
 
@@ -317,9 +394,11 @@ export function summaryOf(cap, input) {
   const line = cap.summary.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, key) => {
     const v = input[key];
     // Control characters become spaces, so an arg cannot break the approval line in two.
-    return v === undefined || v === null || typeof v === 'object' ? '?' : String(v).replace(UNSAFE_SUMMARY_CHARS, ' ').slice(0, 80);
+    return v === undefined || v === null || typeof v === 'object'
+      ? '?'
+      : Array.from(String(v).replace(UNSAFE_SUMMARY_CHARS, ' ')).slice(0, 80).join('');
   });
-  return line.slice(0, 300);
+  return Array.from(line).slice(0, 300).join('');
 }
 
 // A 429 when a RATE_LIMITED connector's call is over its per-IP or per-app limit for this minute; null otherwise.
@@ -356,6 +435,7 @@ export async function runCall(ctx, claims, connector, action, args) {
 
   const input = args === undefined || args === null ? {} : args;
   if (!isPlainObject(input)) return { status: 400, body: { error: 'args' } };
+  if (argsTooLarge(input)) return { status: 400, body: { error: 'args', message: `args nested deeper than ${ARGS_MAX_DEPTH} levels or larger than 64 KB` } };
 
   vaultKey(env); // a missing VAULT_KEY is 503 for every call, never an empty key
   // Neither an adapter nor an mcpTool (nor a generic GET): the action is not wired yet.
@@ -518,7 +598,9 @@ export const MCP_TOOLS = [
   },
 ];
 
-const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
+// JSON-RPC 2.0 ids are a string, a number or null. Anything else (including an absent id) is answered with null.
+const isValidRpcId = (id) => id === null || typeof id === 'string' || (typeof id === 'number' && Number.isFinite(id));
+const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: isValidRpcId(id) ? id : null, error: { code, message } });
 
 async function toolCall(ctx, claims, name, args) {
   const { catalog } = ctx;
@@ -545,8 +627,13 @@ async function toolCall(ctx, claims, name, args) {
 }
 
 async function oneMessage(ctx, claims, msg) {
-  if (!isPlainObject(msg) || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
-    return rpcError(msg && msg.id, -32600, 'invalid request');
+  if (
+    !isPlainObject(msg) ||
+    msg.jsonrpc !== '2.0' ||
+    typeof msg.method !== 'string' ||
+    (msg.id !== undefined && !isValidRpcId(msg.id))
+  ) {
+    return rpcError(isPlainObject(msg) ? msg.id : null, -32600, 'invalid request');
   }
   if (msg.id === undefined) return null; // notification: no answer
   const { id, method, params } = msg;
