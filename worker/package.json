@@ -6,6 +6,7 @@
     "build": "bun scripts/build-catalog.mjs",
     "test": "bun run build && bun test",
     "deploy": "bun run build && bunx wrangler@4 deploy",
-    "gate:weather": "bun run build && bun gates/weather.gate.mjs"
+    "gate:weather": "bun run build && bun gates/weather.gate.mjs",
+    "gate:maps": "bun run build && bun gates/maps.gate.mjs"
   }
 }

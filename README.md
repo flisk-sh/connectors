@@ -42,7 +42,7 @@ After adding or changing a connector file, redraw with `bun docs/ecosystem.mjs` 
 
 ## Gates: a connector is not "done" because its stub tests pass
 
-Stub tests (level 1) prove the code does what its author expected. They do not prove the connector works. `worker/gates/<name>.gate.mjs` runs the levels after that, and prints PASS, FAIL or NOT RUN for each (NOT RUN is never counted as green). Today only **weather** has one: `cd worker && bun run gate:weather`.
+Stub tests (level 1) prove the code does what its author expected. They do not prove the connector works. `worker/gates/<name>.gate.mjs` runs the levels after that, and prints PASS, FAIL or NOT RUN for each (NOT RUN is never counted as green). Today **weather** (`cd worker && bun run gate:weather`) and **maps** (`bun run gate:maps`) have one. Maps also checks that `day_out` returns places; it fails today because maps.flisk.si has no day-out places yet.
 
 | Level | What it proves |
 |---|---|
