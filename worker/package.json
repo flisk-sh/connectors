@@ -7,6 +7,25 @@
     "test": "bun run build && bun test",
     "deploy": "bun run build && bunx wrangler@4 deploy",
     "gate:weather": "bun run build && bun gates/weather.gate.mjs",
-    "gate:maps": "bun run build && bun gates/maps.gate.mjs"
+    "gate:maps": "bun run build && bun gates/maps.gate.mjs",
+    "gate:citable": "bun run build && bun gates/citable.gate.mjs",
+    "gate:commerce": "bun run build && bun gates/commerce.gate.mjs",
+    "gate:fleet-computers": "bun run build && bun gates/fleet-computers.gate.mjs",
+    "gate:github": "bun run build && bun gates/github.gate.mjs",
+    "gate:github-app": "bun run build && bun gates/github-app.gate.mjs",
+    "gate:google-drive": "bun run build && bun gates/google-drive.gate.mjs",
+    "gate:google-maps": "bun run build && bun gates/google-maps.gate.mjs",
+    "gate:host": "bun run build && bun gates/host.gate.mjs",
+    "gate:linear": "bun run build && bun gates/linear.gate.mjs",
+    "gate:notion": "bun run build && bun gates/notion.gate.mjs",
+    "gate:ocr": "bun run build && bun gates/ocr.gate.mjs",
+    "gate:ranker": "bun run build && bun gates/ranker.gate.mjs",
+    "gate:slack": "bun run build && bun gates/slack.gate.mjs",
+    "gate:studio": "bun run build && bun gates/studio.gate.mjs",
+    "gate:thor": "bun run build && bun gates/thor.gate.mjs",
+    "gate:thor-storefront": "bun run build && bun gates/thor-storefront.gate.mjs",
+    "gate:voice": "bun run build && bun gates/voice.gate.mjs",
+    "gate:web-search": "bun run build && bun gates/web-search.gate.mjs",
+    "gates": "bun run build && for g in gates/*.gate.mjs; do bun $g; done"
   }
 }

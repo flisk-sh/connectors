@@ -42,7 +42,30 @@ After adding or changing a connector file, redraw with `bun docs/ecosystem.mjs` 
 
 ## Gates: a connector is not "done" because its stub tests pass
 
-Stub tests (level 1) prove the code does what its author expected. They do not prove the connector works. `worker/gates/<name>.gate.mjs` runs the levels after that, and prints PASS, FAIL or NOT RUN for each (NOT RUN is never counted as green). Today **weather** (`cd worker && bun run gate:weather`) and **maps** (`bun run gate:maps`) have one. Maps also checks that `day_out` returns places; it fails today because maps.flisk.si has no day-out places yet.
+Stub tests (level 1) prove the code does what its author expected. They do not prove the connector works. `worker/gates/<name>.gate.mjs` runs the levels after that, and prints PASS, FAIL or NOT RUN for each (NOT RUN is never counted as green). Every connector has one: `cd worker && bun run gate:<name>`, or `bun run gates` for all. Results of the run on 2026-12-03 (G7 needs `GATE_APP_TOKEN` and G8 needs `CONNECTORS_GATEWAY` on, so they are NOT RUN everywhere; OAuth and platform-key connectors cannot run their live levels without a grant or key, and say so):
+
+| Connector | Passed | Failed | Not run | Failing levels |
+|---|---|---|---|---|
+| citable | 5 | 0 | 5 |  |
+| commerce | 5 | 0 | 4 |  |
+| fleet-computers | 5 | 0 | 4 |  |
+| github | 4 | 0 | 4 |  |
+| github-app | 5 | 0 | 4 |  |
+| google-drive | 5 | 0 | 6 |  |
+| google-maps | 4 | 1 | 5 | writes and spends wait for a person — places_search with a spend token answered 501, wanted 202 pending (or 409/503 when not connected or not enabled) |
+| host | 3 | 2 | 3 | stub tests — zero tests ran in test/adapters/host.test.js; writes and spends wait for a person — host_start with a spend token answered 501, wanted 202 pending (or 409/503 when not connected or not enabled) |
+| linear | 5 | 0 | 3 |  |
+| maps | 7 | 1 | 2 | day_out returns something to do — day_out near Ljubljana within 50 km returned 0 places (count 0): maps.flisk.si has no places for it yet, so the capability answers nothing useful |
+| notion | 5 | 0 | 3 |  |
+| ocr | 7 | 0 | 3 |  |
+| ranker | 7 | 0 | 3 |  |
+| slack | 6 | 0 | 5 |  |
+| studio | 7 | 0 | 3 |  |
+| thor | 5 | 0 | 5 |  |
+| thor-storefront | 4 | 0 | 5 |  |
+| voice | 7 | 0 | 3 |  |
+| weather | 7 | 0 | 2 |  |
+| web-search | 7 | 0 | 3 |  |
 
 | Level | What it proves |
 |---|---|
