@@ -5,20 +5,22 @@ One description per service of what it can do, so Flisk products and agents can 
 **Status: first draft.** These are description files and a checker. Nothing here connects accounts, stores keys,
 calls a service or enforces approval.
 
+The Actions column counts callable actions as reported by `/api/connections`, excluding internal actions and actions that return secrets.
+
 | Connector | Kind | Auth | Actions | Status |
 | --- | --- | --- | --- | --- |
 | [fleet-computers](connectors/fleet-computers.json) | platform | fleet API key | 9 | adapter built (PR #27 merged as `fleet-computers`, ADR 0110); approval line and `pending.summary` merged (PR #34) |
-| [host](connectors/host.json) | user-key | the user's own host key (host.flisk.si/console) | 5 | adapter built; nobody can connect yet (no paste-key connect screen) |
+| [host](connectors/host.json) | user-key | the user's own host key (host.flisk.si/console) | 4 (`host_get` returns a credential and is not callable) | adapter built; nobody can connect yet (no paste-key connect screen) |
 | [github](connectors/github.json) | oauth | github-oauth on connectors.flisk.si (ADR 0102); login.flisk.si, `connect=github-read` today | 4 (read only; `git_credential` returns a secret and is not callable) | live through login today; the connectors OAuth app is not registered yet |
-| github-app | platform | GitHub App id and key (platform env) | no public actions (the review-bot reads and writes are internal, refused to callers) | adapter built (PR #18 merged); webhook receiver behind `GITHUB_APP_ENABLED` (PR #36); GitHub App not registered |
+| [github-app](connectors/github-app.json) | platform | GitHub App id and key (platform env) | 0 (the review-bot reads and writes are internal, refused to callers) | adapter built (PR #18 merged); webhook receiver behind `GITHUB_APP_ENABLED` (PR #36); GitHub App not registered |
 | [thor](connectors/thor.json) | oauth | login.flisk.si, `connect=thor` (Thor OAuth, PKCE) | 4 (Admin reads via Thor MCP; no write) | live through login |
 | [commerce](connectors/commerce.json) | user-key | login.flisk.si, `connect=commerce-storefront` | 8 (Thor prices and hosted checkout; no pay or order action). `product_publish` and `product_update` answer 501 until Thor confirms its write API | adapter and login-brokered connect routes built (PR #22, #33); login side (`connect=commerce-storefront`) not in this repo |
 | [thor-storefront](connectors/thor-storefront.json) | none | none (Thor public Storefront, anonymous) | 4 | live |
 | [linear](connectors/linear.json) | oauth | Linear OAuth (moving to connectors.flisk.si) | 5 | adapter built, provider app not registered (connectors redirect not added to the Linear OAuth app) |
 | [google-drive](connectors/google-drive.json) | oauth | Google OAuth | 3 | adapter built, client parser merged (PR #32), provider app not registered yet (off until `GDRIVE_ENABLED`) |
-| notion | oauth | Notion OAuth | | adapter built (PR #26 merged), provider app not registered |
-| slack | oauth | Slack OAuth | | adapter built (PR #25 merged), provider app not registered |
-| web-search | none | none | | live (PR #21 merged) |
+| [notion](connectors/notion.json) | oauth | Notion OAuth | 2 | adapter built (PR #26 merged), provider app not registered |
+| [slack](connectors/slack.json) | oauth | Slack OAuth | 3 | adapter built (PR #25 merged), provider app not registered |
+| [web-search](connectors/web-search.json) | none | none | 4 | live (PR #21 merged) |
 | [google-maps](connectors/google-maps.json) | platform | Google API key, billed | 2 | adapter built; off until the platform `GOOGLE_MAPS_KEY` is set (503) |
 | [maps](connectors/maps.json) | none | none (maps.flisk.si, free) | 3 | live |
 | [weather](connectors/weather.json) | none | none (Open-Meteo, free) | 2 | live |
@@ -133,7 +135,13 @@ Anything can be a connector. For one with `kind: "oauth"`, the description holds
 
 `access` and `returnsSecret` are labels. Whatever uses a connector has to act on them.
 
-The cross-repo checks in `check-chat-copy.mjs` compare `connectors/studio.json` against chat's `capabilities/studio.json` (ids, origin, links) and `connectors/fleet-computers.json` against chat's `capabilities/fleet.json` (normalising `service: "fleet"` to `"fleet-computers"`, and checking that every chat action id exists in the gateway with the same `http` route). It reads chat's copies from a sibling checkout (or `CHAT_STUDIO_JSON` / `CHAT_FLEET_JSON` / `CHAT_CAPABILITIES_DIR`). CI runs the script on pushes, pull requests and daily, but its checkout has no chat copy, so the comparison does not run in CI today and the script reports nothing to compare. The script does not copy changes.
+`check-chat-copy.mjs` runs two cross-repo checks. The Studio comparison checks that chat's `capabilities/studio.json` uses the same origin as `connectors/studio.json` and that every link in chat's copy is served by the Studio adapter; chat can use its own action IDs. The fleet comparison checks `connectors/fleet-computers.json` against chat's `capabilities/fleet.json` (`service: "fleet"` is read as `"fleet-computers"`, and every chat action id must exist in the gateway with the same `http` route). On pushes to `main`, pull requests, and daily runs, `check.yml` checks out `flisk-sh/chat` and sets `CHAT_STUDIO_JSON` and `CHAT_FLEET_JSON` to its copies. A missing copy fails CI. The script does not copy changes.
+
+To compare against a local sibling checkout, run this from the Connectors root.
+
+```sh
+CHAT_STUDIO_JSON=../chat/capabilities/studio.json node check-chat-copy.mjs
+```
 
 ## Check
 

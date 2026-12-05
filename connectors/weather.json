@@ -20,7 +20,7 @@
     {
       "id": "forecast",
       "title": "Forecast",
-      "does": "The current weather and a daily forecast at a point: now (temperature, feels like, sky, wind in km/h) and each day (min, max, chance of rain, sky). Numbers are live; the sky is a WMO label.",
+      "does": "The weather at a point. Returns units (c or f), now (temperature, feels like, sky, wind in km/h and relative humidity as a percent, which may be null), hours (temperatures in local time every third hour for up to the next 24 hours), and days (daily min, max, chance of rain and sky). The sky is a WMO label.",
       "access": "read",
       "http": "GET https://api.open-meteo.com/v1/forecast?latitude={latitude}&longitude={longitude}",
       "input": {
@@ -28,6 +28,12 @@
         "longitude": "-180 to 180",
         "units": "c (default) or f",
         "days": "1 to 7, default 7 (omitted or null). A number outside 1 to 7 is clamped: 0 gives 1, 99 gives 7"
+      },
+      "output": {
+        "units": "c or f, the unit for all temperatures",
+        "now": "{ temp, feelsLike, sky, windKmh, humidity }; humidity is a percent or null",
+        "hours": "list of { time: 'HH:MM', temp } every third hour in local time, up to 24 hours; empty when no hourly data is returned",
+        "days": "list of { date: 'YYYY-MM-DD', min, max, rainPct, sky }"
       }
     }
   ]

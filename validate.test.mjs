@@ -1,12 +1,46 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { problems } from './validate.mjs';
+import { publicCapabilities } from './worker/src/catalog.js';
 
 const good = { service: 'x', kind: 'none', origin: 'https://x.flisk.si', auth: 'none', capabilities: [{ id: 'a', title: 'A', does: 'Reads.', access: 'read', http: 'GET https://x.flisk.si/a' }] };
 const withAction = (change) => ({ ...good, capabilities: [{ ...good.capabilities[0], ...change }] });
 const readOp = { operation: 'Things' };
 
 test('a good file has no problems', () => assert.deepEqual(problems('x.json', good), []));
+test('check-chat-copy resolves a sibling path containing a space', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'studio copy '));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const checkout = join(root, 'connectors');
+  for (const file of ['check-chat-copy.mjs', 'studio-copy.mjs', 'fleet-copy.mjs', 'worker/package.json', 'worker/src/adapters/studio.js', 'connectors/studio.json', 'connectors/fleet-computers.json']) {
+    const target = join(checkout, file);
+    mkdirSync(dirname(target), { recursive: true });
+    copyFileSync(new URL(file, import.meta.url), target);
+  }
+  const chatCopy = join(root, 'chat', 'capabilities', 'studio.json');
+  mkdirSync(dirname(chatCopy), { recursive: true });
+  writeFileSync(chatCopy, JSON.stringify({
+    origin: 'https://studio.flisk.si',
+    capabilities: [{ id: 'photo-editor', link: 'https://studio.flisk.si/#editor' }],
+  }));
+
+  const fleetCopy = join(root, 'chat', 'capabilities', 'fleet.json');
+  writeFileSync(fleetCopy, JSON.stringify({ service: 'fleet', capabilities: [] }));
+
+  const result = spawnSync(process.execPath, ['check-chat-copy.mjs'], {
+    cwd: checkout,
+    env: { ...process.env, CHAT_STUDIO_JSON: '', CHAT_FLEET_JSON: '', CI: '1' },
+    encoding: 'utf8',
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /studio\.json: matches chat/);
+  assert.match(result.stdout, /fleet-computers\.json: matches chat/);
+});
 test('an action without access is refused', () => assert.ok(problems('x.json', withAction({ access: undefined })).some((p) => /access must be/.test(p))));
 test('a read action that changes things is refused', () => assert.equal(problems('x.json', withAction({ http: 'DELETE /a' })).length, 1));
 test('an unknown auth is refused', () => assert.equal(problems('x.json', { ...good, auth: 'magic' }).length, 1));
@@ -55,7 +89,7 @@ test('a POST read needs graphql: true, a GET read does not', () => {
 });
 
 // Login-run OAuth connectors (thor): the flow's addresses live here, never a secret, and every read names its MCP tool.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 const thor = JSON.parse(readFileSync(new URL('connectors/thor.json', import.meta.url), 'utf8'));
 test('thor is valid', () => assert.deepEqual(problems('thor.json', thor), []));
 test('an oauth block with a secret is refused', () => assert.ok(problems('thor.json', { ...thor, oauth: { ...thor.oauth, client_secret: 'x' } }).some((p) => /secret/.test(p))));
@@ -77,6 +111,12 @@ test('thor note does not describe a login-brokered path', () => {
 const kinded = (kind, change = {}) => ({ ...good, kind, capabilities: [{ ...good.capabilities[0], http: kind === 'none' ? 'GET https://x.flisk.si/a' : 'GET /a' }], ...change });
 const oauthBlock = { authorize: 'https://p.example/authorize', token: 'https://p.example/token', pkce: 'S256', client: 'https://connectors.flisk.si/oauth/x-client.json', redirect: 'https://connectors.flisk.si/oauth/x/callback' };
 test('kind is required', () => assert.ok(problems('x.json', { ...good, kind: undefined }).some((p) => /kind is required/.test(p))));
+test('worker README kind guidance matches validate.mjs', () => {
+  const readme = readFileSync(new URL('worker/README.md', import.meta.url), 'utf8');
+  const adding = readme.split('## Adding a connector')[1].split('\n2.')[0];
+  assert.match(adding, /`kind` is required/);
+  assert.doesNotMatch(adding, /missing means derived/);
+});
 test('an unknown kind is refused', () => assert.ok(problems('x.json', kinded('magic')).some((p) => /kind is required/.test(p))));
 test('each of the four kinds is accepted', () => {
   assert.deepEqual(problems('x.json', kinded('none')), []);
@@ -94,10 +134,12 @@ test('every GraphQL read needs input.operation, for any service', () => {
   assert.ok(problems('x.json', withAction({ http: 'POST /g', graphql: true, input: {} })).some((p) => /input.operation/.test(p)));
   assert.ok(problems('linear.json', withAction({ http: 'POST /g', graphql: true, input: { key: 'k' } })).some((p) => /input.operation/.test(p)));
 });
-test('every connector file in the catalog is valid', async () => {
-  const { readdirSync } = await import('node:fs');
-  for (const file of readdirSync(new URL('connectors/', import.meta.url)).filter((f) => f.endsWith('.json'))) {
-    const m = JSON.parse(readFileSync(new URL(`connectors/${file}`, import.meta.url), 'utf8'));
+const connectorsDir = new URL('connectors/', import.meta.url);
+const connectorFiles = readdirSync(connectorsDir).filter((file) => file.endsWith('.json'));
+
+test('every connector file in the catalog is valid', () => {
+  for (const file of connectorFiles) {
+    const m = JSON.parse(readFileSync(new URL(file, connectorsDir), 'utf8'));
     assert.deepEqual(problems(file, m), [], file);
   }
 });
@@ -135,13 +177,22 @@ test('a default is a non-empty string for a placeholder of the http URL', () => 
   assert.equal(problems('x.json', withAction({ ...rel, defaults: { q: 'daily' } })).length, 1);
   assert.equal(problems('x.json', withAction({ ...rel, defaults: { p: '' } })).length, 1);
 });
-test('the README commerce row counts the actions in commerce.json and names the 501 write stubs', async () => {
-  const { readFileSync } = await import('node:fs');
-  const { fileURLToPath } = await import('node:url');
-  const root = fileURLToPath(new URL('.', import.meta.url));
-  const row = readFileSync(root + 'README.md', 'utf8').split('\n').find((line) => line.includes('(connectors/commerce.json)'));
-  const count = JSON.parse(readFileSync(root + 'connectors/commerce.json', 'utf8')).capabilities.length;
-  assert.match(row, new RegExp(`\\|\\s*${count} \\(`));
+const readmeLines = readFileSync(new URL('README.md', import.meta.url), 'utf8').split('\n');
+
+test('README action counts match /api/connections for every connector', () => {
+  for (const file of connectorFiles) {
+    const link = `(connectors/${file})`;
+    const row = readmeLines.find((line) => line.startsWith('|') && line.includes(link));
+    assert.ok(row, `Missing README row for ${file}`);
+    const count = row.slice(row.indexOf(link) + link.length).match(/^\s*\|[^|]*\|[^|]*\|\s*(\d+)(?=\s|\()/);
+    assert.ok(count, `Missing README action count for ${file}`);
+    const desc = JSON.parse(readFileSync(new URL(file, connectorsDir), 'utf8'));
+    assert.equal(Number(count[1]), publicCapabilities(desc).filter((cap) => cap.returnsSecret !== true).length, file);
+  }
+});
+
+test('the README commerce row names the 501 write stubs', () => {
+  const row = readmeLines.find((line) => line.includes('(connectors/commerce.json)'));
   assert.match(row, /product_publish.*product_update.*501/);
 });
 
@@ -240,4 +291,16 @@ test('fleetCopyProblems: unknown chat id fails', () => {
   const gw = { service: 'fleet-computers', capabilities: [{ id: 'pod_create', http: 'POST /v1/pods' }] };
   const chat = { service: 'fleet', capabilities: [{ id: 'pod_legacy', http: 'POST /v1/legacy' }] };
   assert.ok(fleetCopyProblems(chat, gw).some((p) => /pod_legacy.*not in gateway/.test(p)));
+});
+
+test('web-search http routes match the adapter', () => {
+  const ws = JSON.parse(readReadme(new URL('connectors/web-search.json', import.meta.url), 'utf8'));
+  const adapter = readReadme(new URL('worker/src/adapters/web-search.js', import.meta.url), 'utf8');
+  const byId = Object.fromEntries(ws.capabilities.map((c) => [c.id, c]));
+  assert.equal(byId.search.http, 'GET https://search.flisk.si/api/search?q={query}');
+  assert.match(adapter, /\/mcp/);
+  for (const id of ['lookup', 'mentions', 'read']) {
+    assert.equal(byId[id].adapterOnly, true, `${id} should be marked adapterOnly`);
+    assert.equal(byId[id].http, undefined, `${id} should not invent a 404 relative http path`);
+  }
 });
