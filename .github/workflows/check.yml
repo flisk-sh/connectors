@@ -27,6 +27,7 @@ jobs:
       - run: node check-chat-copy.mjs
         env:
           CHAT_STUDIO_JSON: chat/capabilities/studio.json
+          CHAT_FLEET_JSON: chat/capabilities/fleet.json
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.5

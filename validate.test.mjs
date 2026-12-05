@@ -16,7 +16,7 @@ test('check-chat-copy resolves a sibling path containing a space', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'studio copy '));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const checkout = join(root, 'connectors');
-  for (const file of ['check-chat-copy.mjs', 'studio-copy.mjs', 'worker/package.json', 'worker/src/adapters/studio.js', 'connectors/studio.json']) {
+  for (const file of ['check-chat-copy.mjs', 'studio-copy.mjs', 'fleet-copy.mjs', 'worker/package.json', 'worker/src/adapters/studio.js', 'connectors/studio.json', 'connectors/fleet-computers.json']) {
     const target = join(checkout, file);
     mkdirSync(dirname(target), { recursive: true });
     copyFileSync(new URL(file, import.meta.url), target);
@@ -28,14 +28,18 @@ test('check-chat-copy resolves a sibling path containing a space', (t) => {
     capabilities: [{ id: 'photo-editor', link: 'https://studio.flisk.si/#editor' }],
   }));
 
+  const fleetCopy = join(root, 'chat', 'capabilities', 'fleet.json');
+  writeFileSync(fleetCopy, JSON.stringify({ service: 'fleet', capabilities: [] }));
+
   const result = spawnSync(process.execPath, ['check-chat-copy.mjs'], {
     cwd: checkout,
-    env: { ...process.env, CHAT_STUDIO_JSON: '', CI: '1' },
+    env: { ...process.env, CHAT_STUDIO_JSON: '', CHAT_FLEET_JSON: '', CI: '1' },
     encoding: 'utf8',
   });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /studio\.json: matches chat/);
+  assert.match(result.stdout, /fleet-computers\.json: matches chat/);
 });
 test('an action without access is refused', () => assert.ok(problems('x.json', withAction({ access: undefined })).some((p) => /access must be/.test(p))));
 test('a read action that changes things is refused', () => assert.equal(problems('x.json', withAction({ http: 'DELETE /a' })).length, 1));
@@ -262,13 +266,31 @@ test('public is allowed only on a read of a kind platform connector', () => {
   assert.ok(problems('x.json', pub({ public: 'yes' })).some((p) => /public is only true/.test(p)));
 });
 
-// The README's Check section must match what check-chat-copy.mjs runs: fleet's copy was removed (ADR 0110), so no fleet comparison exists.
+// The README's Check section must match what check-chat-copy.mjs runs: both studio and fleet comparisons.
 import { readFileSync as readReadme } from 'node:fs';
-test('README does not claim a fleet copy check that check-chat-copy.mjs no longer runs', () => {
+import { fleetCopyProblems } from './fleet-copy.mjs';
+test('README describes both studio and fleet copy checks', () => {
   const readme = readReadme(new URL('README.md', import.meta.url), 'utf8');
-  assert.doesNotMatch(readme, /fleet\.json is also in/);
-  assert.doesNotMatch(readme, /capabilities\/fleet\.json/);
+  assert.match(readme, /capabilities\/fleet\.json/);
   assert.match(readme, /studio/);
+});
+
+test('fleetCopyProblems: matching routes and chat subset pass', () => {
+  const gw = { service: 'fleet-computers', capabilities: [{ id: 'pod_create', http: 'POST /v1/pods' }, { id: 'pod_run', http: 'POST /v1/pods/:id/exec' }, { id: 'pod_share', http: 'POST /v1/pods/:id/public' }] };
+  const chat = { service: 'fleet', capabilities: [{ id: 'pod_create', http: 'POST /v1/pods' }, { id: 'pod_run', http: 'POST /v1/pods/:id/exec' }] };
+  assert.deepEqual(fleetCopyProblems(chat, gw), []);
+});
+
+test('fleetCopyProblems: changed route fails', () => {
+  const gw = { service: 'fleet-computers', capabilities: [{ id: 'pod_run', http: 'POST /v2/pods/:id/exec' }] };
+  const chat = { service: 'fleet', capabilities: [{ id: 'pod_run', http: 'POST /v1/pods/:id/exec' }] };
+  assert.ok(fleetCopyProblems(chat, gw).some((p) => /pod_run.*differs/.test(p)));
+});
+
+test('fleetCopyProblems: unknown chat id fails', () => {
+  const gw = { service: 'fleet-computers', capabilities: [{ id: 'pod_create', http: 'POST /v1/pods' }] };
+  const chat = { service: 'fleet', capabilities: [{ id: 'pod_legacy', http: 'POST /v1/legacy' }] };
+  assert.ok(fleetCopyProblems(chat, gw).some((p) => /pod_legacy.*not in gateway/.test(p)));
 });
 
 test('web-search http routes match the adapter', () => {

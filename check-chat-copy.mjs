@@ -4,9 +4,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { studioCopyProblems } from './studio-copy.mjs';
+import { fleetCopyProblems } from './fleet-copy.mjs';
 
-// Fleet's copy in chat (capabilities/fleet.json) is removed by the port (ADR 0110): its catalog is now connectors/fleet-computers.json,
-// built from the adapter, and it differs from the old chat file on purpose. Add an entry here only for a copy that is still read at run time.
+// Add an entry here for any remote copy fetched over HTTP at run time.
 const COPIES = [];
 let bad = 0;
 for (const [file, url] of COPIES) {
@@ -29,5 +29,18 @@ else {
   for (const p of problems) console.error(`studio.json: ${p}`);
   if (problems.length) bad++;
   else console.log('studio.json: matches chat');
+}
+
+// Fleet: chat's copy (capabilities/fleet.json) is read at run time for pod routes (service: "fleet" -> "fleet-computers").
+const chatFleet = process.env.CHAT_FLEET_JSON || (process.env.CHAT_CAPABILITIES_DIR ? `${process.env.CHAT_CAPABILITIES_DIR}/fleet.json` : fileURLToPath(new URL('../chat/capabilities/fleet.json', import.meta.url)));
+if (!existsSync(chatFleet)) {
+  if (process.env.CI) { console.error(`fleet-computers.json: no chat copy at ${chatFleet}; check.yml must check out flisk-sh/chat`); bad++; }
+  else console.log(`fleet-computers.json: no chat copy at ${chatFleet}, nothing to compare`);
+}
+else {
+  const problems = fleetCopyProblems(JSON.parse(readFileSync(chatFleet, 'utf8')), JSON.parse(readFileSync(new URL('connectors/fleet-computers.json', import.meta.url), 'utf8')));
+  for (const p of problems) console.error(`fleet-computers.json: ${p}`);
+  if (problems.length) bad++;
+  else console.log('fleet-computers.json: matches chat');
 }
 process.exit(bad ? 1 : 0);

@@ -135,7 +135,7 @@ Anything can be a connector. For one with `kind: "oauth"`, the description holds
 
 `access` and `returnsSecret` are labels. Whatever uses a connector has to act on them.
 
-The only cross-repo check is the Studio comparison. `check-chat-copy.mjs` checks that chat's `capabilities/studio.json` uses the same origin as `connectors/studio.json` and that every link in chat's copy is served by the Studio adapter. Chat can use its own action IDs. On pushes to `main`, pull requests, and daily runs, `check.yml` checks out `flisk-sh/chat` and sets `CHAT_STUDIO_JSON=chat/capabilities/studio.json`. A missing copy fails CI. The script does not copy changes.
+`check-chat-copy.mjs` runs two cross-repo checks. The Studio comparison checks that chat's `capabilities/studio.json` uses the same origin as `connectors/studio.json` and that every link in chat's copy is served by the Studio adapter; chat can use its own action IDs. The fleet comparison checks `connectors/fleet-computers.json` against chat's `capabilities/fleet.json` (`service: "fleet"` is read as `"fleet-computers"`, and every chat action id must exist in the gateway with the same `http` route). On pushes to `main`, pull requests, and daily runs, `check.yml` checks out `flisk-sh/chat` and sets `CHAT_STUDIO_JSON` and `CHAT_FLEET_JSON` to its copies. A missing copy fails CI. The script does not copy changes.
 
 To compare against a local sibling checkout, run this from the Connectors root.
 
