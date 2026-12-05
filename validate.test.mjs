@@ -5,6 +5,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { problems } from './validate.mjs';
+import { publicCapabilities } from './worker/src/catalog.js';
 
 const good = { service: 'x', kind: 'none', origin: 'https://x.flisk.si', auth: 'none', capabilities: [{ id: 'a', title: 'A', does: 'Reads.', access: 'read', http: 'GET https://x.flisk.si/a' }] };
 const withAction = (change) => ({ ...good, capabilities: [{ ...good.capabilities[0], ...change }] });
@@ -84,7 +85,7 @@ test('a POST read needs graphql: true, a GET read does not', () => {
 });
 
 // Login-run OAuth connectors (thor): the flow's addresses live here, never a secret, and every read names its MCP tool.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 const thor = JSON.parse(readFileSync(new URL('connectors/thor.json', import.meta.url), 'utf8'));
 test('thor is valid', () => assert.deepEqual(problems('thor.json', thor), []));
 test('an oauth block with a secret is refused', () => assert.ok(problems('thor.json', { ...thor, oauth: { ...thor.oauth, client_secret: 'x' } }).some((p) => /secret/.test(p))));
@@ -129,10 +130,12 @@ test('every GraphQL read needs input.operation, for any service', () => {
   assert.ok(problems('x.json', withAction({ http: 'POST /g', graphql: true, input: {} })).some((p) => /input.operation/.test(p)));
   assert.ok(problems('linear.json', withAction({ http: 'POST /g', graphql: true, input: { key: 'k' } })).some((p) => /input.operation/.test(p)));
 });
-test('every connector file in the catalog is valid', async () => {
-  const { readdirSync } = await import('node:fs');
-  for (const file of readdirSync(new URL('connectors/', import.meta.url)).filter((f) => f.endsWith('.json'))) {
-    const m = JSON.parse(readFileSync(new URL(`connectors/${file}`, import.meta.url), 'utf8'));
+const connectorsDir = new URL('connectors/', import.meta.url);
+const connectorFiles = readdirSync(connectorsDir).filter((file) => file.endsWith('.json'));
+
+test('every connector file in the catalog is valid', () => {
+  for (const file of connectorFiles) {
+    const m = JSON.parse(readFileSync(new URL(file, connectorsDir), 'utf8'));
     assert.deepEqual(problems(file, m), [], file);
   }
 });
@@ -170,13 +173,22 @@ test('a default is a non-empty string for a placeholder of the http URL', () => 
   assert.equal(problems('x.json', withAction({ ...rel, defaults: { q: 'daily' } })).length, 1);
   assert.equal(problems('x.json', withAction({ ...rel, defaults: { p: '' } })).length, 1);
 });
-test('the README commerce row counts the actions in commerce.json and names the 501 write stubs', async () => {
-  const { readFileSync } = await import('node:fs');
-  const { fileURLToPath } = await import('node:url');
-  const root = fileURLToPath(new URL('.', import.meta.url));
-  const row = readFileSync(root + 'README.md', 'utf8').split('\n').find((line) => line.includes('(connectors/commerce.json)'));
-  const count = JSON.parse(readFileSync(root + 'connectors/commerce.json', 'utf8')).capabilities.length;
-  assert.match(row, new RegExp(`\\|\\s*${count} \\(`));
+const readmeLines = readFileSync(new URL('README.md', import.meta.url), 'utf8').split('\n');
+
+test('README action counts match /api/connections for every connector', () => {
+  for (const file of connectorFiles) {
+    const link = `(connectors/${file})`;
+    const row = readmeLines.find((line) => line.startsWith('|') && line.includes(link));
+    assert.ok(row, `Missing README row for ${file}`);
+    const count = row.slice(row.indexOf(link) + link.length).match(/^\s*\|[^|]*\|[^|]*\|\s*(\d+)(?=\s|\()/);
+    assert.ok(count, `Missing README action count for ${file}`);
+    const desc = JSON.parse(readFileSync(new URL(file, connectorsDir), 'utf8'));
+    assert.equal(Number(count[1]), publicCapabilities(desc).filter((cap) => cap.returnsSecret !== true).length, file);
+  }
+});
+
+test('the README commerce row names the 501 write stubs', () => {
+  const row = readmeLines.find((line) => line.includes('(connectors/commerce.json)'));
   assert.match(row, /product_publish.*product_update.*501/);
 });
 
