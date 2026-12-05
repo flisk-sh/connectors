@@ -31,7 +31,7 @@ Not offered through the gateway: `reveal_secret`. A secret value never travels t
 ## Consequences
 
 - An agent can answer "which keys expire this month" and prepare a rotation, and a person approves it. It cannot read a key.
-- The catalog entry is added in the same pull request that ships the keys-vault origin, not before. Until then this ADR is the only change (ADR 0119).
+- The catalog entry is added in a pull request here that is linked from the keys-vault release pull request, and it is merged only after the keys-vault origin answers (ADR 0119, rule 1). Until then this ADR is the only change.
 - Two vaults exist by design. If they should share one key hierarchy later, that is a new ADR, not an edit to ADR 0007.
 - Risk: a `summary` that leaks a value. `validate.mjs` should refuse any capability input named like `value` or `secret` on this connector, as it does for prices on `commerce`.
 

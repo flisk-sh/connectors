@@ -10,8 +10,14 @@ The README already lists live and planned connectors, but nothing says when a ne
 
 ## Decision
 
-1. **New service.** A new Flisk service with a network API that a product or an agent will call gets an ADR here (`add-<name>-connector`, Proposed) before or with its first release, and a `connectors/<name>.json` in the same pull request that ships its public origin. No origin yet means ADR only, no catalog file (ADR 0118 is an example).
-2. **Change to a service's surface.** A pull request in another `flisk-sh` repository that adds, renames or removes an endpoint listed in a connector, changes its auth kind, or changes what an action returns, opens or links a pull request here in the same working day. The service repository's pull request template gets a checkbox: "Connector catalog updated or not needed (say why)".
+1. **New service.** A new Flisk service with a network API that a product or an agent will call gets an ADR here (`add-<name>-connector`, Proposed) before or with its first release. The service and this repo are different repositories, so there is no single pull request. The order is: the ADR here first; then the service repo's release pull request links the `connectors/<name>.json` pull request here; the catalog file is merged here only after the service's public origin answers (ADR 0118 is an example), and the service's release is not announced as done until that pull request is merged.
+2. **Change to a service's surface.** A pull request in another `flisk-sh` repository opens or links a pull request here in the same working day when it does any of these, treated separately:
+   - **adds** an endpoint or action to the surface products or agents call (it is not in the catalog yet, so the catalog must gain it);
+   - **changes** an endpoint already in a connector (path, query names, what it returns);
+   - **renames or removes** an endpoint already in a connector;
+   - **changes the auth kind** of the service.
+
+   The service repository's pull request template gets a checkbox: "Connector catalog updated, or not needed (say why)". "Not needed" is only valid for changes that are not part of the surface agents or products call.
 3. **Out of scope.** Local apps and tools with no shared network API (for example the Flisk browser's local MCP server and its local Agent Control socket), and internal helpers that no product or agent calls.
 4. **Done means gates.** A connector is not done until `worker/gates/<name>.gate.mjs` exists and its levels are reported, as the README says.
 5. **Redraw.** After any catalog change run `bun docs/ecosystem.mjs` and commit the `.dot` and `.svg` it writes.
