@@ -128,9 +128,9 @@ and the loser re-reads the stored grant. A refused refresh sets `needs_reconnect
 
 ## Adding a connector
 
-1. Add `connectors/<name>.json` at the repo root. Its `kind` is `oauth`, `user-key`, `platform` or `none`
-   (missing means derived: `auth: none` gives `none`, an `oauth` block gives `oauth`, the platform auth names
-   give `platform`, anything else gives `user-key`).
+1. Add `connectors/<name>.json` at the repo root. Its `kind` is required and must be `oauth`, `user-key`,
+   `platform` or `none`. The worker can derive a kind at runtime for legacy input, but `validate.mjs`
+   requires every catalog file to declare it explicitly.
 2. For `oauth`, give an `oauth` block with `authorize`, `token`, `scope`, `pkce: "S256"`, `client` set to
    `https://connectors.flisk.si/oauth/<name>-client.json` and `redirect` set to
    `https://connectors.flisk.si/oauth/<name>/callback`. Add `resource` when the provider needs it, and an

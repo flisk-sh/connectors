@@ -1,5 +1,6 @@
 // The weather adapter with a stubbed fetch: places, forecasts, WMO labels, units, day clamp, cache and refusals.
 import { beforeEach, describe, expect, test } from 'bun:test';
+import weather from '../../../connectors/weather.json';
 import { call, clearWeatherCache, sky } from '../../src/adapters/weather.js';
 
 const GEO = 'https://geocoding-api.open-meteo.com/v1/search';
@@ -182,6 +183,15 @@ describe('find_place', () => {
 });
 
 describe('forecast', () => {
+  test('weather forecast description names humidity and hours', async () => {
+    const s = stub({ [FC]: () => forecastBody });
+    const out = await call({ action: 'forecast', args: { latitude: 50, longitude: 30 }, env, fetch: s.fetch });
+    const forecast = weather.capabilities.find((c) => c.id === 'forecast');
+    expect(forecast.does).toMatch(/humidity.*may be null/);
+    expect(forecast.does).toMatch(/hours.*24 hours/);
+    expect(Object.keys(forecast.output).sort()).toEqual(Object.keys(out).sort());
+  });
+
   test('now and seven days, with WMO labels and the chosen unit', async () => {
     const s = stub({ [FC]: () => forecastBody });
     const out = await call({ action: 'forecast', args: { latitude: 50.4501, longitude: 30.5234 }, env, fetch: s.fetch });
