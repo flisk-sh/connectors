@@ -270,3 +270,15 @@ test('README does not claim a fleet copy check that check-chat-copy.mjs no longe
   assert.doesNotMatch(readme, /capabilities\/fleet\.json/);
   assert.match(readme, /studio/);
 });
+
+test('web-search http routes match the adapter', () => {
+  const ws = JSON.parse(readReadme(new URL('connectors/web-search.json', import.meta.url), 'utf8'));
+  const adapter = readReadme(new URL('worker/src/adapters/web-search.js', import.meta.url), 'utf8');
+  const byId = Object.fromEntries(ws.capabilities.map((c) => [c.id, c]));
+  assert.equal(byId.search.http, 'GET https://search.flisk.si/api/search?q={query}');
+  assert.match(adapter, /\/mcp/);
+  for (const id of ['lookup', 'mentions', 'read']) {
+    assert.equal(byId[id].adapterOnly, true, `${id} should be marked adapterOnly`);
+    assert.equal(byId[id].http, undefined, `${id} should not invent a 404 relative http path`);
+  }
+});

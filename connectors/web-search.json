@@ -11,7 +11,7 @@
       "title": "Web search",
       "does": "Searches the web and returns the best results, each with a title, a link, a snippet and its source. Uses search.flisk.si, or public sources when the backend is local.",
       "access": "read",
-      "http": "GET /search?query={query}",
+      "http": "GET https://search.flisk.si/api/search?q={query}",
       "input": {
         "query": "the words to look for, 1 to 200 characters"
       },
@@ -25,7 +25,7 @@
       "title": "Wikipedia lookup",
       "does": "Opening paragraphs of the Wikipedia pages that match a plain question, so an answer can take its facts from them. Only pages the question names, and whose text is about it, are returned.",
       "access": "read",
-      "http": "GET /lookup?query={query}&lang={lang}",
+      "adapterOnly": true,
       "input": {
         "query": "the question, up to 300 characters",
         "lang": "en or uk; optional, chosen from the script of the question when left out"
@@ -37,7 +37,7 @@
       "title": "Where a name is mentioned",
       "does": "Hacker News stories, GitHub repositories, npm packages and Wikipedia pages that contain a name. Only results that really contain it are returned.",
       "access": "read",
-      "http": "GET /mentions?name={name}",
+      "adapterOnly": true,
       "input": {
         "name": "the name or domain, 3 to 120 characters"
       },
@@ -48,7 +48,7 @@
       "title": "Read a public page",
       "does": "Reads a public web page or feed without a key: RSS or Atom gives titles with links, HTML gives its text. Private and local addresses are refused, and every redirect is checked against the same rule.",
       "access": "read",
-      "http": "GET /read?url={url}",
+      "adapterOnly": true,
       "input": {
         "url": "a public http or https address"
       },
