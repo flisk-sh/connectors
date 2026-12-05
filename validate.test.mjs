@@ -77,6 +77,12 @@ test('thor note does not describe a login-brokered path', () => {
 const kinded = (kind, change = {}) => ({ ...good, kind, capabilities: [{ ...good.capabilities[0], http: kind === 'none' ? 'GET https://x.flisk.si/a' : 'GET /a' }], ...change });
 const oauthBlock = { authorize: 'https://p.example/authorize', token: 'https://p.example/token', pkce: 'S256', client: 'https://connectors.flisk.si/oauth/x-client.json', redirect: 'https://connectors.flisk.si/oauth/x/callback' };
 test('kind is required', () => assert.ok(problems('x.json', { ...good, kind: undefined }).some((p) => /kind is required/.test(p))));
+test('worker README kind guidance matches validate.mjs', () => {
+  const readme = readFileSync(new URL('worker/README.md', import.meta.url), 'utf8');
+  const adding = readme.split('## Adding a connector')[1].split('\n2.')[0];
+  assert.match(adding, /`kind` is required/);
+  assert.doesNotMatch(adding, /missing means derived/);
+});
 test('an unknown kind is refused', () => assert.ok(problems('x.json', kinded('magic')).some((p) => /kind is required/.test(p))));
 test('each of the four kinds is accepted', () => {
   assert.deepEqual(problems('x.json', kinded('none')), []);
