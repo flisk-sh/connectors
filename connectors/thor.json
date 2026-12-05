@@ -2,8 +2,7 @@
   "service": "thor",
   "kind": "oauth",
   "origin": "https://login.flisk.si/thor",
-  "auth": "login.flisk.si",
-  "connect": "thor",
+  "auth": "thor-oauth",
   "oauth": {
     "authorize": "https://auth.thorcommerce.io/oauth2/authorize",
     "token": "https://auth.thorcommerce.io/oauth2/token",

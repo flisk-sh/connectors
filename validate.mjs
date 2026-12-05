@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const AUTH = ['none', 'login.flisk.si', 'fleet-key', 'host-key', 'github-oauth', 'linear-oauth', 'google-oauth', 'google-api-key', 'notion-oauth', 'github-app', 'slack-oauth'];
+export const AUTH = ['none', 'login.flisk.si', 'fleet-key', 'host-key', 'github-oauth', 'linear-oauth', 'google-oauth', 'google-api-key', 'notion-oauth', 'github-app', 'slack-oauth', 'thor-oauth'];
 export const ACCESS = ['read', 'write', 'spend'];
 // oauth: the user approves once on the provider page. user-key: the user pastes a key once (sealed in the vault).
 // platform: Flisk's own key, held by that service's vault. none: no auth.
@@ -23,7 +23,9 @@ export function problems(file, m) {
   if (m.kind === 'oauth' && m.oauth === undefined) out.push('kind oauth needs an oauth block');
   if ((m.kind === 'platform' || m.kind === 'none') && m.oauth !== undefined) out.push(`kind ${m.kind} must not have an oauth block`);
   if (!Array.isArray(m.capabilities) || !m.capabilities.length) return [...out, 'capabilities must be a non-empty list'];
+  if (m.auth === 'login.flisk.si' && m.kind !== 'user-key') out.push('auth login.flisk.si is only for kind user-key');
   if (m.auth === 'login.flisk.si' && !m.connect) out.push('connect is required when auth is login.flisk.si');
+  if (m.connect !== undefined && (m.kind !== 'user-key' || m.auth !== 'login.flisk.si')) out.push('connect is only for kind user-key with auth login.flisk.si');
   if (m.platformEnv !== undefined && (!Array.isArray(m.platformEnv) || m.platformEnv.some((n) => !/^[A-Z][A-Z0-9_]*$/.test(n)))) out.push('platformEnv must be a list of env var names (UPPER_CASE)');
   if (m.oauth !== undefined) {
     const o = m.oauth;

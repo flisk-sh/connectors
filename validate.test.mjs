@@ -70,8 +70,9 @@ test('a mutation labelled read is refused', () => assert.equal(problems('x.json'
 test('a commerce GraphQL read without an operation is refused', () => assert.equal(problems('commerce.json', { ...good, service: 'commerce', capabilities: [{ ...good.capabilities[0], http: 'POST /g', graphql: true, input: {} }] }).length, 1));
 test('graphql: true on a GET is refused', () => assert.equal(problems('x.json', withAction({ graphql: true, input: readOp })).length, 1));
 test('login.flisk.si auth needs connect', () => {
-  assert.equal(problems('x.json', { ...good, auth: 'login.flisk.si' }).length, 1);
-  assert.deepEqual(problems('x.json', { ...good, auth: 'login.flisk.si', connect: 'x' }), []);
+  const uk = { ...good, kind: 'user-key', capabilities: [{ ...good.capabilities[0], http: 'GET /a' }] };
+  assert.equal(problems('x.json', { ...uk, auth: 'login.flisk.si' }).length, 1);
+  assert.deepEqual(problems('x.json', { ...uk, auth: 'login.flisk.si', connect: 'x' }), []);
 });
 const shop = (change) => ({ ...good, service: 'commerce', capabilities: [{ ...good.capabilities[0], ...change }] });
 test('commerce refuses a pay or order action', () => {
@@ -104,6 +105,13 @@ test('thor note does not describe a login-brokered path', () => {
   assert.doesNotMatch(thor.note, /login\.flisk\.si/);
   assert.match(thor.note, /auth\.thorcommerce\.io/);
   assert.match(thor.note, /mcp\.thorcommerce\.io/);
+});
+test('thor auth and connect match the direct OAuth path', () => {
+  assert.equal(thor.kind, 'oauth');
+  assert.equal(thor.connect, undefined);
+  assert.notEqual(thor.auth, 'login.flisk.si');
+  assert.ok(problems('x.json', kinded('oauth', { oauth: oauthBlock, connect: 'x' })).some((p) => /connect is only for kind user-key/.test(p)));
+  assert.ok(problems('x.json', kinded('oauth', { oauth: oauthBlock, auth: 'login.flisk.si' })).some((p) => /login\.flisk\.si is only for kind user-key/.test(p)));
 });
 
 // Kinds: every connector file declares one, and the kind decides what else it may hold.
