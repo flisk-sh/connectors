@@ -283,7 +283,6 @@ test('web-search http routes match the adapter', () => {
   }
 });
 
-import { readdirSync } from 'node:fs';
 test('public actions have distinct titles and a useWhen where names collide', () => {
   const dir = new URL('connectors/', import.meta.url);
   const byTitle = new Map();
