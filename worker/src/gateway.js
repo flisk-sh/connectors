@@ -711,7 +711,15 @@ async function toolCall(ctx, claims, name, args) {
         title: desc.title || desc.service || desc.name,
         actions: publicCapabilities(desc)
           .filter((c) => c.returnsSecret !== true)
-          .map(({ id, title, does, access, input }) => ({ id, title, does, access, input: input || {} })),
+          .map(({ id, title, does, access, input, useWhen, notFor }) => ({
+            id,
+            title,
+            does,
+            access,
+            input: input || {},
+            ...(useWhen ? { useWhen } : {}),
+            ...(notFor ? { notFor } : {}),
+          })),
       },
     };
   }

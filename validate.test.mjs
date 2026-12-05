@@ -282,3 +282,28 @@ test('web-search http routes match the adapter', () => {
     assert.equal(byId[id].http, undefined, `${id} should not invent a 404 relative http path`);
   }
 });
+
+test('public actions have distinct titles and a useWhen where names collide', () => {
+  const dir = new URL('connectors/', import.meta.url);
+  const byTitle = new Map();
+  const byId = new Map();
+  for (const f of ['maps.json', 'weather.json']) {
+    const desc = JSON.parse(readReadme(new URL(f, dir), 'utf8'));
+    for (const c of desc.capabilities || []) {
+      if (c.returnsSecret === true) continue;
+      assert.ok(!byTitle.has(c.title), `duplicate action title ${JSON.stringify(c.title)} in ${f} and ${byTitle.get(c.title)}`);
+      byTitle.set(c.title, f);
+      const list = byId.get(c.id) || [];
+      list.push({ file: f, cap: c });
+      byId.set(c.id, list);
+    }
+  }
+  for (const [id, entries] of byId.entries()) {
+    if (entries.length > 1) {
+      for (const { file, cap } of entries) {
+        assert.ok(typeof cap.useWhen === 'string' && cap.useWhen.length > 0, `${file}:${id} collides on id and needs useWhen`);
+        assert.ok(typeof cap.notFor === 'string' && cap.notFor.length > 0, `${file}:${id} collides on id and needs notFor`);
+      }
+    }
+  }
+});

@@ -8,7 +8,9 @@
   "capabilities": [
     {
       "id": "find_place",
-      "title": "Find a place",
+      "title": "Look up a town (coordinates)",
+      "useWhen": "Use for city coordinates and population (geocoding)",
+      "notFor": "Not for finding shops, businesses, or POIs",
       "does": "Finds the most populous place whose name matches (Open-Meteo geocoding). Russian spellings of Ukrainian cities are mapped. Returns the name, region (admin1, may be empty), country, latitude, longitude and population, or null when no place matches the minimum population.",
       "access": "read",
       "http": "GET https://geocoding-api.open-meteo.com/v1/search?name={name}&count=10",

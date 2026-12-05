@@ -9,7 +9,9 @@
   "capabilities": [
     {
       "id": "find_place",
-      "title": "Find a place",
+      "title": "Find nearby places",
+      "useWhen": "Use for POIs of a given kind (a pharmacy, a cafe) near a place or in a town",
+      "notFor": "Not for city coordinates or population",
       "does": "Finds places by name or kind (a pharmacy, a pool, a cafe) near a place or in a town: the name, the address, the kind and a map link. Up to 5 are returned.",
       "access": "read",
       "http": "GET /mcp",
