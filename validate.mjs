@@ -38,7 +38,8 @@ export function problems(file, m) {
     if (m.oauth && m.mcp && c.access === 'read' && typeof c.mcpTool !== 'string') out.push(`${c.id}: a read on an MCP connector names its mcpTool (the gateway allows only these)`);
     if (seen.has(c.id)) out.push(`${c.id}: id is used twice`);
     seen.add(c.id);
-    if (!/^(GET|POST|PUT|PATCH|DELETE) (\/|https:\/\/)/.test(c.http || '')) out.push(`${c.id}: http must be a method and a path, or GET and an absolute https URL`);
+    if (c.adapterOnly !== undefined && (c.adapterOnly !== true || !hasAdapter(m.service))) out.push(`${c.id}: adapterOnly is only true on a connector with an adapter`);
+    if (!c.adapterOnly && !/^(GET|POST|PUT|PATCH|DELETE) (\/|https:\/\/)/.test(c.http || '')) out.push(`${c.id}: http must be a method and a path, or GET and an absolute https URL`);
     // A kind none connector with no adapter runs its GET reads through the generic transport, which takes only an absolute URL.
     if (m.kind === 'none' && /^GET \//.test(c.http || '') && !hasAdapter(m.service)) out.push(`${c.id}: a kind none connector with no adapter needs an absolute https GET (the generic transport does not resolve a relative path)`);
     // An absolute URL is the generic GET transport (kind none, a read, no mcpTool): only GET, only read, only kind none.
@@ -54,7 +55,7 @@ export function problems(file, m) {
     // needsToken: false marks a capability that makes no upstream call, so the gateway runs it with no vault token.
     if (c.needsToken !== undefined && typeof c.needsToken !== 'boolean') out.push(`${c.id}: needsToken must be true or false`);
     if (!ACCESS.includes(c.access)) out.push(`${c.id}: access must be read, write or spend`);
-    if (c.access === 'read' && !/^GET /.test(c.http || '') && !(c.graphql === true && /^POST /.test(c.http || '')) && !(c.postRead === true && /^POST \//.test(c.http || ''))) out.push(`${c.id}: a read action must use GET (a GraphQL read may POST when it says graphql: true; a provider search that is a POST says postRead: true and has an adapter)`);
+    if (!c.adapterOnly && c.access === 'read' && !/^GET /.test(c.http || '') && !(c.graphql === true && /^POST /.test(c.http || '')) && !(c.postRead === true && /^POST \//.test(c.http || ''))) out.push(`${c.id}: a read action must use GET (a GraphQL read may POST when it says graphql: true; a provider search that is a POST says postRead: true and has an adapter)`);
     // public: true lets a guest (no sign-in) run the read. Only a platform read may be public (the catalog says it needs no account).
     if (c.public !== undefined && (c.public !== true || c.access !== 'read' || m.kind !== 'platform')) out.push(`${c.id}: public is only true on a read of a kind platform connector`);
     if (c.postRead !== undefined && (c.postRead !== true || c.access !== 'read' || m.kind !== 'oauth' || !/^POST \//.test(c.http || ''))) out.push(`${c.id}: postRead is only true on a read POST path of a kind oauth connector`);
