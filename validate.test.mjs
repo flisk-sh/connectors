@@ -1,5 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { problems } from './validate.mjs';
 
 const good = { service: 'x', kind: 'none', origin: 'https://x.flisk.si', auth: 'none', capabilities: [{ id: 'a', title: 'A', does: 'Reads.', access: 'read', http: 'GET https://x.flisk.si/a' }] };
@@ -7,6 +11,31 @@ const withAction = (change) => ({ ...good, capabilities: [{ ...good.capabilities
 const readOp = { operation: 'Things' };
 
 test('a good file has no problems', () => assert.deepEqual(problems('x.json', good), []));
+test('check-chat-copy resolves a sibling path containing a space', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'studio copy '));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const checkout = join(root, 'connectors');
+  for (const file of ['check-chat-copy.mjs', 'studio-copy.mjs', 'worker/package.json', 'worker/src/adapters/studio.js', 'connectors/studio.json']) {
+    const target = join(checkout, file);
+    mkdirSync(dirname(target), { recursive: true });
+    copyFileSync(new URL(file, import.meta.url), target);
+  }
+  const chatCopy = join(root, 'chat', 'capabilities', 'studio.json');
+  mkdirSync(dirname(chatCopy), { recursive: true });
+  writeFileSync(chatCopy, JSON.stringify({
+    origin: 'https://studio.flisk.si',
+    capabilities: [{ id: 'photo-editor', link: 'https://studio.flisk.si/#editor' }],
+  }));
+
+  const result = spawnSync(process.execPath, ['check-chat-copy.mjs'], {
+    cwd: checkout,
+    env: { ...process.env, CHAT_STUDIO_JSON: '', CI: '1' },
+    encoding: 'utf8',
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /studio\.json: matches chat/);
+});
 test('an action without access is refused', () => assert.ok(problems('x.json', withAction({ access: undefined })).some((p) => /access must be/.test(p))));
 test('a read action that changes things is refused', () => assert.equal(problems('x.json', withAction({ http: 'DELETE /a' })).length, 1));
 test('an unknown auth is refused', () => assert.equal(problems('x.json', { ...good, auth: 'magic' }).length, 1));
