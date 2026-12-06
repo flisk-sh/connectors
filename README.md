@@ -31,6 +31,7 @@ The Actions column counts callable actions as reported by `/api/connections`, ex
 | [studio](connectors/studio.json) | none | none | 2 | live (ADR 0111) |
 | alexa, grow | | | | alexa: port deferred; grow: not a connector, stays chat UI (ADR 0111, PR #35) |
 | web, search, flisk-services, widget and command parsers | | | | client parsers and widget checks merged (PR #32, ADR 0112); `flisk-services` and the widget adapter not ported |
+| Claude on this computer | | | | not a connector: runs through the flisk-inference local bridge on `127.0.0.1`, which the gateway cannot reach and must not hold a token for (ADR 0120) |
 
 **Status key.** *live*: merged to main and needs no provider app or login grant that is missing. *adapter built, provider app not registered*: the code is in place, but the provider's OAuth app or the login connect does not exist yet, so nothing can connect. *adapter built, PR open*: on a branch or open PR, not on main. *not ported*: still in chat, or not started. Nothing in this table is deployed by this repo.
 
