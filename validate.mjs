@@ -3,20 +3,49 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const AUTH = ['none', 'login.flisk.si', 'fleet-key', 'host-key', 'github-oauth', 'linear-oauth', 'google-oauth', 'google-api-key', 'notion-oauth', 'github-app', 'slack-oauth', 'thor-oauth'];
+export const AUTH = ['none', 'login.flisk.si', 'fleet-key', 'host-key', 'github-oauth', 'linear-oauth', 'google-oauth', 'google-api-key', 'notion-oauth', 'github-app', 'slack-oauth', 'thor-oauth', 'local-pairing'];
 export const ACCESS = ['read', 'write', 'spend'];
 // oauth: the user approves once on the provider page. user-key: the user pastes a key once (sealed in the vault).
 // platform: Flisk's own key, held by that service's vault. none: no auth.
-export const KINDS = ['oauth', 'user-key', 'platform', 'none'];
+// local: run by the app on the person's side, never by the gateway (ADR 0121).
+export const KINDS = ['oauth', 'user-key', 'platform', 'none', 'local'];
 // A GraphQL read must name its operation, and the name must not look like a mutation.
 // A connector with no adapter (worker/src/adapters/<name>.js) runs its reads through the generic GET transport, which
 // takes only an absolute https URL. A relative GET path would answer 501 "not wired yet" at run time.
 const hasAdapter = (name) => existsSync(join(dirname(fileURLToPath(import.meta.url)), 'worker', 'src', 'adapters', `${name}.js`));
 export const MUTATION_NAME = /^(Cart|Create|Add|Update|Remove|Delete|Set|Checkout|Pay|Order|Place|Submit)/i;
 
+// A local connector is a description of something the app runs on the person's side (ADR 0121). The gateway never calls it.
+export function localProblems(m) {
+  const out = [];
+  if (!/^http:\/\/127\.0\.0\.1:\d{2,5}$/.test(m.origin || '')) out.push('a local connector origin must be http://127.0.0.1:<port>');
+  if (m.auth !== 'local-pairing') out.push('a local connector uses auth local-pairing');
+  for (const k of ['oauth', 'connect', 'platformEnv', 'mcp']) if (m[k] !== undefined) out.push(`a local connector must not have ${k}`);
+  if (JSON.stringify(m).match(/"[^"]*(secret|token|password|apikey)[^"]*"\s*:/i)) out.push('a local connector holds no secret or token');
+  const l = m.login;
+  if (l !== undefined) {
+    for (const k of ['id', 'provider', 'providerName', 'setup']) if (typeof l?.[k] !== 'string' || !l[k]) out.push(`login.${k} is required`);
+    if (!/^https:\/\/[a-z0-9.-]+\.flisk\.si\/[a-z0-9/_-]*$/.test(l?.runner || '')) out.push('login.runner must be an https page on a flisk.si host');
+    if (!Array.isArray(l?.models) || !l.models.length) out.push('login.models must be a non-empty list');
+    else for (const x of l.models) if (!x?.id || !x?.name || !x?.description) out.push(`login model ${x?.id || '?'} needs id, name and description`);
+  }
+  const seen = new Set();
+  for (const c of m.capabilities) {
+    if (!c.id || !c.title || !c.does) out.push(`${c.id || '?'}: needs id, title and does`);
+    if (seen.has(c.id)) out.push(`${c.id}: id is used twice`);
+    seen.add(c.id);
+    if (c.runs !== 'client') out.push(`${c.id}: a local capability runs on the client (runs: "client")`);
+    if (c.http !== undefined) out.push(`${c.id}: a local capability has no http route`);
+    if (c.access !== 'read') out.push(`${c.id}: a local capability is read only`);
+  }
+  return out;
+}
+
 export function problems(file, m) {
   const out = [];
   if (`${m.service}.json` !== file) out.push('service must match the file name');
+  if (m.kind === 'local') return Array.isArray(m.capabilities) && m.capabilities.length ? [...out, ...localProblems(m)] : [...out, 'capabilities must be a non-empty list'];
+  for (const c of m.capabilities || []) if (c.runs !== undefined) out.push(`${c.id || '?'}: runs is only for kind local`);
   if (!/^https:\/\//.test(m.origin || '')) out.push('origin must be an https address');
   if (!AUTH.includes(m.auth)) out.push(`auth must be one of: ${AUTH.join(', ')}`);
   if (!KINDS.includes(m.kind)) out.push(`kind is required and must be one of: ${KINDS.join(', ')}`);

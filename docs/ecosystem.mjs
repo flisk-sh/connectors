@@ -4,10 +4,13 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 
 const dir = new URL('../connectors/', import.meta.url);
-const connectors = readdirSync(dir)
+const all = readdirSync(dir)
   .filter((f) => f.endsWith('.json'))
   .sort()
   .map((f) => JSON.parse(readFileSync(new URL(f, dir), 'utf8')));
+// A local connector is run by the app on the person's side, not by the gateway (ADR 0121): drawn apart, with no gateway edge.
+const connectors = all.filter((c) => c.kind !== 'local');
+const locals = all.filter((c) => c.kind === 'local');
 
 // Flisk products that call the gateway (README: chat, account, build and code only call the gateway).
 const PRODUCTS = [
@@ -104,6 +107,14 @@ for (const [h, services] of [...upstreams].sort()) {
 out('  }');
 out();
 
+out('  subgraph cluster_local { label="On the person\'s own computer (the app runs it, not the gateway)"; style="rounded,dashed"; color="#bbbbbb"; fontsize=12;');
+for (const c of locals) {
+  out(`    ${id(c.service)} [shape=box, style="rounded,filled", fillcolor="#e6f4ea", color="#5b9b6b", label=<<b>${esc(c.service)}</b><br/><font point-size="9">${esc(c.origin)}<br/>${esc(c.capabilities.map((x) => x.id).join(', '))}: runs in the app</font>>];`);
+}
+out('  }');
+for (const c of locals) out(`  ${id('p_chat')} -> ${id(c.service)} [style=dashed, label="in the browser"];`);
+out();
+
 out('  subgraph cluster_legend { label="Legend"; style="rounded"; color="#bbbbbb"; fontsize=11;');
 out('    legend [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="3">' +
   '<tr><td bgcolor="#dff3e4">R read: answers at once</td></tr>' +
@@ -123,4 +134,4 @@ if (svg.status !== 0) {
   process.exit(1);
 }
 writeFileSync(new URL('./ecosystem.svg', import.meta.url), svg.stdout);
-console.log(`ecosystem: ${connectors.length} connectors, ${connectors.reduce((n, c) => n + c.capabilities.length, 0)} capabilities, ${upstreams.size} upstreams`);
+console.log(`ecosystem: ${connectors.length} connectors + ${locals.length} local, ${connectors.reduce((n, c) => n + c.capabilities.length, 0)} capabilities, ${upstreams.size} upstreams`);

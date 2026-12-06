@@ -1,0 +1,36 @@
+{
+  "service": "claude-local",
+  "kind": "local",
+  "origin": "http://127.0.0.1:17821",
+  "auth": "local-pairing",
+  "note": "Claude on the person's own computer (ADR 0121). The app runs it, never the gateway: a small program on the person's computer (flisk-inference bridge/ai-bridge.mjs) runs the unmodified Claude Code with its own login. The pairing token is made there and stays in the person's browser. No Flisk server sees a message or the login. Plain chat only. flisk-inference serves the runner page and decides who is offered the models.",
+  "login": {
+    "id": "claude",
+    "provider": "anthropic",
+    "providerName": "Anthropic",
+    "runner": "https://inference.flisk.si/ai-login",
+    "setup": "Start the bridge on this computer (bun bridge/ai-bridge.mjs in flisk-inference) and open the link it prints. Works in Chrome.",
+    "models": [
+      { "id": "sonnet", "name": "Claude Sonnet (my login)", "description": "Your own Claude plan, through Claude on this computer. Chat only" },
+      { "id": "opus", "name": "Claude Opus (my login)", "description": "The strongest Claude on your own plan. Chat only" },
+      { "id": "haiku", "name": "Claude Haiku (my login)", "description": "The fastest Claude on your own plan. Chat only" }
+    ]
+  },
+  "capabilities": [
+    {
+      "id": "chat",
+      "title": "Answer with your own Claude",
+      "useWhen": "Use for plain chat with the Claude the person is signed in to on their own computer",
+      "notFor": "Not for files, tools, web or a computer, and not for anything run by a server",
+      "does": "Sends the conversation to the bridge on 127.0.0.1 and streams the answer back in pieces. The bridge runs Claude Code with every tool, skill and attachment off. One answer at a time, two minutes each, 120 an hour.",
+      "access": "read",
+      "runs": "client",
+      "streams": true,
+      "input": {
+        "model": "sonnet, opus or haiku",
+        "messages": "the conversation: a list of { role: user or assistant, content }"
+      },
+      "output": "the answer text, in pieces, then done; or an error with words a person can act on"
+    }
+  ]
+}

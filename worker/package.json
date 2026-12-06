@@ -7,6 +7,7 @@
     "test": "bun run build && bun test",
     "deploy": "bun run build && bunx wrangler@4 deploy",
     "gate:weather": "bun run build && bun gates/weather.gate.mjs",
+    "gate:claude-local": "bun run build && bun gates/claude-local.gate.mjs",
     "gate:maps": "bun run build && bun gates/maps.gate.mjs",
     "gate:citable": "bun run build && bun gates/citable.gate.mjs",
     "gate:commerce": "bun run build && bun gates/commerce.gate.mjs",

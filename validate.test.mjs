@@ -337,3 +337,34 @@ test('public actions have distinct titles and a useWhen where names collide', ()
     }
   }
 });
+
+import { readFileSync as readFileSync2 } from 'node:fs';
+// ADR 0121: Claude on the person's own computer is a connector of kind local, run by the app and never by the gateway.
+const local = () => JSON.parse(readFileSync2(new URL('./connectors/claude-local.json', import.meta.url), 'utf8'));
+test('claude-local is a good local connector', () => assert.deepEqual(problems('claude-local.json', local()), []));
+test('a local connector is on loopback, uses local pairing and holds no secret', () => {
+  const m = local();
+  assert.match(problems('claude-local.json', { ...m, origin: 'https://inference.flisk.si' }).join(), /127\.0\.0\.1/);
+  assert.match(problems('claude-local.json', { ...m, origin: 'http://192.168.1.5:17821' }).join(), /127\.0\.0\.1/);
+  assert.match(problems('claude-local.json', { ...m, auth: 'none' }).join(), /local-pairing/);
+  assert.match(problems('claude-local.json', { ...m, oauth: {} }).join(), /must not have oauth/);
+  assert.match(problems('claude-local.json', { ...m, connect: 'x' }).join(), /must not have connect/);
+  assert.match(problems('claude-local.json', { ...m, apiKey: 'sk-x' }).join(), /no secret or token/);
+});
+test('a local capability runs on the client, is read only and has no route', () => {
+  const m = local();
+  const one = (change) => ({ ...m, capabilities: [{ ...m.capabilities[0], ...change }] });
+  assert.match(problems('claude-local.json', one({ runs: undefined })).join(), /runs on the client/);
+  assert.match(problems('claude-local.json', one({ http: 'GET /x' })).join(), /no http route/);
+  assert.match(problems('claude-local.json', one({ access: 'spend' })).join(), /read only/);
+});
+test('the login block names a flisk.si runner page and its models', () => {
+  const m = local();
+  assert.match(problems('claude-local.json', { ...m, login: { ...m.login, runner: 'https://evil.example/ai-login' } }).join(), /runner must be an https page on a flisk.si host/);
+  assert.match(problems('claude-local.json', { ...m, login: { ...m.login, models: [] } }).join(), /models must be a non-empty list/);
+  assert.match(problems('claude-local.json', { ...m, login: { ...m.login, models: [{ id: 'x' }] } }).join(), /needs id, name and description/);
+});
+test('only a local connector may say runs, and a gateway connector still needs an https origin', () => {
+  assert.match(problems('x.json', withAction({ runs: 'client' })).join(), /runs is only for kind local/);
+  assert.match(problems('x.json', { ...good, origin: 'http://127.0.0.1:17821' }).join(), /https/);
+});
