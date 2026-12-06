@@ -14,10 +14,14 @@ const adaptersOut = join(srcDir, 'adapters.generated.js');
 const SLUG = /^[a-z0-9-]+$/;
 
 const catalog = {};
+const skipped = [];
 for (const file of readdirSync(connectorsDir).filter((f) => f.endsWith('.json')).sort()) {
   const name = file.slice(0, -'.json'.length);
   if (!SLUG.test(name)) throw new Error(`connector file name is not a slug: ${file}`);
-  catalog[name] = JSON.parse(readFileSync(join(connectorsDir, file), 'utf8'));
+  const desc = JSON.parse(readFileSync(join(connectorsDir, file), 'utf8'));
+  // A local connector is run by the app on the person's side, never by the gateway (ADR 0121): it is not in the gateway catalog.
+  if (desc.kind === 'local') { skipped.push(name); continue; }
+  catalog[name] = desc;
 }
 
 const adapterNames = existsSync(adaptersDir)
@@ -42,4 +46,5 @@ writeFileSync(
     `export const ADAPTERS = {${adapterNames.map((n) => `\n  ${JSON.stringify(n)}: ${ident(n)},`).join('')}${adapterNames.length ? '\n' : ''}};\n`,
 );
 console.log(`catalog: ${Object.keys(catalog).length} connectors -> src/catalog.generated.js`);
+if (skipped.length) console.log(`local: ${skipped.join(', ')} not in the gateway catalog`);
 console.log(`adapters: ${adapterNames.length} -> src/adapters.generated.js`);

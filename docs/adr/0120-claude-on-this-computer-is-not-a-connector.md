@@ -1,6 +1,6 @@
 # 0120. Claude on the person's own computer is not a connector
 
-Status: Proposed
+Status: Superseded by [0121](0121-claude-on-this-computer-is-a-connector.md)
 
 ## Context
 
