@@ -3,7 +3,7 @@
   "kind": "local",
   "origin": "http://127.0.0.1:17821",
   "auth": "local-pairing",
-  "note": "Claude on the person's own computer (ADR 0121). The app runs it, never the gateway: a small program on the person's computer (flisk-inference bridge/ai-bridge.mjs) runs the unmodified Claude Code with its own login. The pairing token is made there and stays in the person's browser. No Flisk server sees a message or the login. Plain chat only. flisk-inference serves the runner page and decides who is offered the models.",
+  "note": "Claude on the person's own computer (ADR 0121, ADR 0122). The app runs it, never the gateway, and only the unmodified Claude Code with its own login. No Flisk server sees the login. chat: plain chat through a small program on that computer (flisk-inference bridge/ai-bridge.mjs); the pairing token is made there and stays in the person's browser, and flisk-inference serves the runner page and decides who is offered the models. code: a local app runs Claude Code as a coding agent itself, without the bridge, and asks the person before it changes a file or runs a command. This file holds no command line, environment or tool list: the app's adapter owns them. The origin, the runner page and the setup line are for chat only.",
   "login": {
     "id": "claude",
     "provider": "anthropic",
@@ -11,17 +11,22 @@
     "runner": "https://inference.flisk.si/ai-login",
     "setup": "Start the bridge on this computer (bun bridge/ai-bridge.mjs in flisk-inference) and open the link it prints. Works in Chrome.",
     "models": [
-      { "id": "sonnet", "name": "Claude Sonnet (my login)", "description": "Your own Claude plan, through Claude on this computer. Chat only" },
-      { "id": "opus", "name": "Claude Opus (my login)", "description": "The strongest Claude on your own plan. Chat only" },
-      { "id": "haiku", "name": "Claude Haiku (my login)", "description": "The fastest Claude on your own plan. Chat only" }
+      { "id": "sonnet", "name": "Claude Sonnet (my login)", "description": "Your own Claude plan, through Claude on this computer" },
+      { "id": "opus", "name": "Claude Opus (my login)", "description": "The strongest Claude on your own plan" },
+      { "id": "haiku", "name": "Claude Haiku (my login)", "description": "The fastest Claude on your own plan" }
     ]
+  },
+  "agent": {
+    "protocol": "claude-stream-json",
+    "minVersion": "2.1.295",
+    "signIn": "claude auth login"
   },
   "capabilities": [
     {
       "id": "chat",
       "title": "Answer with your own Claude",
       "useWhen": "Use for plain chat with the Claude the person is signed in to on their own computer",
-      "notFor": "Not for files, tools, web or a computer, and not for anything run by a server",
+      "notFor": "This action cannot touch files, tools, web or a computer (coding is the code action), and nothing here is run by a server",
       "does": "Sends the conversation to the bridge on 127.0.0.1 and streams the answer back in pieces. The bridge runs Claude Code with every tool, skill and attachment off. One answer at a time, two minutes each, 120 an hour.",
       "access": "read",
       "runs": "client",
@@ -31,6 +36,22 @@
         "messages": "the conversation: a list of { role: user or assistant, content }"
       },
       "output": "the answer text, in pieces, then done; or an error with words a person can act on"
+    },
+    {
+      "id": "code",
+      "title": "Code with your own Claude",
+      "useWhen": "Use to read and change files and run commands in a project on the person's own computer with their own Claude Code",
+      "notFor": "Not for chat.flisk.si, a hosted app or a server, and not for anyone but the owner of the computer. Off until the owner turns it on",
+      "does": "A local app starts the unmodified Claude Code in the chosen project folder and asks the person before every file change and every command. If it cannot ask, nothing is changed or run. Project content goes to Anthropic under the person's own plan.",
+      "access": "write",
+      "runs": "client",
+      "uses": "agent",
+      "streams": true,
+      "input": {
+        "model": "sonnet, opus or haiku",
+        "task": "what to do in the project"
+      },
+      "output": "progress and the answer; approved changes are made in the project; or an error with words a person can act on"
     }
   ]
 }

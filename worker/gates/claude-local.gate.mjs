@@ -3,7 +3,7 @@
 // gateway does not list it. The bridge itself is tested in flisk-sh/flisk-inference (services/app/web/tests/ai-bridge.test.ts).
 // A level that cannot run is NOT RUN and never counted as green.
 //
-//  G0 catalog      claude-local.json is a valid local connector with a login block
+//  G0 catalog      claude-local.json is a valid local connector with a login block and a coding agent (ADR 0122)
 //  G1 stub tests   the worker test that pins "the gateway does not list it" ran and passes
 //  G2-G8           NOT RUN: they need a real upstream or the gateway, and this connector has neither
 import { spawnSync } from 'node:child_process';
@@ -29,9 +29,9 @@ await level('G0', 'catalog', async () => {
   const desc = JSON.parse(readFileSync(new URL('../../connectors/claude-local.json', import.meta.url), 'utf8'));
   const found = problems('claude-local.json', desc);
   ok(!found.length, found.join('; '));
-  ok(desc.kind === 'local' && desc.login.models.length > 0, 'not a local connector with models');
+  ok(desc.kind === 'local' && desc.login.models.length > 0 && desc.agent, 'not a local connector with models and an agent');
   ok(!CATALOG['claude-local'], 'the gateway catalog lists a local connector (run bun run build)');
-  return { note: `${desc.capabilities.length} capability, ${desc.login.models.length} models, not in the gateway catalog` };
+  return { note: `${desc.capabilities.length} capabilities, ${desc.login.models.length} models, not in the gateway catalog` };
 });
 
 await level('G1', 'stub tests', async () => {
@@ -45,7 +45,7 @@ await level('G1', 'stub tests', async () => {
 });
 
 for (const [id, title] of [['G2', 'contract'], ['G3', 'adapter live'], ['G4', 'gateway'], ['G5', 'canary'], ['G6', 'production'], ['G7', 'prod authed'], ['G8', 'in chat, end to end']]) {
-  await level(id, title, async () => ({ notRun: id === 'G8' ? 'chat reads the login rows from flisk-inference, which has not switched to this definition yet' : 'a local connector has no upstream and no gateway call' }));
+  await level(id, title, async () => ({ notRun: id === 'G8' ? 'chat reads the login rows from the copy in flisk-inference and the coding agent runs in flisk-sh/code: neither is run from here' : 'a local connector has no upstream and no gateway call' }));
 }
 
 const w = Math.max(...results.map((r) => r[1].length));

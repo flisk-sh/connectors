@@ -31,7 +31,7 @@ The Actions column counts callable actions as reported by `/api/connections`, ex
 | [studio](connectors/studio.json) | none | none | 2 | live (ADR 0111) |
 | alexa, grow | | | | alexa: port deferred; grow: not a connector, stays chat UI (ADR 0111, PR #35) |
 | web, search, flisk-services, widget and command parsers | | | | client parsers and widget checks merged (PR #32, ADR 0112); `flisk-services` and the widget adapter not ported |
-| [claude-local](connectors/claude-local.json) | local | local pairing (a token made on the person's computer; no Flisk server sees it) | 1 (plain chat, streamed) | description and gate merged here; run by the app through the flisk-inference bridge on `127.0.0.1`, never by the gateway (ADR 0121, which supersedes 0120) |
+| [claude-local](connectors/claude-local.json) | local | local pairing (a token made on the person's computer; no Flisk server sees it) | 2 (chat, streamed; code, a coding agent) | description and gate merged here; run by the app, never by the gateway (ADR 0121, which supersedes 0120). chat goes through the flisk-inference bridge on `127.0.0.1`; code is defined here (ADR 0122), and its adapter in flisk-sh/code is a separate change |
 
 **Status key.** *live*: merged to main and needs no provider app or login grant that is missing. *adapter built, provider app not registered*: the code is in place, but the provider's OAuth app or the login connect does not exist yet, so nothing can connect. *adapter built, PR open*: on a branch or open PR, not on main. *not ported*: still in chat, or not started. Nothing in this table is deployed by this repo.
 
