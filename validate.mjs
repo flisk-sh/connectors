@@ -15,6 +15,16 @@ export const KINDS = ['oauth', 'user-key', 'platform', 'none', 'local'];
 const hasAdapter = (name) => existsSync(join(dirname(fileURLToPath(import.meta.url)), 'worker', 'src', 'adapters', `${name}.js`));
 export const MUTATION_NAME = /^(Cart|Create|Add|Update|Remove|Delete|Set|Checkout|Pay|Order|Place|Submit)/i;
 
+// A coding agent is described by exactly these (ADR 0122). What is run (command line, environment, tools) belongs to the app's
+// adapter, so this file cannot widen what an agent may do.
+export const AGENT_FIELDS = {
+  protocol: /^[a-z][a-z0-9-]*$/,
+  minVersion: /^\d+\.\d+\.\d+$/,
+  signIn: /^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*$/, // shown to the person, never run: plain words, no flags or shell syntax
+};
+const RUN_KEYS = /^(command|args|argv|env|keepEnv|tools|modes)$/i;
+const keysOf = (v) => (v && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => [...(Array.isArray(v) ? [] : [k]), ...keysOf(x)]) : []);
+
 // A local connector is a description of something the app runs on the person's side (ADR 0121). The gateway never calls it.
 export function localProblems(m) {
   const out = [];
@@ -27,7 +37,19 @@ export function localProblems(m) {
     for (const k of ['id', 'provider', 'providerName', 'setup']) if (typeof l?.[k] !== 'string' || !l[k]) out.push(`login.${k} is required`);
     if (!/^https:\/\/[a-z0-9.-]+\.flisk\.si\/[a-z0-9/_-]*$/.test(l?.runner || '')) out.push('login.runner must be an https page on a flisk.si host');
     if (!Array.isArray(l?.models) || !l.models.length) out.push('login.models must be a non-empty list');
-    else for (const x of l.models) if (!x?.id || !x?.name || !x?.description) out.push(`login model ${x?.id || '?'} needs id, name and description`);
+    else for (const x of l.models) {
+      if (!x?.id || !x?.name || !x?.description) out.push(`login model ${x?.id || '?'} needs id, name and description`);
+      // An adapter may pass the id to a program, so it must not read as a flag.
+      if (x?.id && !/^[a-z0-9][a-z0-9._-]*$/.test(x.id)) out.push(`login model ${x.id}: id must be a plain name`);
+    }
+  }
+  for (const k of keysOf(m)) if (RUN_KEYS.test(k)) out.push(`a local connector does not say what to run (${k}): the app's adapter owns that`);
+  const a = m.agent;
+  if (a !== undefined) {
+    if (l === undefined) out.push('an agent needs a login block (it holds the models)');
+    for (const [k, ok] of Object.entries(AGENT_FIELDS)) if (typeof a?.[k] !== 'string' || !ok.test(a[k])) out.push(`agent.${k} is missing or not allowed`);
+    for (const k of Object.keys(a ?? {})) if (!Object.hasOwn(AGENT_FIELDS, k)) out.push(`agent.${k} is not a field of an agent`);
+    if (!m.capabilities.some((c) => c.uses === 'agent')) out.push('an agent block needs a capability that uses it');
   }
   const seen = new Set();
   for (const c of m.capabilities) {
@@ -36,7 +58,8 @@ export function localProblems(m) {
     seen.add(c.id);
     if (c.runs !== 'client') out.push(`${c.id}: a local capability runs on the client (runs: "client")`);
     if (c.http !== undefined) out.push(`${c.id}: a local capability has no http route`);
-    if (c.access !== 'read') out.push(`${c.id}: a local capability is read only`);
+    if (c.uses !== undefined && (c.uses !== 'agent' || a === undefined)) out.push(`${c.id}: uses is only "agent", on a connector with an agent block`);
+    if (c.access !== 'read' && !(c.access === 'write' && c.uses === 'agent' && a !== undefined)) out.push(`${c.id}: a local capability is read only, or write when it uses the agent`);
   }
   return out;
 }
@@ -45,7 +68,8 @@ export function problems(file, m) {
   const out = [];
   if (`${m.service}.json` !== file) out.push('service must match the file name');
   if (m.kind === 'local') return Array.isArray(m.capabilities) && m.capabilities.length ? [...out, ...localProblems(m)] : [...out, 'capabilities must be a non-empty list'];
-  for (const c of m.capabilities || []) if (c.runs !== undefined) out.push(`${c.id || '?'}: runs is only for kind local`);
+  for (const c of m.capabilities || []) for (const k of ['runs', 'uses']) if (c[k] !== undefined) out.push(`${c.id || '?'}: ${k} is only for kind local`);
+  if (m.agent !== undefined) out.push('agent is only for kind local');
   if (!/^https:\/\//.test(m.origin || '')) out.push('origin must be an https address');
   if (!AUTH.includes(m.auth)) out.push(`auth must be one of: ${AUTH.join(', ')}`);
   if (!KINDS.includes(m.kind)) out.push(`kind is required and must be one of: ${KINDS.join(', ')}`);

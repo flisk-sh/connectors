@@ -351,7 +351,7 @@ test('a local connector is on loopback, uses local pairing and holds no secret',
   assert.match(problems('claude-local.json', { ...m, connect: 'x' }).join(), /must not have connect/);
   assert.match(problems('claude-local.json', { ...m, apiKey: 'sk-x' }).join(), /no secret or token/);
 });
-test('a local capability runs on the client, is read only and has no route', () => {
+test('a local capability runs on the client, is read only without the agent and has no route', () => {
   const m = local();
   const one = (change) => ({ ...m, capabilities: [{ ...m.capabilities[0], ...change }] });
   assert.match(problems('claude-local.json', one({ runs: undefined })).join(), /runs on the client/);
@@ -363,6 +363,47 @@ test('the login block names a flisk.si runner page and its models', () => {
   assert.match(problems('claude-local.json', { ...m, login: { ...m.login, runner: 'https://evil.example/ai-login' } }).join(), /runner must be an https page on a flisk.si host/);
   assert.match(problems('claude-local.json', { ...m, login: { ...m.login, models: [] } }).join(), /models must be a non-empty list/);
   assert.match(problems('claude-local.json', { ...m, login: { ...m.login, models: [{ id: 'x' }] } }).join(), /needs id, name and description/);
+});
+// ADR 0122: the connector says which protocol, from which version and how to sign in. It never says what to run.
+const cap = (m, id) => m.capabilities.find((c) => c.id === id);
+const withCap = (id, change) => { const m = local(); Object.assign(cap(m, id), change); return problems('claude-local.json', m).join(); };
+const withAgent = (change) => { const m = local(); return problems('claude-local.json', { ...m, agent: { ...m.agent, ...change } }).join(); };
+test('claude-local has a code capability that writes through the agent', () => {
+  const m = local();
+  assert.deepEqual([cap(m, 'code').access, cap(m, 'code').uses, cap(m, 'code').runs], ['write', 'agent', 'client']);
+  assert.deepEqual(m.agent, { protocol: 'claude-stream-json', minVersion: '2.1.295', signIn: 'claude auth login' });
+});
+test('a local write needs the agent, and spend stays refused', () => {
+  assert.match(withCap('chat', { access: 'write' }), /read only/);
+  assert.match(withCap('code', { uses: undefined }), /read only/);
+  assert.match(withCap('code', { access: 'spend' }), /read only/);
+  assert.match(withCap('code', { uses: 'shell' }), /uses is only "agent"/);
+  const m = local();
+  assert.match(problems('claude-local.json', { ...m, agent: undefined }).join(), /uses is only "agent"/);
+  assert.match(problems('claude-local.json', { ...m, capabilities: [cap(m, 'chat')] }).join(), /needs a capability that uses it/);
+  assert.match(problems('claude-local.json', { ...m, login: undefined }).join(), /needs a login block/);
+});
+test('an agent has a protocol, a minimum version and a sign-in line, and nothing else', () => {
+  assert.match(withAgent({ protocol: undefined }), /agent\.protocol/);
+  assert.match(withAgent({ minVersion: 'latest' }), /agent\.minVersion/);
+  assert.match(withAgent({ signIn: 'claude --dangerously-skip-permissions' }), /agent\.signIn/);
+  assert.match(withAgent({ signIn: 'claude auth login; sh' }), /agent\.signIn/);
+  assert.match(withAgent({ permissionMode: 'x' }), /agent\.permissionMode is not a field/);
+});
+test('a local connector never says what to run', () => {
+  for (const key of ['command', 'args', 'argv', 'env', 'keepEnv', 'tools', 'modes']) {
+    assert.match(withAgent({ [key]: [] }), /does not say what to run/);
+    assert.match(withCap('code', { [key]: [] }), /does not say what to run/);
+  }
+});
+test('a model id cannot read as a flag', () => {
+  const m = local();
+  const models = [{ id: '--add-dir=/', name: 'x', description: 'x' }];
+  assert.match(problems('claude-local.json', { ...m, login: { ...m.login, models } }).join(), /plain name/);
+});
+test('a gateway connector has no agent', () => {
+  assert.match(problems('x.json', { ...good, agent: {} }).join(), /agent is only for kind local/);
+  assert.match(problems('x.json', withAction({ uses: 'agent' })).join(), /uses is only for kind local/);
 });
 test('only a local connector may say runs, and a gateway connector still needs an https origin', () => {
   assert.match(problems('x.json', withAction({ runs: 'client' })).join(), /runs is only for kind local/);

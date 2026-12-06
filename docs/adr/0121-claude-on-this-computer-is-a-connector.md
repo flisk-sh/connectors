@@ -1,6 +1,6 @@
 # 0121. Claude on the person's own computer is a connector, a local one
 
-Status: Accepted. Supersedes [0120](0120-claude-on-this-computer-is-not-a-connector.md).
+Status: Accepted. Supersedes [0120](0120-claude-on-this-computer-is-not-a-connector.md). Point 5 is amended by [0122](0122-local-logins-may-run-a-coding-agent.md).
 
 ## Context
 

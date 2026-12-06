@@ -112,7 +112,10 @@ for (const c of locals) {
   out(`    ${id(c.service)} [shape=box, style="rounded,filled", fillcolor="#e6f4ea", color="#5b9b6b", label=<<b>${esc(c.service)}</b><br/><font point-size="9">${esc(c.origin)}<br/>${esc(c.capabilities.map((x) => x.id).join(', '))}: runs in the app</font>>];`);
 }
 out('  }');
-for (const c of locals) out(`  ${id('p_chat')} -> ${id(c.service)} [style=dashed, label="in the browser"];`);
+for (const c of locals) {
+  out(`  ${id('p_chat')} -> ${id(c.service)} [style=dashed, label="in the browser"];`);
+  if (c.agent) out(`  ${id('p_code')} -> ${id(c.service)} [style=dashed, label="on this computer"];`);
+}
 out();
 
 out('  subgraph cluster_legend { label="Legend"; style="rounded"; color="#bbbbbb"; fontsize=11;');

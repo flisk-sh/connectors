@@ -105,9 +105,10 @@ digraph ecosystem {
   }
 
   subgraph cluster_local { label="On the person's own computer (the app runs it, not the gateway)"; style="rounded,dashed"; color="#bbbbbb"; fontsize=12;
-    n_claude_local [shape=box, style="rounded,filled", fillcolor="#e6f4ea", color="#5b9b6b", label=<<b>claude-local</b><br/><font point-size="9">http://127.0.0.1:17821<br/>chat: runs in the app</font>>];
+    n_claude_local [shape=box, style="rounded,filled", fillcolor="#e6f4ea", color="#5b9b6b", label=<<b>claude-local</b><br/><font point-size="9">http://127.0.0.1:17821<br/>chat, code: runs in the app</font>>];
   }
   n_p_chat -> n_claude_local [style=dashed, label="in the browser"];
+  n_p_code -> n_claude_local [style=dashed, label="on this computer"];
 
   subgraph cluster_legend { label="Legend"; style="rounded"; color="#bbbbbb"; fontsize=11;
     legend [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="3"><tr><td bgcolor="#dff3e4">R read: answers at once</td></tr><tr><td bgcolor="#fdeccc">W write: parks, a person approves</td></tr><tr><td bgcolor="#f9d4d4">$ spend: parks, a person approves</td></tr><tr><td bgcolor="#cfe0fb">Flisk product or Flisk-run service</td></tr><tr><td bgcolor="#e8e8ec">third-party service</td></tr></table>>];
