@@ -3,7 +3,7 @@
   "kind": "local",
   "origin": "http://127.0.0.1:17821",
   "auth": "local-pairing",
-  "note": "Claude on the person's own computer (ADR 0121, ADR 0122). The app runs it, never the gateway, and only the unmodified Claude Code with its own login. No Flisk server sees the login. chat: plain chat through a small program on that computer (flisk-inference bridge/ai-bridge.mjs); the pairing token is made there and stays in the person's browser, and flisk-inference serves the runner page and decides who is offered the models. code: a local app runs Claude Code as a coding agent itself, without the bridge, and asks the person before it changes a file or runs a command. This file holds no command line, environment or tool list: the app's adapter owns them. The origin, the runner page and the setup line are for chat only.",
+  "note": "Claude on the person's own computer (ADR 0121, ADR 0122). The app runs it, never the gateway, and only the unmodified Claude Code with its own login. No Flisk server sees the login. chat: plain chat through a small program on that computer (flisk-inference bridge/ai-bridge.mjs); the pairing token is made there and stays in the person's browser, and flisk-inference serves the runner page and decides who is offered the models. code: a local app runs Claude Code as a coding agent itself, without the bridge, and holds each file change and command at its approval step. This file holds no command line, environment or tool list: the app's adapter owns them. The origin, the runner page and the setup line are for chat only.",
   "login": {
     "id": "claude",
     "provider": "anthropic",
@@ -42,7 +42,7 @@
       "title": "Code with your own Claude",
       "useWhen": "Use to read and change files and run commands in a project on the person's own computer with their own Claude Code",
       "notFor": "Not for chat.flisk.si, a hosted app or a server, and not for anyone but the owner of the computer. Off until the owner turns it on",
-      "does": "A local app starts the unmodified Claude Code in the chosen project folder and asks the person before every file change and every command. If it cannot ask, nothing is changed or run. Project content goes to Anthropic under the person's own plan.",
+      "does": "A local app starts the unmodified Claude Code in the chosen project folder and holds every file change and every command at the app's approval step. The app asks the person first, unless they turned on a mode that approves by itself (Flisk Code's Autopilot), which they confirm once per launch. If the approval step cannot run, nothing is changed or run. Project content goes to Anthropic under the person's own plan.",
       "access": "write",
       "runs": "client",
       "uses": "agent",
