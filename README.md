@@ -2,8 +2,8 @@
 
 One description per service of what it can do, so Flisk products and agents can share it.
 
-**Status: first draft.** These are description files and a checker. Nothing here connects accounts, stores keys,
-calls a service or enforces approval.
+**Status: early.** This repo holds the description files, a checker, a client, and the connectors.flisk.si worker
+(connect flows, vault and gateway). What is live is in the table below.
 
 The Actions column counts callable actions as reported by `/api/connections`, excluding internal actions and actions that return secrets.
 
@@ -36,6 +36,34 @@ The Actions column counts callable actions as reported by `/api/connections`, ex
 **Status key.** *live*: merged to main and needs no provider app or login grant that is missing. *adapter built, provider app not registered*: the code is in place, but the provider's OAuth app or the login connect does not exist yet, so nothing can connect. *adapter built, PR open*: on a branch or open PR, not on main. *not ported*: still in chat, or not started. Nothing in this table is deployed by this repo.
 
 Apps that show an agent's work can reuse the thread UI in [ui/thread](ui/thread/README.md) ([ADR 0124](docs/adr/0124-shared-thread-ui.md)).
+
+## Two sides of a connector: SVC and user
+
+A connector is one system Flisk integrates with: a third party (Linear, GitHub), a sign-in or model provider, or
+a Flisk service or MCP server. Each has an **SVC side**. Some also have a **user side**.
+
+| | SVC side | User side |
+| --- | --- | --- |
+| What it is | How Flisk itself integrates: provider app, secrets, API client, webhooks, MCP | A person's own connection on top of it |
+| Who sets it up | Flisk, once for all products | Each person |
+| Credential | On a Flisk server, never in an app or browser | Their grant, in the vault or on their computer |
+| Screen | None | Connect, disconnect and on/off |
+| By default | On, once set up | Off until they connect |
+
+Linear has both: Flisk's Linear app and API client are the SVC side, and your own connected account is the user side.
+
+Rules:
+
+- A person's request never falls back to Flisk's own account.
+- Some user actions are made with a Flisk service secret on the person's behalf (`fleet-computers`). The login
+  comes only from a verified token.
+- "On" does not mean every action is allowed. A `write` or `spend` requested through the gateway waits for approval
+  ([ADR 0005](docs/adr/0005-write-and-spend-need-approval.md)).
+- Apps on a person's computer never hold a Flisk server secret.
+
+Where this is going: the catalog format has no `svc` and `user` fields yet (only `kind` and `auth`), and many
+systems Flisk uses are not listed here. Shared connector code belongs here. Sign-in code and the app shell do not. This stays
+one repo until that makes it hard to work in.
 
 ## The ecosystem
 
@@ -106,20 +134,17 @@ Not yet: ads, which has no API to describe. Also not yet: the login side of the 
 
 ## Where connections live
 
-Two repos, no third place:
-
-- **`flisk-sh/login`** owns every sign-in and every *connect* flow: the GitHub OAuth app, the redirect, and what is kept afterwards. A site never has its own OAuth app or client secret. `login` hands a site a signed identity token, and for a connector a short-lived grant (GitHub today). A site that needs a connector asks `login`, not GitHub.
-- **`flisk-sh/connectors`** (this repo) describes what each connector can do, so chat, agents and sites read one source. It holds no keys and connects nothing.
-
-Provider keys that are not a user's own sign-in stay in fleet's and host's vaults.
+`connectors.flisk.si` (this repo's worker) owns connect flows, the vault and the gateway
+([ADR 0001](docs/adr/0001-connectors-is-a-service.md)). `login.flisk.si` owns identity, and still brokers the GitHub
+read grant today. Provider keys that are not a person's own sign-in stay in fleet's and host's vaults.
 
 Commerce (Thor) has an adapter and login-brokered connect routes on this side (`POST /connect/commerce/start` and `/done`, PR #33, ADR 0106). The login side (`connect=commerce-storefront`, the return URL and the grant field) is not in this repo and is not verified here. Per Thor's docs, a public Storefront project needs no token (anonymous requests are allowed) and a protected one needs `X-Thor-Storefront-Token`, which is secret. So a public store connects with ids only; how a merchant hands over a protected store's token (a login-hosted form, or a Thor OAuth flow if one exists) is undecided. Nobody is asked for a token in chat; until login can supply the grant a shop stays in preview. The Storefront schema exposes only categories, so the connector treats categories as collections (real collections need the Admin key, which has no vault home). No cart read or line update/remove operation was found in the thor-bff operations we looked at, so only create and add line are described. Unverified: the file has not been checked against Thor's public schema, no live store was contacted, and the REST paths `GET /categories` and `GET /cart/{id}/checkout-url` are guesses (it is open whether `checkoutUrl` comes back from CartCreate and CartAddLine instead, and whether these are login proxy routes rather than Thor routes). `commerce.json`, chat's future `capabilities/commerce.json` and login's `/commerce/` allow list must change together.
 
-GitHub (read only) is built: see [flisk-sh/login](https://github.com/flisk-sh/login). Linear still runs inside `flisk-sh/chat` (its own OAuth app and `linear_tokens` table) and is the next one to move into `login`.
+GitHub (read only) is built: see [flisk-sh/login](https://github.com/flisk-sh/login). Linear still runs inside `flisk-sh/chat` (its own OAuth app and `linear_tokens` table) and is still to move here.
 
 ## A connector login runs (Thor today)
 
-Anything can be a connector. For one with `kind: "oauth"`, the description holds everything provider-specific: the `oauth` block (authorize and token addresses, scope, RFC 8707 `resource`, PKCE, the client document and the redirect), the `mcp` server, and which MCP tools are allowed (`capabilities[].mcpTool` of the read actions). This file is now the source for Thor; the copy in `flisk-sh/login` is legacy and is no longer checked here. There is never a client secret: public PKCE clients only. The user approves once on the provider's page; nobody types an id or a token.
+Anything can be a connector. For one with `kind: "oauth"`, the description holds everything provider-specific: the `oauth` block (authorize and token addresses, scope, RFC 8707 `resource`, PKCE, the client document and the redirect), the `mcp` server, and which MCP tools are allowed (`capabilities[].mcpTool` of the read actions). This file is now the source for Thor; the copy in `flisk-sh/login` is legacy and is no longer checked here. This flow uses a public PKCE client, with no client secret. The user approves once on the provider's page; nobody types an id or a token.
 
 ## Format
 
