@@ -67,4 +67,4 @@ import { parseWeatherCommand } from 'flisk-connectors/client/weather.js';
 import { words, POLITE } from 'flisk-connectors/client/words';
 ```
 
-The package ships only `client/` and `connectors/` (see `files` in the root `package.json`). The catalog JSON is at `flisk-connectors/connectors/<name>.json`.
+The package ships only `client/`, `connectors/` and `ui/` (see `files` in the root `package.json`). The catalog JSON is at `flisk-connectors/connectors/<name>.json`.

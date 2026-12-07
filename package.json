@@ -5,7 +5,28 @@
   "exports": {
     "./client/*.js": "./client/*.js",
     "./client/*": "./client/*.js",
-    "./connectors/*": "./connectors/*"
+    "./connectors/*": "./connectors/*",
+    "./ui/thread/*": "./ui/thread/*"
   },
-  "files": ["client", "connectors"]
+  "files": [
+    "client",
+    "connectors",
+    "ui"
+  ],
+  "peerDependencies": {
+    "@astryxdesign/core": ">=0.7.17",
+    "@heroicons/react": "^2.2.0",
+    "react": "^19"
+  },
+  "peerDependenciesMeta": {
+    "@astryxdesign/core": {
+      "optional": true
+    },
+    "@heroicons/react": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
+  }
 }

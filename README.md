@@ -35,6 +35,8 @@ The Actions column counts callable actions as reported by `/api/connections`, ex
 
 **Status key.** *live*: merged to main and needs no provider app or login grant that is missing. *adapter built, provider app not registered*: the code is in place, but the provider's OAuth app or the login connect does not exist yet, so nothing can connect. *adapter built, PR open*: on a branch or open PR, not on main. *not ported*: still in chat, or not started. Nothing in this table is deployed by this repo.
 
+Apps that show an agent's work can reuse the thread UI in [ui/thread](ui/thread/README.md) ([ADR 0124](docs/adr/0124-shared-thread-ui.md)).
+
 ## The ecosystem
 
 Every Flisk product calls the one gateway; the gateway runs each connector's capabilities (`R` read, `W` write, `$` spend: write and spend park for a person's approval). Blue boxes are Flisk products or Flisk-run services, grey ones are third parties. The picture is generated from `connectors/*.json`, so it matches the catalog: [docs/ecosystem.svg](docs/ecosystem.svg) (open it full size), source [docs/ecosystem.dot](docs/ecosystem.dot).

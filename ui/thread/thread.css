@@ -1,0 +1,24 @@
+/* Thread styles, copied from flisk-sh/code app/astryx/shell.css. Colors come from Astryx theme tokens. No inline styles. */
+.fl-pos { color: var(--color-success); }
+.fl-neg { color: var(--color-error); }
+.fl-user-bubble { max-width: 36rem; padding: 12px 16px !important; border: 1px solid var(--color-border) !important; border-radius: 12px 2px 12px 12px !important; background: var(--color-background-surface, var(--color-background-secondary)) !important; color: var(--color-text-primary, inherit) !important; font-size: 13px; line-height: 1.5; }
+.fl-assistant-text { padding: 0 !important; background: transparent !important; font-size: 13px; line-height: 1.6; }
+.fl-assistant-text pre, .fl-assistant-text pre * { word-break: normal !important; overflow-wrap: normal !important; }
+.fl-termblock { min-width: 0; margin: 4px 0 8px; }
+.fl-term { color-scheme: dark; background: #101114 !important; color: #e6e6e6; }
+.fl-term-actions { flex-wrap: wrap; }
+.fl-step, .fl-turn { width: 100%; min-width: 0; }
+.fl-step > button, .fl-turn > button, .fl-agents button[aria-expanded] { justify-content: flex-start; gap: 6px; padding: 3px 0; font-size: 13px; color: var(--color-text-secondary); }
+.fl-turn > button { padding-bottom: 8px; border-bottom: 1px solid var(--color-border); border-radius: 0; margin-bottom: 8px; }
+.fl-line { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--color-text-secondary); }
+.fl-line b { color: var(--color-text-primary); font-weight: 600; flex: none; }
+.fl-line-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.fl-nest { margin: 2px 0 6px 6px; padding-left: 14px; border-left: 1px solid var(--color-border); }
+.fl-agents { border: 1px solid var(--color-border); border-radius: 12px; }
+.fl-dots { display: inline-flex; gap: 3px; flex: none; }
+.fl-working { padding: 4px 0; }
+.fl-todo { list-style: none; margin: 4px 0 0; padding: 0; font-size: 13px; }
+.fl-todo li { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.fl-todo li > :first-child { flex: none; }
+.fl-todo li > i { box-sizing: border-box; width: 14px; height: 14px; margin: 0 1px; border: 1px solid var(--color-text-secondary); border-radius: 50%; }
+.fl-todo li.is-done { color: var(--color-text-secondary); }
