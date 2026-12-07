@@ -1,0 +1,27 @@
+{
+  "service": "link-preview",
+  "kind": "none",
+  "origin": "https://link-preview.flisk.si",
+  "auth": "none",
+  "mcp": "https://link-preview.flisk.si/mcp",
+  "note": "link-preview.flisk.si (ADR 0125): public and keyless, read only, a Cloudflare Worker. No key, no user grant: a plain GET through the generic transport, over the LINK_PREVIEW service binding. The same check is the check_link_preview tool on its own MCP server. The service limits uncached checks per client, and calls from the gateway count as one client.",
+  "capabilities": [
+    {
+      "id": "check",
+      "title": "Link preview check",
+      "does": "Checks why a shared link looks broken in Slack, X, LinkedIn, Facebook, WhatsApp, Discord or iMessage. Reads the page's head and the first bytes of its og:image. Returns the preview fields, a score from 0 to 100 (scored is false when the page could not be read by the checker), problems per app and the meta tags to paste.",
+      "access": "read",
+      "http": "GET https://link-preview.flisk.si/api/check?url={url}&fresh={fresh}",
+      "input": {
+        "url": "a public page address",
+        "fresh": "1 to check again after the page changed; default 0, which may answer from a cache up to 10 minutes old"
+      },
+      "defaults": {"fresh": "0"},
+      "enums": {
+        "fresh": ["0", "1"]
+      },
+      "asks": ["why does my link have no image in Slack", "check the Open Graph tags of this page"],
+      "needsComputer": false
+    }
+  ]
+}

@@ -26,6 +26,7 @@ The Actions column counts callable actions as reported by `/api/connections`, ex
 | [weather](connectors/weather.json) | none | none (Open-Meteo, free) | 2 | live |
 | [ranker](connectors/ranker.json) | none | none (ranker.flisk.si, public) | 3 (read only: trending, list, search) | live (ADR 0113 is Proposed) |
 | [citable](connectors/citable.json) | none | none | 1 | live (ADR 0111) |
+| [link-preview](connectors/link-preview.json) | none | none (link-preview.flisk.si, public) | 1 | live (ADR 0125 is Proposed); connectors.flisk.si serves it only after the worker is next deployed |
 | [ocr](connectors/ocr.json) | none | none | 1 | live (ADR 0111); photo OCR still in chat |
 | [voice](connectors/voice.json) | platform | none (public Edge token in the adapter) | 1 | live (ADR 0111) |
 | [studio](connectors/studio.json) | none | none | 2 | live (ADR 0111) |
@@ -88,6 +89,7 @@ Stub tests (level 1) prove the code does what its author expected. They do not p
 | google-drive | 5 | 0 | 6 |  |
 | google-maps | 5 | 0 | 5 |  |
 | host | 5 | 0 | 3 |  |
+| link-preview | 7 | 0 | 3 | (run on 2026-12-07) |
 | linear | 5 | 0 | 3 |  |
 | maps | 8 | 1 | 2 | day_out covers Ljubljana (G3c, a data gap, not a code bug) — 0 places: the nightly Places job in flisk-sh/maps has not built Slovenia yet. day_out itself passes in a built region (G3b, Amsterdam) |
 | notion | 5 | 0 | 3 |  |
