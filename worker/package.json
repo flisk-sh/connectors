@@ -17,6 +17,7 @@
     "gate:google-drive": "bun run build && bun gates/google-drive.gate.mjs",
     "gate:google-maps": "bun run build && bun gates/google-maps.gate.mjs",
     "gate:host": "bun run build && bun gates/host.gate.mjs",
+    "gate:link-preview": "bun run build && bun gates/link-preview.gate.mjs",
     "gate:linear": "bun run build && bun gates/linear.gate.mjs",
     "gate:notion": "bun run build && bun gates/notion.gate.mjs",
     "gate:ocr": "bun run build && bun gates/ocr.gate.mjs",

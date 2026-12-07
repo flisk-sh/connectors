@@ -1,6 +1,6 @@
-// The generic GET transport for citable and ranker (both sibling Workers on the same zone). A Worker cannot fetch another
-// Worker by its public address there (Cloudflare 1033, ADR 0111 step 5), so when the platform gives the CITABLE or RANKER
-// service binding, the request goes through it. Without the binding, the gateway's fetch is used, as before.
+// The generic GET transport for citable, ranker and link-preview (all sibling Workers on the same zone). A Worker cannot fetch another
+// Worker by its public address there (Cloudflare 1033, ADR 0111 step 5), so when the platform gives the CITABLE, RANKER
+// or LINK_PREVIEW service binding, the request goes through it. Without the binding, the gateway's fetch is used, as before.
 import { describe, expect, test } from 'bun:test';
 import { createCatalog } from '../src/catalog.js';
 import { CATALOG } from '../src/catalog.generated.js';
@@ -11,6 +11,7 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), { status
 const CASES = [
   { connector: 'citable', action: 'check', args: { url: 'https://example.com/a' }, binding: 'CITABLE', publicUrl: 'https://citable.flisk.si/api/check?url=https%3A%2F%2Fexample.com%2Fa' },
   { connector: 'ranker', action: 'list_products', args: {}, binding: 'RANKER', publicUrl: 'https://ranker.flisk.si/api/repos' },
+  { connector: 'link-preview', action: 'check', args: { url: 'https://example.com/a' }, binding: 'LINK_PREVIEW', publicUrl: 'https://link-preview.flisk.si/api/check?url=https%3A%2F%2Fexample.com%2Fa&fresh=0' },
 ];
 
 describe.each(CASES)('$connector goes through its $binding service binding when the platform gives one', ({ connector, action, args, binding, publicUrl }) => {

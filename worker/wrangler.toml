@@ -29,6 +29,11 @@ service = "citable"
 binding = "RANKER"
 service = "flisk-ranker"
 
+# link-preview.flisk.si (link-preview connector, ADR 0125). Same zone, same route through the generic GET transport.
+[[services]]
+binding = "LINK_PREVIEW"
+service = "link-preview"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "flisk-connectors"

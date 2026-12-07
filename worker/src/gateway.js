@@ -344,7 +344,7 @@ const PASS_THROUGH_STATUS = new Set([400, 404, 422]);
 
 // Connectors whose origin is a sibling Worker on the same zone. A Worker cannot fetch such a Worker by its public address
 // (Cloudflare 1033, ADR 0111 step 5, ADR 0112), so the platform gives it a service binding and the request goes through that.
-const HTTP_BINDINGS = { citable: 'CITABLE', ranker: 'RANKER' };
+const HTTP_BINDINGS = { citable: 'CITABLE', ranker: 'RANKER', 'link-preview': 'LINK_PREVIEW' };
 
 // The fetch for the generic GET transport: the connector's service binding when the platform gives one, else the gateway's fetch.
 function httpFetchOf(ctx, desc) {
