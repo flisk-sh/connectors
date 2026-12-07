@@ -1,5 +1,6 @@
 // Shared HTTP helpers: JSON answers (always no-store), app-token checks, and the browser refusal.
 
+import { limitClaims } from './app-policy.js';
 import { AppTokenError, verifyAppToken } from './app-token.js';
 
 export const NO_STORE = 'no-store';
@@ -31,7 +32,7 @@ export async function authenticate(req, env, deps, scope = null) {
   const header = req.headers.get('Authorization') || '';
   if (!header.startsWith('App ')) return { response: json(401, { error: 'unauthorized' }) };
   try {
-    const claims = await verifyAppToken(header.slice(4).trim(), { secrets: appSecrets(env), now: deps.now() });
+    const claims = limitClaims(deps, await verifyAppToken(header.slice(4).trim(), { secrets: appSecrets(env), now: deps.now() }));
     if (claims.anon && scope && scope !== 'read') return { response: json(403, SIGN_IN) };
     if (scope && !claims.scopes.includes(scope)) return { response: json(403, { error: 'scope' }) };
     return { claims };

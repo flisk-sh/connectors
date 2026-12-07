@@ -45,7 +45,7 @@ const setCookie = (name, value, age) => `${cookieName(name)}=${value}; HttpOnly;
 // POST /connect/<name>/start: remember the state (sealed, with the starter's login), then send the visitor to login.
 export async function startLoginConnect(req, ctx, desc) {
   const { env, deps } = ctx;
-  const started = await connectStartForm(req, ctx);
+  const started = await connectStartForm(req, ctx, desc.name);
   if (started.response) return started.response;
   const { claims, ret } = started;
 

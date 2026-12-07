@@ -7,6 +7,7 @@
 //   GET  /oauth/<name>-client.json  the public client metadata document (client_id is its own URL)
 
 import { bytesToB64url, encodeUtf8 } from './base64url.js';
+import { limitClaims, mayConnect, policyOf } from './app-policy.js';
 import { AppTokenError, timingSafeEqual, verifyAppToken } from './app-token.js';
 import { NO_STORE, appSecrets, json } from './http.js';
 import { withDeadline } from './upstream.js';
@@ -140,8 +141,9 @@ function refreshCall(desc, fetchImpl, refresh) {
 }
 
 // The form every connect start posts (fields t and return): a manage token of a signed-in person, and a safe return URL.
+// It must be posted by a page of the app that signed the token (ADR 0123).
 // Returns { claims, ret } or { response } with the refusal. Shared by the OAuth and the login-brokered connect.
-export async function connectStartForm(req, ctx) {
+export async function connectStartForm(req, ctx, connector) {
   const { env, deps } = ctx;
   const form = await req.formData().catch(() => null);
   if (!form) return { response: json(400, { error: 'form' }) };
@@ -153,7 +155,9 @@ export async function connectStartForm(req, ctx) {
     throw err;
   }
   if (claims.anon) return { response: json(403, { error: 'sign in' }) };
-  if (!claims.scopes.includes('manage')) return { response: json(403, { error: 'scope' }) };
+  if (req.headers.get('Origin') !== policyOf(deps, claims.app).origin) return { response: json(403, { error: 'origin' }) };
+  if (!limitClaims(deps, claims).scopes.includes('manage')) return { response: json(403, { error: 'scope' }) };
+  if (!mayConnect(deps, claims.app, connector)) return { response: json(403, { error: 'app_not_allowed' }) };
   const ret = safeReturnUrl(form.get('return'));
   if (!ret) return { response: json(400, { error: 'return' }) };
   return { claims, ret };
@@ -173,7 +177,7 @@ export async function startConnect(req, ctx, desc) {
   if (enabledFlagOff(desc, env)) {
     return json(503, { error: 'unavailable', message: `${desc.name} is not enabled yet` });
   }
-  const started = await connectStartForm(req, ctx);
+  const started = await connectStartForm(req, ctx, desc.name);
   if (started.response) return started.response;
   const { claims, ret } = started;
 

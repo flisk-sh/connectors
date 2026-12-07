@@ -2,13 +2,17 @@
 import { describe, expect, test } from 'bun:test';
 import { ENV, NAME, NOW, SECRETS, createUpstream, harness, token } from './support.js';
 import { saveGrant } from '../src/vault.js';
+import { APP_POLICY } from '../src/app-policy.js';
+
+// Only chat may approve in the real list; the row binding is checked with a second app that may.
+const appPolicy = { ...APP_POLICY, account: { ...APP_POLICY.account, scopes: ['approve'] } };
 
 const GRANT = { access: 'access-old', refresh: 'refresh-old', expires: NOW + 3600 };
 
 describe('approve is bound to the app that parked the row', () => {
   test("a different app's approve token gets 404 and the row stays waiting; the creating app still approves it", async () => {
     const up = createUpstream();
-    const h = harness({ fetch: up.fetch });
+    const h = harness({ fetch: up.fetch, appPolicy });
     await saveGrant(h.db, ENV, 'alice', NAME, GRANT, NOW);
     const created = await h.post(
       '/api/call',

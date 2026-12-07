@@ -35,6 +35,8 @@ The Actions column counts callable actions as reported by `/api/connections`, ex
 
 **Status key.** *live*: merged to main and needs no provider app or login grant that is missing. *adapter built, provider app not registered*: the code is in place, but the provider's OAuth app or the login connect does not exist yet, so nothing can connect. *adapter built, PR open*: on a branch or open PR, not on main. *not ported*: still in chat, or not started. Nothing in this table is deployed by this repo.
 
+Apps that show an agent's work can reuse the thread UI in [ui/thread](ui/thread/README.md) ([ADR 0124](docs/adr/0124-shared-thread-ui.md)).
+
 ## Two sides of a connector: SVC and user
 
 A connector is one system Flisk integrates with: a third party (Linear, GitHub), a sign-in or model provider, or

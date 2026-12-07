@@ -89,7 +89,7 @@ describe('guest reads and refusals on /api/call', () => {
     const form = new FormData();
     form.set('t', await token({ ...GUEST, scopes: ['read', 'manage'] }));
     form.set('return', 'https://chat.flisk.si/done');
-    const res = await h.send(new Request(`${URL_BASE}/connect/${NAME}/start`, { method: 'POST', body: form }));
+    const res = await h.send(new Request(`${URL_BASE}/connect/${NAME}/start`, { method: 'POST', headers: { origin: 'https://chat.flisk.si' }, body: form }));
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: 'sign in' });
   });
