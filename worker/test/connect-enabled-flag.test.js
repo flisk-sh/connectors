@@ -8,7 +8,7 @@ const gatedCatalog = createCatalog({ [NAME]: { ...DESC, platformEnv: ['NOTION_EN
 
 async function start(h, env) {
   const form = new URLSearchParams({ t: await token({ scopes: ['manage'] }), return: 'https://chat.flisk.si/settings' });
-  return h.send(new Request(`${URL_BASE}/connect/${NAME}/start`, { method: 'POST', body: form }), env);
+  return h.send(new Request(`${URL_BASE}/connect/${NAME}/start`, { method: 'POST', headers: { origin: 'https://chat.flisk.si' }, body: form }), env);
 }
 
 describe('connect start is refused while the connector enabled flag is off', () => {

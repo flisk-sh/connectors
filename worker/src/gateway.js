@@ -8,6 +8,7 @@
 //   http     kind none, a read, and "http" is "GET https://..." (an absolute catalog URL, {param} filled from args)
 //   none     anything else: 501 not wired yet
 
+import { isListedApp, mayCall } from './app-policy.js';
 import { encodeUtf8, bytesToB64url } from './base64url.js';
 import { ConnectionError, readToken } from './oauth.js';
 import { runTool, toolFailure, withDeadline } from './upstream.js';
@@ -503,6 +504,8 @@ export async function runCall(ctx, claims, connector, action, args) {
   const cap = catalog.capability(connector, action);
   if (!cap) return { status: 404, body: { error: 'unknown_action' } };
   if (claims.anon && !guestMayRun(desc, cap)) return { status: 403, body: SIGN_IN };
+  const openRead = isListedApp(deps, claims.app) && guestMayRun(desc, cap);
+  if (!openRead && !mayCall(deps, claims.app, connector)) return { status: 403, body: { error: 'app_not_allowed' } };
   if (cap.returnsSecret === true) return { status: 403, body: { error: 'secret_action' } };
 
   const scope = ACCESS_SCOPES[cap.access];
@@ -635,6 +638,11 @@ export async function approvePending(ctx, claims, id) {
   if ((await sha256Hex(row.args_json)) !== row.args_hash) {
     await db.prepare("UPDATE pending SET status = 'failed' WHERE id = ?").bind(id).run();
     return { status: 409, body: { error: 'args_hash' } };
+  }
+  // A row parked before the app lost this connector is refused too.
+  if (!mayCall(deps, row.app, row.connector)) {
+    await db.prepare("UPDATE pending SET status = 'failed' WHERE id = ?").bind(id).run();
+    return { status: 403, body: { error: 'app_not_allowed' } };
   }
   const desc = catalog.get(row.connector);
   const cap = catalog.capability(row.connector, row.action);

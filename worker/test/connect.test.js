@@ -9,7 +9,7 @@ const sha256b64url = (s) => createHash('sha256').update(s).digest('base64url');
 async function connectFlow(h, { ret = 'https://chat.flisk.si/settings' } = {}) {
   const form = new URLSearchParams({ t: await token({ scopes: ['manage'] }), return: ret });
   const start = await h.send(
-    new Request(`${URL_BASE}/connect/${NAME}/start`, { method: 'POST', body: form }),
+    new Request(`${URL_BASE}/connect/${NAME}/start`, { method: 'POST', headers: { origin: 'https://chat.flisk.si' }, body: form }),
   );
   return start;
 }
@@ -104,11 +104,11 @@ describe('acceptance: connect start -> callback -> /api/call', () => {
   test('connect start needs the manage scope and an oauth connector', async () => {
     const h = harness({ fetch: createUpstream().fetch });
     const form = new URLSearchParams({ t: await token({ scopes: ['read'] }), return: 'https://chat.flisk.si/' });
-    const res = await h.send(new Request(`${URL_BASE}/connect/${NAME}/start`, { method: 'POST', body: form }));
+    const res = await h.send(new Request(`${URL_BASE}/connect/${NAME}/start`, { method: 'POST', headers: { origin: 'https://chat.flisk.si' }, body: form }));
     expect(res.status).toBe(403);
     const none = await h.send(
       new Request(`${URL_BASE}/connect/maps/start`, {
-        method: 'POST',
+        method: 'POST', headers: { origin: 'https://chat.flisk.si' },
         body: new URLSearchParams({ t: await token(), return: 'https://chat.flisk.si/' }),
       }),
     );
@@ -130,7 +130,7 @@ describe('acceptance: connect start -> callback -> /api/call', () => {
   test('a missing VAULT_KEY is 503 on connect start', async () => {
     const h = harness({ fetch: createUpstream().fetch });
     const form = new URLSearchParams({ t: await token({ scopes: ['manage'] }), return: 'https://chat.flisk.si/' });
-    const res = await h.send(new Request(`${URL_BASE}/connect/${NAME}/start`, { method: 'POST', body: form }), {
+    const res = await h.send(new Request(`${URL_BASE}/connect/${NAME}/start`, { method: 'POST', headers: { origin: 'https://chat.flisk.si' }, body: form }), {
       APP_SECRETS: ENV.APP_SECRETS,
     });
     expect(res.status).toBe(503);

@@ -27,7 +27,7 @@ function slackHarness() {
 
 const startFor = async (h, env) => {
   const form = new URLSearchParams({ t: await token({ scopes: ['manage'] }), return: 'https://chat.flisk.si/settings' });
-  return h.send(new Request(`${URL_BASE}/connect/slack/start`, { method: 'POST', body: form }), env);
+  return h.send(new Request(`${URL_BASE}/connect/slack/start`, { method: 'POST', headers: { origin: 'https://chat.flisk.si' }, body: form }), env);
 };
 
 describe('slack connect start is gated by SLACK_ENABLED', () => {

@@ -40,7 +40,7 @@ const finish = (h, req, env = LOGIN_ENV) => h.send(req, env);
 async function startConnect(h, { ret = 'https://chat.flisk.si/', scopes = ['manage'], login = 'alice' } = {}) {
   const { token } = await import('./support.js');
   const form = new URLSearchParams({ t: await token({ scopes, login }), return: ret });
-  return h.send(new Request(`${URL_BASE}/connect/${NAME}/start`, { method: 'POST', body: form }));
+  return h.send(new Request(`${URL_BASE}/connect/${NAME}/start`, { method: 'POST', headers: { origin: 'https://chat.flisk.si' }, body: form }));
 }
 
 // login's form post. owner is the login whose consent login posted (its token names that login); flisk_token null omits the field.
