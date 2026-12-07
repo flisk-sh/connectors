@@ -35,24 +35,33 @@ The Actions column counts callable actions as reported by `/api/connections`, ex
 
 **Status key.** *live*: merged to main and needs no provider app or login grant that is missing. *adapter built, provider app not registered*: the code is in place, but the provider's OAuth app or the login connect does not exist yet, so nothing can connect. *adapter built, PR open*: on a branch or open PR, not on main. *not ported*: still in chat, or not started. Nothing in this table is deployed by this repo.
 
-## SVC, user and delegated connectors
+## Two sides of a connector: SVC and user
 
-A connector is named by whose account it touches. This is not the same as its `kind`.
+A connector is one system Flisk integrates with: a third party (Linear, GitHub), a sign-in or model provider, or
+a Flisk service or MCP server. Each has an **SVC side**. Some also have a **user side**.
 
-| | Whose account | Credential | The person's step | Example |
-| --- | --- | --- | --- | --- |
-| **SVC** | Flisk's own | Flisk's, on the server | none | `github-app` |
-| **User** | the person's | their grant, in the vault or on their computer | connect, and can disconnect | `linear`, `github` |
-| **Delegated** | the person's | Flisk's service secret, acting for their verified login | their own setup | `fleet-computers` (`kind: platform`) |
+| | SVC side | User side |
+| --- | --- | --- |
+| What it is | How Flisk itself integrates: provider app, secrets, API client, webhooks, MCP | A person's own connection on top of it |
+| Who sets it up | Flisk, once for all products | Each person |
+| Credential | On a Flisk server, never in an app or browser | Their grant, in the vault or on their computer |
+| Screen | None | Connect, disconnect and on/off |
+| By default | On, once set up | Off until they connect |
 
-A provider can have more than one, each in its own file (`github-app` and `github`). One never uses another's
-credential, and there is no fallback from a person's account to Flisk's.
+Linear has both: Flisk's Linear app and API client are the SVC side, and your own connected account is the user side.
 
-"Available by default" means there is nothing to connect, not that every action is allowed. A `write` or `spend`
-requested through the gateway waits for approval ([ADR 0005](docs/adr/0005-write-and-spend-need-approval.md)).
-Apps on a person's computer never hold a Flisk server secret.
+Rules:
 
-Shared connector code lives here. Sign-in and UI do not. This stays one repo until that makes it hard to work in.
+- A person's request never falls back to Flisk's own account.
+- Some user actions are made with a Flisk service secret on the person's behalf (`fleet-computers`). The login
+  comes only from a verified token.
+- "On" does not mean every action is allowed. A `write` or `spend` requested through the gateway waits for approval
+  ([ADR 0005](docs/adr/0005-write-and-spend-need-approval.md)).
+- Apps on a person's computer never hold a Flisk server secret.
+
+Where this is going: the catalog format has no `svc` and `user` fields yet (only `kind` and `auth`), and many
+systems Flisk uses are not listed here. Shared connector code belongs here. Sign-in and UI code do not. This stays
+one repo until that makes it hard to work in.
 
 ## The ecosystem
 
