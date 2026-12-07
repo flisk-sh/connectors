@@ -60,7 +60,7 @@ Rules:
 - Apps on a person's computer never hold a Flisk server secret.
 
 Where this is going: the catalog format has no `svc` and `user` fields yet (only `kind` and `auth`), and many
-systems Flisk uses are not listed here. Shared connector code belongs here. Sign-in and UI code do not. This stays
+systems Flisk uses are not listed here. Shared connector code belongs here. Sign-in code and the app shell do not. This stays
 one repo until that makes it hard to work in.
 
 ## The ecosystem
