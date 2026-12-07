@@ -1,0 +1,43 @@
+/* Model and skill picker styles, copied from flisk-sh/code app/astryx/shell.css. No inline styles. */
+:root { --fl-menu-text: 13px; --fl-menu-meta: 12px; --fl-menu-icon: 16px; --fl-menu-row: 32px; }
+/* Model picker. The popover draws the frame, so the inline palette inside it has none. */
+.fl-mp.fl-mp { border: 0; box-shadow: none; background: transparent; margin: 0; min-width: 0; }
+.fl-mp [role="option"] { padding-block: 2px; min-height: 30px; }
+.fl-mp .astryx-command-palette-group-heading { padding-block: 6px 2px; }
+.fl-mp-row { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; font-size: var(--fl-menu-text); }
+.fl-mp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fl-mp-meta { color: var(--color-text-secondary); font-size: var(--fl-menu-meta); white-space: nowrap; }
+.fl-mp-end { color: var(--color-text-secondary); flex: none; }
+.fl-mp-check { color: var(--color-accent); flex: none; }
+.fl-mp-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px; }
+.fl-mark { position: relative; display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 7px; background: var(--color-overlay-hover); color: var(--color-text-primary); }
+.fl-mark svg { fill: currentColor; }
+.fl-mark svg.is-line { fill: none; stroke: currentColor; stroke-width: 4.5; stroke-linecap: round; }
+.fl-mark.is-key, .fl-mark.is-settings { background: transparent; box-shadow: inset 0 0 0 1px var(--color-border); color: var(--color-text-secondary); }
+.fl-mark.is-local { background: color-mix(in srgb, var(--color-success) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-success) 55%, transparent); }
+.fl-mark .fl-mark-badge { position: absolute; right: -4px; bottom: -3px; width: 12px; height: 12px; padding: 1px; border-radius: 4px; background: var(--color-success); color: var(--color-background-body); fill: none; }
+.fl-mp-btn.fl-mp-btn { padding-inline: 4px; gap: 4px; min-width: 0; }
+.fl-mp-btn > * { margin-inline: 0; }
+.fl-mp-btn .fl-mark { width: 18px; height: 18px; background: transparent; box-shadow: none; }
+.fl-mp-btn .fl-mark.is-local svg:first-child { color: var(--color-success); }
+.fl-mp-btn .fl-mark .fl-mark-badge { display: none; }
+.fl-mp-short { display: none; }
+/* Narrow windows: the mark already says the company, so the closed button drops that word. */
+@media (max-width: 880px) { .fl-mp-long { display: none; } .fl-mp-short { display: inline-block; max-width: 96px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; } }
+.fl-mp-split { display: flex; min-width: 0; }
+.fl-mp-split > .fl-mp { flex: 1; }
+.fl-mp-rail { display: flex; flex-direction: column; gap: 2px; width: 136px; flex: none; padding: 6px; border-right: 1px solid var(--color-border); overflow-y: auto; max-height: min(400px, calc(100vh - 96px)); }
+.fl-mp-rail button { display: flex; align-items: center; gap: 8px; flex: none; padding: 3px; border: 0; border-radius: 8px; background: transparent; color: var(--color-text-secondary); font: inherit; font-size: var(--fl-menu-meta); text-align: left; cursor: pointer; white-space: nowrap; }
+.fl-mp-rail button:hover, .fl-mp-rail button[aria-pressed="true"] { background: var(--color-overlay-pressed); color: var(--color-text-primary); }
+.fl-mp-rail button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.fl-mp-rail-name { overflow: hidden; text-overflow: ellipsis; }
+/* Narrow windows: the rail keeps the marks only, so model names are not cut. */
+@media (max-width: 560px) { .fl-mp-rail { width: auto; } .fl-mp-rail-name { display: none; } }
+/* Skills: the model picker's layout, sitting on the message box. The message box is its search. */
+.fl-skills-host { width: 100%; min-width: 0; }
+.fl-skills { margin-bottom: 6px; border: 1px solid var(--color-border); border-radius: 12px; overflow: hidden; background: var(--color-background-popover); }
+.fl-skills .fl-mp-rail, .fl-skills-list { max-height: min(340px, calc(100vh - 240px)); }
+.fl-skills-list { flex: 1; min-width: 0; overflow-y: auto; padding: 6px; }
+.fl-skills-list [role="option"] { padding: 0 6px; border-radius: 10px; cursor: pointer; }
+.fl-skills-list [role="option"][aria-selected="true"] { background: var(--color-overlay-pressed); }
+.fl-skill-desc { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
