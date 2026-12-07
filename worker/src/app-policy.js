@@ -1,0 +1,40 @@
+// What each app that can sign an fa1 token may do (ADR 0123). A token says what the app asked for; this list says what it
+// may have. Connections stay shared by login: this limits the app, not the grant.
+//
+//   origin   the only Origin whose page may post a connect start for this app
+//   scopes   scopes a token of this app keeps (others are dropped)
+//   call     connectors whose actions it may run: '*' or a list of names
+//   connect  connectors it may start a connect for: '*' or a list of names
+//
+// Every listed app may also run the reads a signed-out guest may (no account, no vault): those are on by default.
+// An app not listed here may do nothing.
+
+import { SCOPES } from './app-token.js';
+
+export const APP_POLICY = Object.freeze({
+  chat: { origin: 'https://chat.flisk.si', scopes: SCOPES, call: '*', connect: '*' },
+  // The account page lists, connects and revokes. It never runs an action.
+  account: { origin: 'https://account.flisk.si', scopes: ['read', 'manage'], call: [], connect: '*' },
+  // Only the open reads until they use more. Add connectors here when they do.
+  build: { origin: 'https://build.flisk.si', scopes: ['read'], call: [], connect: [] },
+  code: { origin: 'https://code.flisk.si', scopes: ['read'], call: [], connect: [] },
+});
+
+const NOTHING = Object.freeze({ origin: null, scopes: [], call: [], connect: [] });
+
+export const policyOf = (deps, app) => {
+  const table = deps.appPolicy || APP_POLICY;
+  return Object.hasOwn(table, app) ? table[app] : NOTHING;
+};
+
+export const isListedApp = (deps, app) => policyOf(deps, app) !== NOTHING;
+
+// The claims with only the scopes this app may have.
+export const limitClaims = (deps, claims) => {
+  const { scopes } = policyOf(deps, claims.app);
+  return { ...claims, scopes: claims.scopes.filter((s) => scopes.includes(s)) };
+};
+
+const listed = (list, name) => list === '*' || list.includes(name);
+export const mayCall = (deps, app, connector) => listed(policyOf(deps, app).call, connector);
+export const mayConnect = (deps, app, connector) => listed(policyOf(deps, app).connect, connector);

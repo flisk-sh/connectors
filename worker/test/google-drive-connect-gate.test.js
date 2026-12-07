@@ -18,7 +18,7 @@ describe('google-drive connect gate (GDRIVE_ENABLED)', () => {
     const up = createUpstream();
     const h = harness({ fetch: up.fetch, catalog });
     const res = await h.send(
-      new Request(`${URL_BASE}/connect/google-drive/start`, { method: 'POST', body: await startForm() }),
+      new Request(`${URL_BASE}/connect/google-drive/start`, { method: 'POST', headers: { origin: 'https://chat.flisk.si' }, body: await startForm() }),
     );
     expect(res.status).toBe(503);
     expect(res.headers.get('location')).toBeNull();
@@ -30,7 +30,7 @@ describe('google-drive connect gate (GDRIVE_ENABLED)', () => {
     const h = harness({ fetch: up.fetch, catalog });
     // A real pending cookie, minted while the flag is on, then replayed with the flag off.
     const start = await h.send(
-      new Request(`${URL_BASE}/connect/google-drive/start`, { method: 'POST', body: await startForm() }),
+      new Request(`${URL_BASE}/connect/google-drive/start`, { method: 'POST', headers: { origin: 'https://chat.flisk.si' }, body: await startForm() }),
       ENV_ON,
     );
     expect(start.status).toBe(302);
@@ -54,7 +54,7 @@ describe('google-drive connect gate (GDRIVE_ENABLED)', () => {
   test('with the flag on, connect start still redirects to the provider', async () => {
     const h = harness({ catalog });
     const res = await h.send(
-      new Request(`${URL_BASE}/connect/google-drive/start`, { method: 'POST', body: await startForm() }),
+      new Request(`${URL_BASE}/connect/google-drive/start`, { method: 'POST', headers: { origin: 'https://chat.flisk.si' }, body: await startForm() }),
       ENV_ON,
     );
     expect(res.status).toBe(302);

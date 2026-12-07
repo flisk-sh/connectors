@@ -6,6 +6,7 @@
 // token in the JSON body (never in a URL). Connect buttons post {type: "flisk-connect", name} back to the
 // parent, which does the top-level POST to /connect/<name>/start itself. The frame never navigates.
 
+import { limitClaims } from './app-policy.js';
 import { verifyAppToken, AppTokenError } from './app-token.js';
 import { VaultUnavailable, vaultKey } from './vault.js';
 import { listConnections } from './connections.js';
@@ -181,7 +182,7 @@ export async function embedConnections(req, env, deps) {
 
   let claims;
   try {
-    claims = await verifyAppToken(t, { secrets: appSecrets(env), now: deps.now() });
+    claims = limitClaims(deps, await verifyAppToken(t, { secrets: appSecrets(env), now: deps.now() }));
   } catch (err) {
     if (err instanceof AppTokenError) return json(401, { error: 'unauthorized', reason: err.reason });
     throw err;

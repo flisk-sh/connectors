@@ -20,7 +20,7 @@ describe('worker/README.md connect answer for a connector whose enable flag is o
   test('connect start with the flag off answers 503 unavailable, as the README says', async () => {
     const h = harness({ fetch: createUpstream().fetch, catalog });
     const form = new URLSearchParams({ t: await token({ scopes: ['manage'] }), return: 'https://chat.flisk.si/x' });
-    const res = await h.send(new Request(`${URL_BASE}/connect/google-drive/start`, { method: 'POST', body: form }), ENV);
+    const res = await h.send(new Request(`${URL_BASE}/connect/google-drive/start`, { method: 'POST', headers: { origin: 'https://chat.flisk.si' }, body: form }), ENV);
     expect(res.status).toBe(503);
     expect((await res.json()).error).toBe('unavailable');
   });
