@@ -44,7 +44,7 @@ export function safeLink(value) {
 }
 // Upstream text is untrusted (a file name can hold anything). Control characters, bidi overrides, zero-width characters
 // and the BOM become spaces, and the value is cut by code point to max characters, the same as the other adapters.
-const UNSAFE_CHARS = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩﻿]/g;
+const UNSAFE_CHARS = /[\u0000-\u001f\u007f-\u009f​-\u200f\u202a-\u202e\u2066-\u2069﻿]/g;
 export const cleanText = (value, max) =>
   Array.from(typeof value === 'string' ? value.replace(UNSAFE_CHARS, ' ') : '').slice(0, max).join('');
 

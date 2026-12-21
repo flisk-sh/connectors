@@ -119,7 +119,7 @@ async function answerChecks(call, underlying) {
 
   // Private-address guard, live: a literal address is refused with zero fetches; a public-looking name that resolves to
   // 127.0.0.1 (localtest.me) is refused with zero fetches to that name.
-  for (const [url, what] of [['http://127.0.0.1/', 'a literal loopback address'], ['http://localtest.me/', 'a name that resolves to 127.0.0.1']]) {
+  for (const [url, what] of [['https://127.0.0.1/', 'a literal loopback address'], ['https://localtest.me/', 'a name that resolves to 127.0.0.1']]) {
     seen.length = 0;
     const st = await call({ action: 'read', args: { url }, env: {}, fetch: f }).then(() => 200, (e) => (e.status === 502 ? dnsGuard(e) : e.status));
     ok(st === 400, `${what} (${url}) answered ${st}, wanted 400`);

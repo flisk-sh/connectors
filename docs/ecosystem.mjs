@@ -97,7 +97,7 @@ for (const c of connectors) out(`  gateway -> ${id(c.service)};`);
 out();
 
 out('  subgraph cluster_upstreams { label="Upstream services"; style="rounded"; color="#bbbbbb"; fontsize=12;');
-for (const [h, services] of [...upstreams].sort()) {
+for (const [h, services] of [...upstreams].sort(([a], [b]) => a.localeCompare(b))) {
   const flisk = FLISK.test(h);
   out(
     `    ${id('u_' + h)} [shape=box, style="rounded,filled", fillcolor="${flisk ? '#cfe0fb' : '#f4f4f6'}", color="${flisk ? '#4a74c9' : '#999999'}", label=<<b>${esc(h)}</b><br/><font point-size="9">${flisk ? 'Flisk product' : 'third party'}</font>>];`,
@@ -131,7 +131,7 @@ out('}');
 const dot = lines.join('\n') + '\n';
 const dotPath = new URL('./ecosystem.dot', import.meta.url);
 writeFileSync(dotPath, dot);
-const svg = spawnSync('dot', ['-Tsvg', dotPath.pathname], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+const svg = spawnSync('/usr/bin/dot', ['-Tsvg', dotPath.pathname], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 if (svg.status !== 0) {
   console.error(svg.stderr || 'dot failed: install Graphviz');
   process.exit(1);

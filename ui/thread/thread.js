@@ -90,7 +90,10 @@ export function toolLineView(text, fallback = 'Other') {
 
 // Tool lines as the call list Astryx ChatToolCalls draws. A call that failed or never ran is an error row.
 // Colour, cursor and title codes a program prints for a real terminal; a line redrawn with \r keeps its last state.
-export const stripAnsi = (text) => String(text).replace(/\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)?|[@-_])/g, '').replace(/\r\n/g, '\n').replace(/^.*\r(?=.)/gm, '')
+const ESC = String.fromCharCode(27)
+const BEL = String.fromCharCode(7)
+const ANSI_RE = new RegExp(`${ESC}(\\[[0-?]*[ -/]*[@-~]|\\][^${BEL}${ESC}]*(${BEL}|${ESC}\\\\)?|[@-_])`, 'g')
+export const stripAnsi = (text) => String(text).replace(ANSI_RE, '').replace(/\r\n/g, '\n').replace(/^.*\r(?=.)/gm, '')
 
 export function toolCalls(items = [], fallback = 'Other') {
   return items.map((it) => {

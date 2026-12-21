@@ -64,8 +64,8 @@ async function adapterChecks(call) {
 // so that textual check cannot see it. The adapter is checked by calling it instead.
 await level('G0', 'catalog', async () => {
   const desc = descriptor('studio');
-  const ids = desc.capabilities.map((c) => c.id).sort();
-  ok(JSON.stringify(ids) === JSON.stringify([...IDS].sort()), `catalog lists ${ids.join(',')}, the gate expects ${[...IDS].sort().join(',')}`);
+  const ids = desc.capabilities.map((c) => c.id).sort((a, b) => a.localeCompare(b));
+  ok(JSON.stringify(ids) === JSON.stringify([...IDS].sort((a, b) => a.localeCompare(b))), `catalog lists ${ids.join(',')}, the gate expects ${[...IDS].sort((a, b) => a.localeCompare(b)).join(',')}`);
   ok(desc.capabilities.every((c) => c.access === 'read'), 'every studio capability must be read');
   ok(catalog().get('studio'), 'studio is missing from the generated catalog (run bun run build)');
   for (const id of IDS) {

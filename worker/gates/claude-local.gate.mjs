@@ -35,7 +35,7 @@ await level('G0', 'catalog', async () => {
 });
 
 await level('G1', 'stub tests', async () => {
-  const r = spawnSync('bun', ['test', 'test/local-connector-not-in-gateway.test.js'], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, ['test', 'test/local-connector-not-in-gateway.test.js'], { encoding: 'utf8' });
   const out = `${r.stdout}\n${r.stderr}`;
   const pass = Number((out.match(/(\d+) pass/) || [])[1] || 0);
   const fail = Number((out.match(/(\d+) fail/) || [])[1] || 0);

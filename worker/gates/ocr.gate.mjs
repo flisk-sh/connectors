@@ -66,7 +66,7 @@ async function shapeChecks(call) {
   });
   ok(r && Array.isArray(r.results) && r.results.length === 2, `2 files answered ${r && r.results ? r.results.length : 'no'} results`);
   for (const x of r.results) {
-    ok(JSON.stringify(Object.keys(x).sort()) === '["isPdf","name","text"]', `a result has the keys ${Object.keys(x)}, wanted name, isPdf, text`);
+    ok(JSON.stringify(Object.keys(x).sort((a, b) => a.localeCompare(b))) === '["isPdf","name","text"]', `a result has the keys ${Object.keys(x)}, wanted name, isPdf, text`);
     ok(typeof x.name === 'string' && typeof x.isPdf === 'boolean' && typeof x.text === 'string', 'a result field has the wrong type');
   }
   ok(r.results[0].name === 'hello.pdf' && r.results[1].name === 'notes.txt', 'the results are not in file order');

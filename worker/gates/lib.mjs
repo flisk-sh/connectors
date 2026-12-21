@@ -44,7 +44,7 @@ export async function catalogLevel(name, expectedIds) {
   await level('G0', 'catalog', async () => {
     const desc = descriptor(name);
     const ids = desc.capabilities.map((c) => c.id).sort();
-    ok(JSON.stringify(ids) === JSON.stringify([...expectedIds].sort()), `catalog lists ${ids.join(',')}, the gate expects ${[...expectedIds].sort().join(',')}`);
+    ok(JSON.stringify(ids) === JSON.stringify([...expectedIds].sort((a, b) => a.localeCompare(b))), `catalog lists ${ids.join(',')}, the gate expects ${[...expectedIds].sort((a, b) => a.localeCompare(b)).join(',')}`);
     ok(catalog().get(name), `${name} is missing from the generated catalog (run bun run build)`);
     const adapter = new URL(`../src/adapters/${name}.js`, import.meta.url);
     if (existsSync(adapter)) {
@@ -60,7 +60,7 @@ export async function catalogLevel(name, expectedIds) {
 // G1: the given unit test files ran more than zero tests and all pass.
 export async function stubTestsLevel(files) {
   await level('G1', 'stub tests', async () => {
-    const r = spawnSync('bun', ['test', ...files], { encoding: 'utf8', cwd: new URL('..', import.meta.url).pathname });
+    const r = spawnSync(process.execPath, ['test', ...files], { encoding: 'utf8', cwd: new URL('..', import.meta.url).pathname });
     const out = `${r.stdout}\n${r.stderr}`;
     const pass = Number((out.match(/(\d+) pass/) || [])[1] || 0);
     const fail = Number((out.match(/(\d+) fail/) || [])[1] || 0);

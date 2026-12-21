@@ -31,8 +31,8 @@ const NO_GRANT =
 // lib.mjs only looks for the quoted form, so it would report those two branches missing although they are there. Still strict: each id must appear.
 await level('G0', 'catalog', async () => {
   const desc = descriptor(NAME);
-  const ids = desc.capabilities.map((c) => c.id).sort();
-  ok(JSON.stringify(ids) === JSON.stringify([...CAPABILITIES].sort()), `catalog lists ${ids.join(',')}, the gate expects ${[...CAPABILITIES].sort().join(',')}`);
+  const ids = desc.capabilities.map((c) => c.id).sort((a, b) => a.localeCompare(b));
+  ok(JSON.stringify(ids) === JSON.stringify([...CAPABILITIES].sort((a, b) => a.localeCompare(b))), `catalog lists ${ids.join(',')}, the gate expects ${[...CAPABILITIES].sort((a, b) => a.localeCompare(b)).join(',')}`);
   ok(catalog().get(NAME), `${NAME} is missing from the generated catalog (run bun run build)`);
   const adapter = new URL(`../src/adapters/${NAME}.js`, import.meta.url);
   ok(existsSync(adapter), `no adapter at src/adapters/${NAME}.js`);

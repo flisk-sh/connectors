@@ -286,8 +286,8 @@ describe('approvalSummary for create-page', () => {
 // on the approval line and in the /pages body. Before this, only C0 and DEL were replaced, so U+202E reached Notion unchanged.
 describe('unseen characters in a create title: approved line and /pages title are one string', () => {
   const cases = [
-    ['a bidi override (U+202E)', 'Invoice‮gnp.exe', 'Invoice gnp.exe'],
-    ['a bidi isolate (U+2066..U+2069)', 'a⁦b⁩c', 'a b c'],
+    ['a bidi override (U+202E)', 'Invoice\u202egnp.exe', 'Invoice gnp.exe'],
+    ['a bidi isolate (U+2066..U+2069)', 'a\u2066b\u2069c', 'a b c'],
     ['a zero-width space (U+200B)', 'pay​now', 'pay now'],
     ['a BOM (U+FEFF)', '﻿Plan', ' Plan'.trim()],
     ['a C1 control (U+009B)', 'a\u009bb', 'a b'],
@@ -305,7 +305,7 @@ describe('unseen characters in a create title: approved line and /pages title ar
   }
 
   test('a title that is only unseen characters is empty once cleaned, so it is refused as a 400 and never parked', () => {
-    expect(statusOf(() => approvalSummary('create-page', { title: '‮​﻿', parentPageId: PAGE_ID }))).toBe(400);
+    expect(statusOf(() => approvalSummary('create-page', { title: '\u202e​﻿', parentPageId: PAGE_ID }))).toBe(400);
   });
 });
 
