@@ -1,7 +1,12 @@
 name: Worker
+# A PR branch runs on pull_request only; push runs on main. Before, every PR push ran this job twice (flisk-sh/gel ADR 0015).
 on:
   push:
+    branches: [main]
   pull_request:
+concurrency:
+  group: worker-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
