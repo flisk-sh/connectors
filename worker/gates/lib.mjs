@@ -14,6 +14,15 @@ export const ok = (cond, msg) => {
   if (!cond) throw new Error(msg);
 };
 
+// The catalog lists exactly the capability ids the gate expects.
+export function expectCatalogIds(desc, expected) {
+  const byName = (a, b) => a.localeCompare(b);
+  const ids = desc.capabilities.map((c) => c.id).sort(byName);
+  const want = [...expected].sort(byName);
+  ok(JSON.stringify(ids) === JSON.stringify(want), `catalog lists ${ids.join(',')}, the gate expects ${want.join(',')}`);
+  return ids;
+}
+
 // One level. fn returns { note } for a pass, { notRun: reason } when it could not run, or throws for a fail.
 export async function level(id, title, fn) {
   try {
@@ -43,8 +52,7 @@ export const catalog = () => createCatalog(CATALOG);
 export async function catalogLevel(name, expectedIds) {
   await level('G0', 'catalog', async () => {
     const desc = descriptor(name);
-    const ids = desc.capabilities.map((c) => c.id).sort();
-    ok(JSON.stringify(ids) === JSON.stringify([...expectedIds].sort()), `catalog lists ${ids.join(',')}, the gate expects ${[...expectedIds].sort().join(',')}`);
+    const ids = expectCatalogIds(desc, expectedIds);
     ok(catalog().get(name), `${name} is missing from the generated catalog (run bun run build)`);
     const adapter = new URL(`../src/adapters/${name}.js`, import.meta.url);
     if (existsSync(adapter)) {
@@ -60,7 +68,7 @@ export async function catalogLevel(name, expectedIds) {
 // G1: the given unit test files ran more than zero tests and all pass.
 export async function stubTestsLevel(files) {
   await level('G1', 'stub tests', async () => {
-    const r = spawnSync('bun', ['test', ...files], { encoding: 'utf8', cwd: new URL('..', import.meta.url).pathname });
+    const r = spawnSync(process.execPath, ['test', ...files], { encoding: 'utf8', cwd: new URL('..', import.meta.url).pathname });
     const out = `${r.stdout}\n${r.stderr}`;
     const pass = Number((out.match(/(\d+) pass/) || [])[1] || 0);
     const fail = Number((out.match(/(\d+) fail/) || [])[1] || 0);

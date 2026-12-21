@@ -22,7 +22,7 @@ test('an arg cut at 80 keeps an emoji whole, as the adapter path does', () => {
 
 test('bidi overrides and zero-width characters in an arg become spaces', () => {
   const cap = { summary: 'Run {command}' };
-  expect(summaryOf(cap, { command: 'echo‮ evil​⁦x⁩' })).toBe('Run echo  evil  x ');
+  expect(summaryOf(cap, { command: 'echo\u202e evil​\u2066x\u2069' })).toBe('Run echo  evil  x ');
 });
 
 test('a line break in an arg is a visible marker, not a space', () => {

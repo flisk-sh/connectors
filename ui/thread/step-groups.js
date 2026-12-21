@@ -40,7 +40,7 @@ function buildGroup(draft) {
     const tool = toolOf(step) || 'unknown'
     counts.set(tool, (counts.get(tool) ?? 0) + 1)
   }
-  const tools = [...counts.keys()].sort()
+  const tools = [...counts.keys()].sort((a, b) => a.localeCompare(b))
   const count = draft.steps.length
   return {
     kind: 'group',

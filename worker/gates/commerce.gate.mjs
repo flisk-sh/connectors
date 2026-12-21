@@ -14,7 +14,7 @@
 //  G7    prod authed      a signed app call to production answers the shop's products; NOT RUN without GATE_APP_TOKEN and a live shop grant
 //  G8    in chat          chat answers a shop question through the gateway (CONNECTORS_GATEWAY is off in chat: NOT RUN)
 import { existsSync, readFileSync } from 'node:fs';
-import { stubTestsLevel, gatewayAuthLevel, productionLevel, productionAuthedLevel, inChatLevel, level, report, ok, descriptor, catalog } from './lib.mjs';
+import { stubTestsLevel, gatewayAuthLevel, productionLevel, productionAuthedLevel, inChatLevel, level, report, ok, descriptor, catalog, expectCatalogIds } from './lib.mjs';
 import { appAuth, ENV, NOW, harness } from '../test/support.js';
 import { saveGrant } from '../src/vault.js';
 import { createCatalog } from '../src/catalog.js';
@@ -38,8 +38,7 @@ const ACCESS = ['read', 'write', 'spend'];
 // the quoted form, so it would report a branch missing that is there. The check stays strict: every id must appear in the adapter.
 await level('G0', 'catalog', async () => {
   const desc = descriptor(NAME);
-  const ids = desc.capabilities.map((c) => c.id).sort();
-  ok(JSON.stringify(ids) === JSON.stringify([...CAPABILITIES].sort()), `catalog lists ${ids.join(',')}, the gate expects ${[...CAPABILITIES].sort().join(',')}`);
+  const ids = expectCatalogIds(desc, CAPABILITIES);
   ok(catalog().get(NAME), `${NAME} is missing from the generated catalog (run bun run build)`);
   const adapter = new URL(`../src/adapters/${NAME}.js`, import.meta.url);
   ok(existsSync(adapter), `no adapter at src/adapters/${NAME}.js`);

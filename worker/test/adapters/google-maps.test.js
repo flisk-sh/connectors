@@ -105,9 +105,9 @@ describe('google-maps adapter', () => {
   });
 
   test('upstream text is cleaned and clipped, and a map link that is not a Google https link is dropped', async () => {
-    const hostile = { ...PLACE, displayName: { text: `Cas‮tle\u0000${'x'.repeat(500)}` }, googleMapsUri: 'javascript:alert(1)' };
+    const hostile = { ...PLACE, displayName: { text: `Cas\u202etle\u0000${'x'.repeat(500)}` }, googleMapsUri: 'javascript:alert(1)' };
     const out = await run('places_search', { textQuery: 'x' }, google([], () => json({ places: [hostile] })));
-    expect(out.places[0].displayName).not.toMatch(/[\u0000‮]/);
+    expect(out.places[0].displayName).not.toMatch(/[\u0000\u202e]/);
     expect(Array.from(out.places[0].displayName).length).toBeLessThanOrEqual(200);
     expect(out.places[0].googleMapsUri).toBeUndefined();
   });

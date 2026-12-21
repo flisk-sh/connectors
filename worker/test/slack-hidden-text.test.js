@@ -83,7 +83,7 @@ describe('the gateway summary replaces every hidden character with a space', () 
     expect(line).not.toMatch(/[\u{e0000}-\u{e007f}]/u);
     expect(summaryOf(cap, { channel: '#ops', text: `ok${cp(0xfe0f)}` })).not.toMatch(/️/);
     expect(summaryOf(cap, { channel: '#ops', text: `Lu${cp(0xad)}nch` })).not.toMatch(/­/);
-    expect(summaryOf(cap, { channel: '#ops', text: `Pay${cp(0x202e)}` })).not.toMatch(/‮/);
+    expect(summaryOf(cap, { channel: '#ops', text: `Pay${cp(0x202e)}` })).not.toMatch(/\u202e/);
   });
   test('U+200B, U+202E and U+2060 are shown as spaces', () => {
     expect(summaryOf(cap, { channel: '#ops', text: `a${cp(0x200b)}b${cp(0x202e)}c${cp(0x2060)}d` })).toBe('Post to #ops: a b c d');

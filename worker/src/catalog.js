@@ -47,7 +47,7 @@ export function createCatalog(source) {
 
   return {
     names() {
-      return [...byName.keys()].sort();
+      return [...byName.keys()].sort((a, b) => a.localeCompare(b));
     },
     get,
     // The capability of one action, or null when the connector or action is unknown.

@@ -49,7 +49,7 @@ await level('G0', 'catalog', async () => {
 
 // ---- G1
 await level('G1', 'stub tests', async () => {
-  const r = spawnSync('bun', ['test', 'test/adapters/weather.test.js', 'test/weather-rate-limit.test.js', 'test/weather-untrusted-text.test.js'], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, ['test', 'test/adapters/weather.test.js', 'test/weather-rate-limit.test.js', 'test/weather-untrusted-text.test.js'], { encoding: 'utf8' });
   const out = `${r.stdout}\n${r.stderr}`;
   const pass = Number((out.match(/(\d+) pass/) || [])[1] || 0);
   const fail = Number((out.match(/(\d+) fail/) || [])[1] || 0);

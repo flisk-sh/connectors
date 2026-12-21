@@ -64,7 +64,7 @@ test('a command with no result is running, in a row of its own', () => {
 });
 
 test('only one plain line can be pasted into a terminal', () => {
-  expect(['ls -la', 'ls\n', 'a‮b', ''].map(pasteable)).toEqual([true, false, false, false]);
+  expect(['ls -la', 'ls\n', 'a\u202eb', ''].map(pasteable)).toEqual([true, false, false, false]);
 });
 
 describe('the kit itself', () => {

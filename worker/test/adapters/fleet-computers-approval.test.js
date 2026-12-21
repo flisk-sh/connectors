@@ -124,9 +124,9 @@ describe('approvalSummary refuses dot-segment pod ids', () => {
 
 describe('approvalSummary keeps control and bidi characters out of the line', () => {
   test('pod_run replaces CR, LF and bidi overrides in the quoted command', () => {
-    const line = approvalSummary('pod_run', { id: 'p', command: 'echo ok\r\rfake-line‮' });
+    const line = approvalSummary('pod_run', { id: 'p', command: 'echo ok\r\rfake-line\u202e' });
     expect(/[\u0000-\u001f\u007f-\u009f]/.test(line)).toBe(false);
-    expect(/[‪-‮⁦-⁩]/.test(line)).toBe(false);
+    expect(/[\u202a-\u202e\u2066-\u2069]/.test(line)).toBe(false);
     expect(line).toContain('echo ok');
     expect(line).toContain('fake-line');
   });
@@ -144,12 +144,12 @@ describe('approvalSummary keeps control and bidi characters out of the line', ()
 
   test('pod_run removes zero-width characters from the quoted command', () => {
     const line = approvalSummary('pod_run', { id: 'p', command: 'rm​ -rf⁠ /﻿' });
-    expect(/[​-‏⁠﻿]/.test(line)).toBe(false);
+    expect(/[​-\u200f⁠﻿]/.test(line)).toBe(false);
   });
 
   test('pod_stop removes a bidi override from the pod id', () => {
-    const line = approvalSummary('pod_stop', { id: 'abc‮evil' });
-    expect(/[‪-‮⁦-⁩]/.test(line)).toBe(false);
+    const line = approvalSummary('pod_stop', { id: 'abc\u202eevil' });
+    expect(/[\u202a-\u202e\u2066-\u2069]/.test(line)).toBe(false);
   });
 });
 
