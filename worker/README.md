@@ -20,7 +20,7 @@ Every route is listed below. "App token" means `Authorization: App <fa1 token>` 
 | `POST /api/pending/<id>/approve` | App token, `approve`, same login | Runs a pending call once. Expired (more than 10 minutes) or used: 410. |
 | `POST /api/revoke` | App token, `manage` | Revokes one connector's grant. Body `{connector}`; unknown connector: 404. |
 | `POST /api/revoke-all` | App token, `manage` | Revokes every grant of this login. |
-| `POST /mcp` | App token, `read`; guest allowed (kind `none` only) | JSON-RPC MCP server with exactly three tools: `list_connections`, `describe`, `call`. |
+| `POST /mcp` | App token, `read`; guest allowed (kind `none` only) | JSON-RPC MCP server with exactly three tools: `list_connections`, `describe`, `call`. GEL's probe key (`Authorization: Bearer gelp_...`) may run the handshake and `tools/list` here, never `tools/call`. |
 | `POST /connect/<name>/start` | form `t` (App token, `manage`) and `return`; `Origin` must be the token's app (`https://<app>.flisk.si`) | Top-level navigation. Answers 302 to the provider's authorize page (PKCE S256). For a login-brokered connector (kind `user-key`, auth `login.flisk.si`, e.g. `commerce`) it answers 302 to login instead. |
 | `POST /connect/<name>/done?s=<state>` | No App token. Login's form post; the grant is in the field `flisk_<connect>_grant` (dashes become underscores, must start with `t1.`) | Login-brokered connectors only. Stores the grant for the login that started the connect; answers 303 to the return URL. Any other connector: 404. |
 | `GET /oauth/<name>/callback` | provider redirect (`state` checked) | Exchanges the code (no client secret), stores the grant, answers 303 to `return?connected=<name>`. |
@@ -60,6 +60,8 @@ Set with `bunx wrangler@4 secret put <NAME>`. Never commit them.
   scope or connector not listed there is refused (403), whatever the token asks for, except the reads a guest may run. A new app needs a secret and a row.
 - `FLEET_SERVICE_SECRET`: bearer secret for fleet (`fleet-computers` adapter and the hourly cleanup). It must equal fleet's
   `CHAT_SERVICE_SECRET` (ADR 0110). Missing: the adapter answers 503 and the cleanup does nothing. Set it with `bunx wrangler@4 secret put FLEET_SERVICE_SECRET`; the value is never in this repo.
+- `GEL_PROBE_KEY`: set by flisk-sh/secrets (`mcpProbeKeys`), never by hand. It lets GEL check `/mcp` (`src/probe-key.js`). Missing: the probe gets
+  401 like any other unknown caller.
 - `GITHUB_APP_ID`, `GITHUB_APP_KEY`, `GITHUB_APP_WEBHOOK_SECRET`: see the GitHub App webhook section.
 
 The D1 binding is `DB` (database `flisk-connectors`, migration `migrations/0001_init.sql`).

@@ -6,7 +6,8 @@
 //   POST /api/pending/<id>/approve           approve     run a pending call once
 //   POST /api/revoke-all                     manage      revoke every grant of this user
 //   POST /api/revoke                         manage      revoke one connector's grant: {connector}
-//   POST /mcp                                read        JSON-RPC MCP server (list_connections, describe, call)
+//   POST /mcp                                read        JSON-RPC MCP server (list_connections, describe, call);
+//                                            GEL's probe key may list the tools here, never call one (src/probe-key.js)
 //   POST /connect/<name>/start               form t (manage) + return: top-level navigation to the provider (oauth),
 //                                            or to login.flisk.si for a login-brokered user-key connector (ADR 0106)
 //   POST /connect/<name>/done?s=<state>      login's form post with the grant of a login-brokered connector
@@ -27,6 +28,7 @@ import { embedConnections, embedResponse } from './embed.js';
 import { githubAppWebhook } from './webhooks.js';
 import { isLoginBrokered, loginConnectDone, startLoginConnect } from './login-connect.js';
 import { cleanFleetPods } from './fleet-cleanup.js';
+import { PROBE_CLAIMS, isProbeKey } from './probe-key.js';
 
 export { json, appSecrets };
 
@@ -112,6 +114,7 @@ export async function handle(req, env, deps = {}) {
 
     if (pathname === '/mcp') {
       if (req.method !== 'POST') return methodNotAllowed();
+      if (await isProbeKey(env, req)) return handleMcp(req, ctx, PROBE_CLAIMS);
       const auth = await authenticate(req, env, d, 'read');
       if (auth.response) return auth.response;
       vaultKey(env);
