@@ -64,7 +64,7 @@ Set with `bunx wrangler@4 secret put <NAME>`. Never commit them.
   401 like any other unknown caller.
 - `GITHUB_APP_ID`, `GITHUB_APP_KEY`, `GITHUB_APP_WEBHOOK_SECRET`: see the GitHub App webhook section.
 
-The D1 binding is `DB` (database `flisk-connectors`, migration `migrations/0001_init.sql`).
+The D1 binding is `DB` (database `flisk-connectors`, migrations in `migrations/`).
 
 ## Env flags and vars
 
@@ -255,8 +255,16 @@ accepts the token only from the host's origin, so the host must run on one of th
 cd worker
 bun install        # only the first time
 bun run test       # builds the catalog and the adapter registry, then bun test
-bun run deploy     # builds, then wrangler deploy (never run from CI)
 ```
+
+## Deploy
+
+A merge to `main` deploys: `.github/workflows/deploy.yml` calls the shared `deploy-worker.yml` in flisk-sh/.github. It runs
+the tests, applies new files in `migrations/`, deploys, checks `/embed` and `/mcp` on the live site, and rolls back when the
+deploy broke them. Migrations must be additive: a rollback returns the code, never the data. flisk-sh/secrets supplies the
+token. Variables set on the live Worker are kept (`keep_vars` in `wrangler.toml`).
+
+## Test files
 
 `src/catalog.generated.js` and `src/adapters.generated.js` are build outputs. They are git-ignored; run `bun run build`
 before `bun test` on a fresh checkout. `bun test` alone fails until they exist.

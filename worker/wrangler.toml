@@ -1,6 +1,9 @@
 name = "flisk-connectors"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
+# Feature flags (SLACK_ENABLED, GITHUB_APP_ENABLED, FLEET_CLEANUP_ENABLED, ...) are set on the live Worker, not here.
+# Without this, every deploy would delete them.
+keep_vars = true
 
 # Secrets (never in this file; set with `bunx wrangler@4 secret put <NAME>`):
 #   VAULT_KEY    master key for the grant vault (HKDF input). Missing -> 503.
