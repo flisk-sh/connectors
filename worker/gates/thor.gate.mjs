@@ -18,7 +18,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { CATALOG } from '../src/catalog.generated.js';
 import { createCatalog } from '../src/catalog.js';
 import { appAuth, harness } from '../test/support.js';
-import { stubTestsLevel, gatewayAuthLevel, approvalLevel, productionLevel, level, inChatLevel, report, ok, descriptor, catalog } from './lib.mjs';
+import { stubTestsLevel, gatewayAuthLevel, approvalLevel, productionLevel, level, inChatLevel, report, ok, descriptor, catalog, expectCatalogIds } from './lib.mjs';
 
 const NAME = 'thor';
 const CAPABILITIES = ['admin_query', 'discover_store', 'projects_list', 'schema_describe'];
@@ -31,8 +31,7 @@ const NO_GRANT =
 // lib.mjs only looks for the quoted form, so it would report those two branches missing although they are there. Still strict: each id must appear.
 await level('G0', 'catalog', async () => {
   const desc = descriptor(NAME);
-  const ids = desc.capabilities.map((c) => c.id).sort((a, b) => a.localeCompare(b));
-  ok(JSON.stringify(ids) === JSON.stringify([...CAPABILITIES].sort((a, b) => a.localeCompare(b))), `catalog lists ${ids.join(',')}, the gate expects ${[...CAPABILITIES].sort((a, b) => a.localeCompare(b)).join(',')}`);
+  const ids = expectCatalogIds(desc, CAPABILITIES);
   ok(catalog().get(NAME), `${NAME} is missing from the generated catalog (run bun run build)`);
   const adapter = new URL(`../src/adapters/${NAME}.js`, import.meta.url);
   ok(existsSync(adapter), `no adapter at src/adapters/${NAME}.js`);

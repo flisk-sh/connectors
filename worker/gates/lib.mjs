@@ -14,6 +14,15 @@ export const ok = (cond, msg) => {
   if (!cond) throw new Error(msg);
 };
 
+// The catalog lists exactly the capability ids the gate expects.
+export function expectCatalogIds(desc, expected) {
+  const byName = (a, b) => a.localeCompare(b);
+  const ids = desc.capabilities.map((c) => c.id).sort(byName);
+  const want = [...expected].sort(byName);
+  ok(JSON.stringify(ids) === JSON.stringify(want), `catalog lists ${ids.join(',')}, the gate expects ${want.join(',')}`);
+  return ids;
+}
+
 // One level. fn returns { note } for a pass, { notRun: reason } when it could not run, or throws for a fail.
 export async function level(id, title, fn) {
   try {
@@ -43,8 +52,7 @@ export const catalog = () => createCatalog(CATALOG);
 export async function catalogLevel(name, expectedIds) {
   await level('G0', 'catalog', async () => {
     const desc = descriptor(name);
-    const ids = desc.capabilities.map((c) => c.id).sort();
-    ok(JSON.stringify(ids) === JSON.stringify([...expectedIds].sort((a, b) => a.localeCompare(b))), `catalog lists ${ids.join(',')}, the gate expects ${[...expectedIds].sort((a, b) => a.localeCompare(b)).join(',')}`);
+    const ids = expectCatalogIds(desc, expectedIds);
     ok(catalog().get(name), `${name} is missing from the generated catalog (run bun run build)`);
     const adapter = new URL(`../src/adapters/${name}.js`, import.meta.url);
     if (existsSync(adapter)) {
