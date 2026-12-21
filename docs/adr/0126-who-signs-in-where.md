@@ -1,6 +1,6 @@
 # 0126. Who signs in where: people, apps, services and outside agents
 
-Status: Accepted (2026-12-21). Builds on [0001](0001-connectors-is-a-service.md), [0005](0005-write-and-spend-need-approval.md), [0006](0006-app-tokens-fa1.md) and [0123](0123-per-app-limits.md).
+Status: Proposed again. Accepted on 2026-12-21, then rule 3 changed in review: `ship`, `learn` and `bot` call `fleet` directly with `fs1`, not through the gateway. Builds on [0001](0001-connectors-is-a-service.md), [0005](0005-write-and-spend-need-approval.md), [0006](0006-app-tokens-fa1.md) and [0123](0123-per-app-limits.md).
 
 ## In short
 
@@ -10,14 +10,12 @@ Status: Accepted (2026-12-21). Builds on [0001](0001-connectors-is-a-service.md)
 
 ### After
 
-![After: people sign in at login.flisk.si; Flisk apps and outside agents go through connectors.flisk.si, with an fa1 token or OAuth; the gateway calls private Flisk services with a signed fs1 token](0126-after.svg)
+![After: people sign in at login.flisk.si; Flisk apps and outside agents reach the gateway with an fa1 token or OAuth; the gateway, ship, learn and bot call Flisk services with a signed fs1 token](0126-after.svg)
 
 1. **A person** signs in at `login.flisk.si`. As today.
-2. **A Flisk app** calls the gateway with `fa1`. As today.
-3. **The gateway** calls a Flisk service with `fs1`, a signed token good for one call's purpose and 60 seconds. New. It replaces the shared secrets.
-4. **An outside agent** signs in with OAuth on `connectors.flisk.si`, once for all of Flisk. New.
-
-The owner's three answers are at the end.
+2. **A Flisk app** that lets a model act calls the gateway with `fa1`. As today.
+3. **A Flisk service that calls another** signs a short `fs1` token. New. It replaces the shared secrets. Details: [0127](0127-service-tokens-fs1.md).
+4. **An outside agent** signs in with OAuth on `connectors.flisk.si`, once for all of Flisk. New. Details: [0128](0128-outside-agents-sign-in.md).
 
 ## Context
 
@@ -44,74 +42,43 @@ As today. A site checks the token with login's public key and keeps its own sess
 
 `login.flisk.si` stays identity only (0001). It issues nothing for connectors.
 
-### 2. A Flisk app calls for a person: `fa1` to the gateway
+### 2. A model acts for a person: through the gateway
 
-As today (0006, 0123). An app does not call another Flisk service directly for a person. It goes through the gateway, so the catalog, the approval rule and the per-app limits always apply. The exception for model calls in 0115 stays.
+An app sends `fa1` (0006, 0123). The catalog, the per-app limits and the approval rule (0005) apply. The exception for model calls in 0115 stays.
 
-### 3. The gateway calls a Flisk service: a signed service token, `fs1`
+### 3. A Flisk service calls another: `fs1`
 
-`connectors` signs a token for each call. It replaces the shared secret and `x-on-behalf-of`.
+The caller signs a token for one service, one person and one action. The called service holds public keys only, and a list of who may do what.
 
-```
-token   = "fs1." + b64url(JSON payload) + "." + b64url(Ed25519 signature over "fs1." + b64url(JSON payload))
-payload = {"iss": "https://connectors.flisk.si", "aud": "<service origin>", "login": "<github login>",
-           "app": "<app that asked>", "action": "<catalog action id>", "access": "read"|"write"|"spend",
-           "iat": <unix seconds>, "exp": <at most 60 seconds after iat>}
-```
+The gateway uses it for every private Flisk service. An app may also use it directly, but only for what a person started in that app, such as pressing Deploy in ship. That press is the person's yes. When a model chooses the action, rule 2 applies.
 
-- It travels only in `Authorization: Service <token>`. Never in a URL, never logged.
-- The service checks the signature with the public key from `connectors.flisk.si/key`, then `iss`, `aud` and `exp`. It holds no secret.
-- The service maps `action` to its own route and refuses a token for another action. It also applies its own rules for that login, such as an allow list.
-- A `write` or `spend` token is signed only after the person approved (0005).
-- Only `connectors` signs `fs1`. The private key never leaves its Worker.
+### 4. An outside agent acts for a person: OAuth on `connectors.flisk.si`
 
-### 4. An outside agent calls for a person: OAuth on `connectors.flisk.si`, once for all of Flisk
-
-The person adds one connector, `https://connectors.flisk.si/mcp`, and signs in. No other Flisk service runs an OAuth server.
-
-- OAuth 2.1: authorization code with PKCE `S256`, public clients only, discovery documents, dynamic client registration.
-- `connectors` learns who the person is from `login.flisk.si` (rule 1), then shows its own consent page.
-- On that page the person picks which connectors the agent may use. None is ticked in advance.
-- The agent gets the same three tools as every app (0003) and is one more entry in `app-policy.js`, named `agent`. It has scopes `read`, `write` and `spend`, never `approve` or `manage`. So a write or spend waits until the person approves it on a Flisk page, and an unattended run can only read.
-- Codes go only to an allow list of redirect addresses: Claude's callback, and `http://localhost` or `http://127.0.0.1` for apps on the person's own computer. Another agent product is a pull request here.
-- An access token lasts one hour and works only on `connectors.flisk.si/mcp`. A refresh token lasts 90 days and changes on every use; reuse of an old one ends the connection. Only hashes are stored.
-- `account.flisk.si` lists connected agents and disconnects them.
+The person adds one connector and signs in. No other Flisk service runs an OAuth server. The agent can read; a change waits until the person approves it.
 
 Public, keyless MCP servers (citable, link-preview and the like) are not affected.
 
-## Options for outside agents
+## Options
 
-- **A. OAuth on `connectors.flisk.si` (recommended).** One consent page, one token store, one place to disconnect. The catalog, approval and limits already live there. Risk: a flaw or an outage there affects every connector.
-- **B. OAuth on `login.flisk.si`.** The usual home for an OAuth server. But 0001 says login issues nothing for connectors, login stores nothing today, and consent needs the catalog, which is here.
-- **C. OAuth in each service.** No shared dependency. But the same security code is copied per service, a person connects each one separately, and calls skip the gateway's approval rule. This was analytics#220.
-- **D. No outside agents.** Nothing to build. Then claude.ai and scheduled cloud tasks cannot use private Flisk services at all.
-
-## Options for the gateway calling a service
-
-- **A. `fs1`, signed with Ed25519 (recommended).** A service holds only a public key, so a leak there forges nothing. A token is good for one service, one person, one action, 60 seconds. Same signature scheme as login's tokens, so the checking code is known.
-- **B. Keep a shared secret per service.** Already works for fleet. A leak gives full access as any login until someone rotates it.
-- **C. Cloudflare service bindings only.** No credential to leak, but it does not say which person or action, and it reaches only Workers on the same account.
+- **One rule per kind of caller (chosen).**
+- **Everything through the gateway.** One path to check. But 0005 makes every write wait for a yes, and one ship deploy runs many commands on a computer. ship, learn and bot would stop working.
+- **Each service decides.** What happens today, and how analytics#220 came about.
 
 ## Consequences
 
-- A new private service needs one signature check and one file here. It needs no OAuth app, no token table and no secret.
-- `connectors.flisk.si` becomes more critical: it holds the signing key and the outside sign-ins. The key needs an owner and a rotation plan before rule 3 ships. `/key` should serve two keys, so a rotation does not cut calls.
-- An `fs1` token can be replayed within its 60 seconds by whoever sees it. That is accepted for reads. A service whose writes are not safe to repeat has to refuse a repeated token.
-- `fa1` carries a login and no GitHub id, so `fs1` does too. A renamed GitHub account is a new person to services. Fixing that means changing `fa1` and is not decided here.
-- Free plan: outside agents add requests to the shared 100,000 a day. `mcp-front` was built because connector handshakes alone took about 62,000 on 2026-12-16. Whether it can answer them for a server that needs sign-in is not checked.
-- Unattended runs cannot write. This follows 0005 and is intended.
+- A new private service needs one signature check and one catalog file. It needs no OAuth app, no token table and no secret.
+- `connectors.flisk.si` becomes more critical, because the outside sign-ins live there.
+- People are known by GitHub login. GitHub lets a freed name be taken by someone else, who would then be that person to every service that keys by login. 0128 guards against this for agents. Moving `fa1` and the vault to the GitHub id is not decided here.
 
 ## Order of work
 
 Each as its own pull request:
 
-1. `fs1` signing and `/key` here, with a shared check that services import instead of copying.
-2. `fleet` accepts `fs1` next to its shared secrets. The secrets go once chat, ship, learn and bot call through the gateway.
-3. OAuth for outside agents here, and the list of connected agents in `account`.
+1. `fs1` in this repo: signing, checking, and the keys (0127).
+2. `fleet` accepts `fs1` next to its shared secrets. connectors, chat, ship, learn and bot switch one by one. Then the secrets go.
+3. Sign-in for outside agents, and approvals in `account` (0128).
 4. One private service as the first user, with its own `add-<name>-connector` ADR (0119).
 5. The older sites move to `login.flisk.si`.
-
-Analytics could be the service in step 4: read-only actions, `kind: "platform"`, called with `fs1`. That is an example and is not decided here.
 
 ## Decided by the owner
 
