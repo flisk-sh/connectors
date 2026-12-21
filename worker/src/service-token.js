@@ -65,7 +65,7 @@ export async function signServiceToken({ iss, kid, aud, login, action, why }, pr
 // The newest private key this Worker has, as {kid, privateKey}, or null when it has none yet.
 export function signingKey(env) {
   const names = Object.keys(env).filter((n) => /^FS1_KEY_\d{12}$/.test(n) && typeof env[n] === 'string' && env[n]);
-  const name = names.sort().at(-1);
+  const name = names.reduce((newest, n) => (n > newest ? n : newest), '');
   return name ? { kid: name.slice('FS1_KEY_'.length), privateKey: env[name] } : null;
 }
 
