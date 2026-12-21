@@ -31,7 +31,7 @@ Every route is listed below. "App token" means `Authorization: App <fa1 token>` 
 
 Any other path answers 404. Any other method on a listed route answers 405.
 
-Cron: `scheduled()` runs hourly (`0 * * * *`). See Fleet cleanup below. It is not a route.
+There is no cron. The first request of each hour starts the fleet cleanup; see Fleet cleanup below.
 
 Rules that hold on every route:
 
@@ -73,7 +73,7 @@ Set in the Worker's environment, not in code. `wrangler.toml` `[vars]` holds onl
 | Name | Kind | Value | Effect |
 | --- | --- | --- | --- |
 | `PUBLIC_ORIGIN` | var (in `wrangler.toml`) | `https://connectors.flisk.si` | Declared in `wrangler.toml`. No file in `src/` reads it. |
-| `FLEET_CLEANUP_ENABLED` | var (not in `wrangler.toml`) | exactly `1` | Turns on the hourly fleet cleanup. Any other value, or unset, makes the cron a no-op. ADR 0110, step 2. |
+| `FLEET_CLEANUP_ENABLED` | var (not in `wrangler.toml`) | exactly `1` | Turns on the hourly fleet cleanup. Any other value, or unset, turns it off. ADR 0110, step 2. |
 | `FLEET_URL` | var, optional | an `https://` URL | Overrides fleet's base URL for staging. Any other value falls back to `https://fleet.flisk.si`. |
 | `FLEET_SERVICE_SECRET` | secret | (never shown) | Bearer for fleet; see Secrets. |
 | `GITHUB_APP_ENABLED` | var | exactly `1` | Turns on `POST /webhooks/github-app`. Unset: 404. |
@@ -92,8 +92,10 @@ The maps, ranker, weather and thor-storefront limits are per isolate: each Worke
 
 ## Fleet cleanup (ADR 0110, step 2)
 
-`scheduled()` in `src/index.js` runs hourly (`crons = ["0 * * * *"]` in `wrangler.toml`). It calls `cleanFleetPods` in
-`src/fleet-cleanup.js` only when `FLEET_CLEANUP_ENABLED` is exactly `1`. Then:
+The first request of each hour starts `cleanFleetPods` (`src/fleet-cleanup.js`) after its answer is sent, only when
+`FLEET_CLEANUP_ENABLED` is exactly `1`. It is not a cron trigger, because the free plan allows 5 per account and they are used.
+The hour is kept per isolate, so it can run more than once an hour, which is harmless. Without any request it does not run, so a
+computer can stay on until the next one. Each run:
 
 - It reads at most 25 due rows of `fleet_pods` (`until` before now, oldest first).
 - For each row it calls fleet directly as the row's owner: `x-on-behalf-of` is the row's login, and the bearer is `FLEET_SERVICE_SECRET`. No gateway, no pending.

@@ -47,7 +47,7 @@ Approval model (decided):
 - Every `pod_create` waits for a person. The gateway answers 202 with a pending id, and fleet is not called until `POST /api/pending/<id>/approve` runs it once. The window is 10 minutes (ADR 0005).
 - Why not a per-task grant: a grant made at submit time lets the model start billed computers the person never saw, and it lets a scheduled or unattended run spend. ADR 0005 says unattended runs cannot spend through the gateway; a grant would undo that. The cost is one approval per computer, which is what a person expects when a computer costs money.
 - The pending record stores an approval line (`pending.summary`, migration `0002_pending_summary.sql`). The adapter's `approvalSummary` writes it for `pod_create` (machine size, provider order, public link, cost note: the provider bills while it runs, stop with `pod_stop`), `pod_run` (the command), `pod_write_file` (path and bytes), `pod_share` (port) and `pod_stop`. It is returned in the 202 body as `pending.summary`, so the app shows it with the args before it asks for the yes. A bad request throws 400 before anything is parked.
-- The cleanup cron in migration step 2 cannot call `pod_stop` through the gateway, since a stop is a write that needs a person. The cron calls fleet directly from inside the connectors worker (same secret, no gateway path), and that call is not a model action. Step 2 must build this; it is not done here.
+- The cleanup cron in migration step 2 cannot call `pod_stop` through the gateway, since a stop is a write that needs a person. The cron calls fleet directly from inside the connectors worker (same secret, no gateway path), and that call is not a model action. Step 2 must build this; it is not done here. Update 2026-12-21: the account has no free cron trigger, so the first request of each hour starts the cleanup (`worker/src/fleet-cleanup.js`).
 
 Secrets: FLEET_SERVICE_SECRET moves from chat's Worker secrets to connectors. User provider keys stay in fleet. The GitHub token is not held here; the github connector writes it into a pod through its own adapter.
 
@@ -89,7 +89,7 @@ Changed in chat, not deleted: `src/run.js`, `src/share.js`, `src/loop.js` (compu
 Tests to add in connectors:
 - `test/fleet-computers.test.js`: route table, `x-on-behalf-of`, `pod_create` defaults, friendlyUrl rewrite, 256 KB check, `pod_run` timeout.
 - `pod_create` without an approved grant returns a pending-action response and calls fleet 0 times.
-- The `fleet_pods` cron succeeds on 200, 404 and 410, and keeps the row otherwise.
+- The `fleet_pods` cleanup succeeds on 200, 404 and 410, and keeps the row otherwise.
 - `connections` and `providers` never return keys.
 Chat tests swap the fleet stub for a gateway stub; `test/browserpod.test.js` stays.
 

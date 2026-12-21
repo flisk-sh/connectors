@@ -106,7 +106,7 @@ async function fleet(ctx, method, path, body, login) {
   return answer(await fleetRaw(ctx, method, path, body, login));
 }
 
-// The fleet_pods ledger (ADR 0110, migration step 2). A computer the adapter starts is written down here, so the hourly cron
+// The fleet_pods ledger (ADR 0110, migration step 2). A computer the adapter starts is written down here, so the hourly cleanup
 // (src/fleet-cleanup.js) stops it when it is due. The two hours match chat's podTracker.started, which wrote the same window.
 const LEDGER_HOURS = 2;
 // fleet answers these to a pod_stop when the pod is stopped or was already gone: the row is then no longer needed.
@@ -300,7 +300,7 @@ export async function call({ action, args, env, fetch, login, db }) {
       return podShare(ctx, input, login);
     case 'pod_stop': {
       const res = await fleetRaw(ctx, ROUTES.pod_stop[0], pod(ROUTES.pod_stop[1]), undefined, login);
-      // Forgetting the row is best effort: if it fails, the cron calls pod_stop again later and fleet answers 404.
+      // Forgetting the row is best effort: if it fails, the cleanup calls pod_stop again later and fleet answers 404.
       if (ctx.db && STOPPED.has(res.status)) await forgetPod(ctx, podId(input.id), login).catch(() => null);
       // 404 and 410 mean the pod was already gone: the stop the caller asked for has happened, so it is a success, not a 502.
       if (res.status === 404 || res.status === 410) return { stopped: podId(input.id), alreadyStopped: true };

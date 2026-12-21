@@ -66,7 +66,7 @@ describe('pod_create waits for a person (ADR 0110)', () => {
   });
 });
 
-// The fleet_pods ledger (ADR 0110, migration step 2): an approved pod_create writes a row, so the hourly cron can stop a pod
+// The fleet_pods ledger (ADR 0110, migration step 2): an approved pod_create writes a row, so the hourly cleanup can stop a pod
 // the gateway started; a pod_stop that fleet answers 200, 404 or 410 to removes it again.
 describe('fleet_pods ledger for gateway-created pods (ADR 0110, step 2)', () => {
   const fetchFor = (log, stopStatus) => async (url, init) => {

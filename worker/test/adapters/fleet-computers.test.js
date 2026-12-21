@@ -336,7 +336,7 @@ describe('an upstream that never answers', () => {
 });
 
 // The fleet_pods ledger takes a pod id only for the login that owns the row. A fleet answer that names another login's pod
-// must not move that row to the caller (it would make the hourly cron stop bob's computer as alice and lose his row).
+// must not move that row to the caller (it would make the hourly cleanup stop bob's computer as alice and lose his row).
 describe('fleet_pods ledger never takes over another login\'s row', () => {
   const UNTIL = '2099-01-01T00:00:00.000Z';
   const ledger = (d1) => d1.raw.query('SELECT id, login FROM fleet_pods ORDER BY id').all();

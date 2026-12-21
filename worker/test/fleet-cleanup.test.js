@@ -1,8 +1,8 @@
-// The fleet_pods cron (ADR 0110, step 2): due rows are stopped on fleet as their owner, 200/404/410 delete the row,
+// The fleet_pods cleanup (ADR 0110, step 2): due rows are stopped on fleet as their owner, 200/404/410 delete the row,
 // any other answer or a failed call keeps it, and the flag keeps the whole thing off. fetch is always stubbed.
 import { afterEach, describe, expect, test } from 'bun:test';
 import { createFakeD1 } from './fake-d1.js';
-import { cleanFleetPods } from '../src/fleet-cleanup.js';
+import { cleanFleetPods, startFleetCleanup } from '../src/fleet-cleanup.js';
 import worker from '../src/index.js';
 
 const SECRET = 'fleet-service-secret-for-tests';
@@ -147,49 +147,61 @@ describe('the answer decides whether the row stays', () => {
   });
 });
 
-describe('scheduled(): the hourly cron', () => {
+describe('startFleetCleanup(): the hourly run, started by a request', () => {
+  const HOUR = 3_600_000;
+  const T = Date.parse(NOW);
   const ctxWith = () => {
     const pending = [];
     return { pending, waitUntil: (p) => pending.push(p) };
   };
 
-  test('flag off is a no-op: fleet is not called and nothing is queued', async () => {
-    const env = freshEnv();
-    addRow(env, 'pod-a', 'alice', PAST);
-    const s = stub();
-    globalThis.fetch = s.fetch;
-    const ctx = ctxWith();
-    expect(worker.scheduled({ cron: '0 * * * *' }, env, ctx)).toBeUndefined();
-    expect(ctx.pending.length).toBe(0);
-    expect(s.calls.length).toBe(0);
-    expect(rows(env)).toEqual(['pod-a']);
-  });
-
-  test('a flag other than exactly "1" is also a no-op', async () => {
-    for (const v of ['0', 'true', 'yes', '']) {
+  test('off unless the flag is exactly "1": fleet is not called and nothing is queued', () => {
+    for (const v of [undefined, '0', 'true', 'yes', '']) {
       const env = freshEnv({ FLEET_CLEANUP_ENABLED: v });
       addRow(env, 'pod-a', 'alice', PAST);
       const s = stub();
-      globalThis.fetch = s.fetch;
       const ctx = ctxWith();
-      worker.scheduled({ cron: '0 * * * *' }, env, ctx);
+      expect(startFleetCleanup(env, ctx, s.fetch, T, { hour: -1 })).toBe(false);
       expect(ctx.pending.length).toBe(0);
       expect(s.calls.length).toBe(0);
+      expect(rows(env)).toEqual(['pod-a']);
     }
   });
 
-  test('flag on runs the cleanup inside waitUntil', async () => {
+  test('flag on runs the cleanup inside waitUntil, once an hour', async () => {
     const env = freshEnv({ FLEET_CLEANUP_ENABLED: '1' });
     addRow(env, 'pod-a', 'alice', PAST);
     addRow(env, 'pod-b', 'alice', FUTURE);
     const s = stub();
-    globalThis.fetch = s.fetch;
     const ctx = ctxWith();
-    worker.scheduled({ cron: '0 * * * *' }, env, ctx);
+    const last = { hour: -1 };
+    expect(startFleetCleanup(env, ctx, s.fetch, T, last)).toBe(true);
+    expect(startFleetCleanup(env, ctx, s.fetch, T + HOUR - 1, last)).toBe(false);
     expect(ctx.pending.length).toBe(1);
     await Promise.all(ctx.pending);
     expect(s.calls.map((c) => c.url)).toEqual([`${BASE}/v1/pods/pod-a`]);
     expect(rows(env)).toEqual(['pod-b']);
+    expect(startFleetCleanup(env, ctx, s.fetch, T + HOUR, last)).toBe(true);
+    await Promise.all(ctx.pending);
+  });
+
+  test('the Worker starts it on a request, and the answer does not depend on it', async () => {
+    const env = freshEnv({ FLEET_CLEANUP_ENABLED: '1' });
+    addRow(env, 'pod-a', 'alice', PAST);
+    const s = stub();
+    globalThis.fetch = s.fetch;
+    const ctx = ctxWith();
+    const res = await worker.fetch(new Request('https://connectors.flisk.si/embed'), env, ctx);
+    expect(res.status).toBe(200);
+    expect(ctx.pending.length).toBe(1);
+    await Promise.all(ctx.pending);
+    expect(rows(env)).toEqual([]);
+    expect(worker.scheduled).toBeUndefined();
+  });
+
+  test('a call without a context still answers', async () => {
+    const res = await worker.fetch(new Request('https://connectors.flisk.si/embed'), freshEnv({ FLEET_CLEANUP_ENABLED: '1' }));
+    expect(res.status).toBe(200);
   });
 });
 

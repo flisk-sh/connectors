@@ -1,5 +1,5 @@
 // The fleet_pods ledger row belongs to the login that started the pod. Another login's pod_stop (fleet answers 404 to a
-// non-owner, which counts as stopped) must not delete the owner's row, or the hourly cron never stops that computer.
+// non-owner, which counts as stopped) must not delete the owner's row, or the hourly cleanup never stops that computer.
 import { describe, expect, test } from 'bun:test';
 import { createFakeD1 } from '../fake-d1.js';
 import { call } from '../../src/adapters/fleet-computers.js';
