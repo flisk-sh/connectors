@@ -1,0 +1,13 @@
+// Drawn for 0129-service-tokens-are-jwt.md. Redraw: dot -Tsvg docs/adr/0129-jwt.dot -o docs/adr/0129-jwt.svg
+digraph jwt {
+  rankdir=LR; nodesep=0.45; ranksep=1.5; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>Same idea, standard format</b><br/><font point-size="13">ship starts a computer for Anna</font><br/> >;
+  node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
+  s1 [label=<<b>ship</b><br/><font point-size="12">signs with our own code</font>>];
+  f1 [label=<<b>fleet</b><br/><font point-size="12">checks with our own code</font>>, fillcolor="#fbe3e3", color="#c0392b"];
+  s2 [label=<<b>ship</b><br/><font point-size="12">signs with the jose library</font>>];
+  f2 [label=<<b>fleet</b><br/><font point-size="12">checks with the jose library,<br/>then its caller list</font>>, fillcolor="#dff3e4", color="#3c8d53"];
+  s1 -> f1 [label=<Before: fs1, a format<br/>only Flisk knows<br/><font point-size="6"> </font>>, color="#c0392b", fontcolor="#c0392b"];
+  s2 -> f2 [label=<After: JWT, a format<br/>everyone knows<br/><font point-size="6"> </font>>, color="#2e8b57", fontcolor="#1f6b40", penwidth=2];
+}
