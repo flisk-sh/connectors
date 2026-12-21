@@ -23,7 +23,8 @@ jobs:
         /embed 200 My connections
         /mcp 405
       directory: worker
-      test: cd worker && bun run test
+      # The shared install step looks for bun.lock in the root, and this one is in worker/.
+      test: cd worker && bun install --frozen-lockfile --ignore-scripts && bun run test
       # The catalog and the adapter registry are generated and never committed.
       build: cd worker && bun run build
       bun_version: 1.4.5
