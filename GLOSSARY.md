@@ -31,3 +31,9 @@ Words used in this repo and its ADRs. One meaning each.
 
 **fleet**
 : `fleet.flisk.si`: the API that starts and stops sandboxes ("pods") for agents, on the sandbox providers a person has connected. The first service to accept fs1.
+
+**JWT**
+: JSON Web Token (RFC 7519): the public standard for a short signed note. Flisk's service tokens become JWTs and `fs1` goes away ([ADR 0129](docs/adr/0129-service-tokens-are-jwt.md)).
+
+**Service account**
+: A login for a program instead of a person. Here each calling service is one, known by its name (`iss`) and its own key.

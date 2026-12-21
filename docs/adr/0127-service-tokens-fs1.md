@@ -1,6 +1,6 @@
 # 0127. Service tokens ("fs1"): how one Flisk service calls another
 
-Status: Accepted (2026-12-21). Details rule 3 of [0126](0126-who-signs-in-where.md).
+Status: Accepted (2026-12-21). Details rule 3 of [0126](0126-who-signs-in-where.md). The token format and the check are replaced by standard JWTs in [0129](0129-service-tokens-are-jwt.md); where this text says `fs1`, read "the service token".
 
 ## In short
 

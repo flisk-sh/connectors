@@ -1,6 +1,6 @@
 # 0129. Service tokens are standard JWTs, not our own format
 
-Status: Proposed (2026-12-22). If accepted, it replaces "The token" and "The check" in [0127](0127-service-tokens-fs1.md). The rest of 0127 stays.
+Status: Accepted (2026-12-22). Replaces "The token" and "The check" in [0127](0127-service-tokens-fs1.md). The rest of 0127 stays.
 
 ## In short
 
@@ -43,7 +43,7 @@ Tried on 2026-12-22 with `jose` 6.3.1 and keys in the form the rotator stores: a
 
 ## Options
 
-- **A. JWT with `jose` (recommended).** Known format, tested library, any language can read it. It adds one dependency to each service, about 23 KB.
+- **A. JWT with `jose` (chosen).** Known format, tested library, any language can read it. It adds one dependency to each service, about 23 KB.
 - **B. Keep `fs1`.** It works and needs no dependency. But we alone would find and fix its security bugs, and every new person has to learn it.
 - **C. JWT with our own code.** No dependency, but the risky part stays ours.
 - **D. SPIFFE/SPIRE, as Uber uses.** Made for thousands of servers. It needs servers of its own, which we do not have.
