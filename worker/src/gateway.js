@@ -669,11 +669,15 @@ export async function approvePending(ctx, claims, id) {
 export const MCP_TOOLS = [
   {
     name: 'list_connections',
+    title: "List Connectors",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     description: 'Lists every connector with its kind, title, status and number of actions for this user.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
     name: 'describe',
+    title: "Describe Connector",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     description: 'Describes one connector: its actions with their access level and inputs. Secret actions are not listed.',
     inputSchema: {
       type: 'object',
@@ -684,6 +688,7 @@ export const MCP_TOOLS = [
   },
   {
     name: 'call',
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     description: 'Runs one action of a connector. Read actions answer now; write and spend actions answer 202 with a pending id.',
     inputSchema: {
       type: 'object',
@@ -745,6 +750,15 @@ async function oneMessage(ctx, claims, msg) {
   }
   if (msg.id === undefined) return null; // notification: no answer
   const { id, method, params } = msg;
+  if (method === "server/discover") return {
+      jsonrpc: '2.0',
+      id,
+      result: {
+        resultType: "complete", supportedVersions: ["2026-07-28", "2025-06-18", "2025-03-26"],
+        capabilities: { tools: {} },
+        serverInfo: { name: 'flisk-connectors', version: '1' },
+      },
+    };
   if (method === 'initialize') {
     return {
       jsonrpc: '2.0',
