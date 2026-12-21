@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { ServiceTokenError, serviceTokenOf, signServiceToken, verifyServiceToken } from '../src/service-token.js';
+import { answerCheck, ServiceTokenError, serviceTokenOf, signingKey, signServiceToken, verifyServiceToken, withPublicKeys } from '../src/service-token.js';
 
 const NOW = 1_800_000_000;
 const FLEET = 'https://fleet.flisk.si';
@@ -137,6 +137,30 @@ describe('fs1 service tokens', () => {
     expect(serviceTokenOf(req({ authorization: 'Bearer fs1.a.b' }))).toBeNull();
     expect(serviceTokenOf(req({}))).toBeNull();
     expect(() => serviceTokenOf(req({ authorization: 'Service fs1.a.b', origin: 'https://ship.flisk.si' }))).toThrow('origin');
+  });
+
+  test('the caller signs with its newest key', () => {
+    expect(signingKey({ FS1_KEY_202612210923: 'old', FS1_KEY_202702190923: 'new', FS1_KEY_x: 'no', FS1_PUB_SHIP_202801010000: 'no' })).toEqual({ kid: '202702190923', privateKey: 'new' });
+    expect(signingKey({ FLEET_SERVICE_SECRET: 'x' })).toBeNull();
+  });
+
+  test('the service finds each caller its own public keys by name', () => {
+    const env = { FS1_PUB_SHIP_202612210923: 'a', FS1_PUB_SHIP_202702190923: 'b', FS1_PUB_BOT_202612210923: 'c', FS1_PUB_SHIP_TEST_202612210923: 'd', FS1_PUB_EVIL_202612210923: 'e' };
+    const got = withPublicKeys({ ship: { actions: ['pod_run'], why: ['person'] }, bot: {}, 'ship-test': {}, learn: {} }, env);
+    expect(got.ship).toEqual({ actions: ['pod_run'], why: ['person'], keys: { 202612210923: 'a', 202702190923: 'b' } });
+    expect([got.bot.keys, got['ship-test'].keys, got.learn.keys]).toEqual([{ 202612210923: 'c' }, { 202612210923: 'd' }, {}]);
+    expect(got.evil).toBeUndefined();
+  });
+
+  test('the test address says whether a key works, and a test token does nothing else', async () => {
+    const get = async (token) => (await answerCheck(new Request(`${FLEET}/fs1/check`, { headers: token ? { authorization: `Service ${token}` } : {} }), { callers, aud: FLEET, now: NOW })).status;
+    const token = await sign({ action: 'check', why: 'cleanup' });
+    expect(await get(token)).toBe(204);
+    expect(await get(await sign({ iss: 'bot', kid: 'b1', action: 'check', why: 'cleanup' }, bot.priv))).toBe(204);
+    expect(await get(await sign({ action: 'check', why: 'cleanup' }, bot.priv))).toBe(401);
+    expect(await get(await sign())).toBe(401);
+    expect(await get(null)).toBe(401);
+    expect(await reason(check(token))).toBe('action');
   });
 
   test('the file imports nothing, so another repo can copy it', () => {

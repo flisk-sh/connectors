@@ -3,9 +3,15 @@
 //   token   = "fs1." + b64url(JSON payload) + "." + b64url(Ed25519 signature over "fs1." + b64url(JSON payload))
 //   payload = {iss, kid, aud, login, action, why, iat, exp, jti}
 //
-// The caller signs with its own private key. The called service holds public keys only, in its caller list:
+// The caller signs with its own private key. The called service holds public keys only. flisk-sh/secrets sets both as Worker
+// secrets (its ADR 0033) and puts the key id, the time the key was made, in their names:
 //
-//   { ship: { keys: { "<kid>": "<raw public key, b64url>" }, actions: ["pod_run"], why: ["person"], logins: ["optional"] } }
+//   the caller    FS1_KEY_<kid>             PKCS#8 private key, b64url
+//   the service   FS1_PUB_<CALLER>_<kid>    raw public key, b64url
+//
+// What a caller may do is a reviewed file in the service, its caller list:
+//
+//   { ship: { actions: ["pod_run"], why: ["person"], logins: ["optional"] } }
 //
 // This file imports nothing, so other repos can take an exact copy. Never log a token and never put one in a URL.
 
@@ -56,7 +62,25 @@ export async function signServiceToken({ iss, kid, aud, login, action, why }, pr
   return `${head}.${toB64url(await crypto.subtle.sign('Ed25519', key, encoder.encode(head)))}`;
 }
 
-// Checks a token. callers is this service's caller list, aud its own origin, action the one this route runs (never one taken
+// The newest private key this Worker has, as {kid, privateKey}, or null when it has none yet.
+export function signingKey(env) {
+  const names = Object.keys(env).filter((n) => /^FS1_KEY_\d{12}$/.test(n) && typeof env[n] === 'string' && env[n]);
+  const name = names.reduce((newest, n) => (n > newest ? n : newest), '');
+  return name ? { kid: name.slice('FS1_KEY_'.length), privateKey: env[name] } : null;
+}
+
+// The caller list with the public keys this Worker has for each caller. A caller without a key is refused.
+export function withPublicKeys(callers, env) {
+  return Object.fromEntries(
+    Object.entries(callers).map(([iss, rules]) => {
+      const prefix = `FS1_PUB_${iss.toUpperCase().replace(/-/g, '_')}_`;
+      const names = Object.keys(env).filter((n) => n.startsWith(prefix) && /^\d{12}$/.test(n.slice(prefix.length)));
+      return [iss, { ...rules, keys: Object.fromEntries(names.map((n) => [n.slice(prefix.length), env[n]])) }];
+    }),
+  );
+}
+
+// Checks a token. callers is this service's caller list with keys (withPublicKeys), aud its own origin, action the one this route runs (never one taken
 // from the request), now unix seconds. Returns {iss, login, action, why, jti, exp} or throws ServiceTokenError(reason).
 // The same token passes again until exp: a service whose action is not safe to repeat must refuse a jti it has seen.
 export async function verifyServiceToken(token, { callers, aud, action, now }) {
@@ -106,4 +130,19 @@ export function serviceTokenOf(request) {
   if (!token) return null;
   if (request.headers.has('origin')) refuse('origin');
   return token;
+}
+
+// GET /fs1/check: flisk-sh/secrets signs a test call here before it gives a caller a new key. 204 when the key works, else 401.
+// It does nothing else, so it asks only for a known caller, a good signature and the action "check".
+export const CHECK_PATH = '/fs1/check';
+export async function answerCheck(request, { callers, aud, now }) {
+  const testers = Object.fromEntries(Object.entries(callers).map(([iss, { keys }]) => [iss, { keys, actions: ['check'], why: ['cleanup'] }]));
+  const headers = { 'cache-control': 'no-store' };
+  try {
+    await verifyServiceToken(serviceTokenOf(request), { callers: testers, aud, action: 'check', now });
+    return new Response(null, { status: 204, headers });
+  } catch (err) {
+    if (!(err instanceof ServiceTokenError)) throw err;
+    return new Response(null, { status: 401, headers });
+  }
 }
