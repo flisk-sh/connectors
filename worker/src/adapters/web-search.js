@@ -101,7 +101,7 @@ export const text = (s, n) => {
   let t = String(s ?? '');
   for (let prev = ''; prev !== t; ) {
     prev = t;
-    t = t.replace(/<[^>]*>/g, '');
+    t = t.split("<").map((part, i) => (!i ? part : /^[\s\d=-]/.test(part) ? "<" + part : part.slice(part.indexOf(">") + 1))).join("");
   }
   return t.replace(ENTITY_RE, decodeEntity).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, n);
 };
@@ -462,7 +462,7 @@ export async function mentions(args, { fetch }) {
     return r.ok ? parseJson(await readCapped(r, JSON_LIMIT)) : null;
   };
   const clip = (x) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
-  const plain = (x) => String(x ?? '').replace(/<[^>]+>/g, '');
+  const plain = (x) => String(x ?? '').split("<").map((part, i) => (!i ? part : /^[\s\d=-]/.test(part) ? "<" + part : part.slice(part.indexOf(">") + 1))).join("");
   const [hn, gh, npm, wiki] = await Promise.all([
     get(`https://hn.algolia.com/api/v1/search?query=%22${q}%22&tags=story&hitsPerPage=10`),
     get(`https://api.github.com/search/repositories?q=%22${q}%22+in:readme,description&per_page=10`),
