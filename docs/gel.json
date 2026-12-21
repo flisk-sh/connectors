@@ -45,5 +45,8 @@
     "workflow-checkout-safety": "report",
     "model-deprecation": "report",
     "llm-surface": "report"
+  },
+  "mcp_server": {
+    "url": "https://connectors.flisk.si/mcp"
   }
 }
