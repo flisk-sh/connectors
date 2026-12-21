@@ -1,0 +1,12 @@
+// Drawn for 0127-service-tokens-fs1.md. Redraw: dot -Tsvg docs/adr/0127-after.dot -o docs/adr/0127-after.svg
+digraph after {
+  rankdir=LR; nodesep=0.5; ranksep=0.9; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>After: a signed fs1 token for one action</b><br/><font point-size="13">green = what fs1 gives us</font><br/> >;
+  node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
+  callers [label=<<b>connectors, chat, ship,<br/>learn, bot</b><br/><font point-size="12">each holds its own private key</font>>];
+  fleet [label=<<b>fleet</b><br/><font point-size="12">public keys (not secret)<br/>and the caller list</font>>, fillcolor="#1f2a44", fontcolor="white", color="#1f2a44"];
+  run [label=<<b>Runs one action</b><br/><font point-size="12">for one person,<br/>if the list allows it</font>>, fillcolor="#dff3e4", color="#3c8d53"];
+  callers -> fleet [label=<fs1 token: one person,<br/>one action, 60 seconds,<br/>a write works once<br/><font point-size="6"> </font>>, color="#2e8b57", fontcolor="#1f6b40", penwidth=2];
+  fleet -> run [label=<signature and list match<br/><font point-size="6"> </font>>, color="#2e8b57", fontcolor="#1f6b40"];
+}
