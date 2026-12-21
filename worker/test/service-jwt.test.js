@@ -2,15 +2,12 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { importPKCS8, SignJWT } from 'jose';
 import { callersWithKeys, newestKey, ServiceJwtError, serviceJwtOf, signServiceJwt, verifyServiceJwt } from '../src/service-jwt.js';
+import { pair, sharedCases } from './service-token-cases.js';
 
 const NOW = 1_800_000_000;
 const FLEET = 'https://fleet.flisk.si';
 const b64u = (bytes) => Buffer.from(bytes).toString('base64url');
 
-async function pair() {
-  const p = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']);
-  return { priv: b64u(await crypto.subtle.exportKey('pkcs8', p.privateKey)), pub: b64u(await crypto.subtle.exportKey('raw', p.publicKey)) };
-}
 async function reason(promise) {
   const err = await promise.then(() => null, (e) => e);
   expect(err).toBeInstanceOf(ServiceJwtError);
@@ -35,6 +32,8 @@ async function signRaw(claims, header = {}) {
 }
 
 describe('service tokens', () => {
+  sharedCases({ keys: () => ({ next, bot, callers }), sign, check, reason, words: { action: 'scope', login: 'sub' } });
+
   test('a signed token verifies and returns who, for whom, what and why', async () => {
     const got = await check(await sign());
     expect(got).toMatchObject({ iss: 'ship', login: 'alice', action: 'pod_run', why: 'person', exp: NOW + 60 });
@@ -66,32 +65,6 @@ describe('service tokens', () => {
     expect(await reason(check(await signRaw({ scope: undefined }), { action: undefined }))).toBe('scope');
   });
 
-  test('a caller may only do what its list says, for the reasons it lists', async () => {
-    expect(await reason(check(await sign({ action: 'connect_provider' }), { action: 'connect_provider' }))).toBe('scope');
-    expect(await reason(check(await sign({ why: 'approved' })))).toBe('why');
-  });
-
-  test('bot acts for its one login only, whatever the case', async () => {
-    const as = (login) => sign({ iss: 'bot', kid: 'b1', login }, bot.priv);
-    expect((await check(await as('flisk-bot'))).iss).toBe('bot');
-    expect(await reason(check(await as('alice')))).toBe('login_not_allowed');
-  });
-
-  test('one caller cannot sign as another', async () => {
-    expect(await reason(check(await sign({}, bot.priv)))).toBe('signature');
-    expect(await reason(check(await signRaw({ act: { sub: 'bot' } })))).toBe('act');
-  });
-
-  test('two keys work during a replacement, and a removed key stops working', async () => {
-    const old = await sign();
-    const fresh = await sign({ kid: 'k2' }, next.priv);
-    await check(old);
-    await check(fresh);
-    const after = { ship: { ...callers.ship, keys: { k2: next.pub } } };
-    await check(fresh, { callers: after });
-    expect(await reason(check(old, { callers: after }))).toBe('unknown_key');
-  });
-
   test('a changed token, one without a signature and another kind of JWT are refused', async () => {
     const [header, payload, sig] = (await sign()).split('.');
     const claims = JSON.parse(Buffer.from(payload, 'base64url'));
@@ -105,6 +78,10 @@ describe('service tokens', () => {
     const key = await crypto.subtle.importKey('raw', Buffer.from(ship.pub, 'base64url'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
     expect(await reason(check(`${hs}.${b64u(await crypto.subtle.sign('HMAC', key, Buffer.from(hs)))}`))).toBe('format');
     expect(await reason(check(await signRaw({}, { typ: 'JWT' })))).toBe('typ');
+  });
+
+  test('the service that signs and the service that acts are the same', async () => {
+    expect(await reason(check(await signRaw({ act: { sub: 'bot' } })))).toBe('act');
   });
 
   test('names from Object.prototype are not callers or keys', async () => {
@@ -128,15 +105,6 @@ describe('service tokens', () => {
 
   test('junk is refused as a ServiceJwtError', async () => {
     for (const junk of [undefined, null, '', 'a', 'a.b.c', 'fs1.e30.x', 'e30.e30.', 'e30.bnVsbA.x', 'x'.repeat(5000)]) await reason(check(junk));
-  });
-
-  test('a service with a broken public key refuses', async () => {
-    expect(await reason(check(await sign(), { callers: { ship: { ...callers.ship, keys: { k1: 'broken' } } } }))).toBe('signature');
-  });
-
-  test('the caller hears about its own mistake when signing', async () => {
-    expect(await reason(sign({ login: '' }))).toBe('sub');
-    expect(await reason(sign({ why: 'because' }))).toBe('why');
   });
 
   test('the token is found by its type, in the header only, and never from a browser page', async () => {
