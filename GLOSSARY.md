@@ -28,3 +28,6 @@ Words used in this repo and its ADRs. One meaning each.
 
 **Gateway**
 : `connectors.flisk.si`. Every write a model asks for waits there for a person's yes.
+
+**fleet**
+: `fleet.flisk.si`: the API that starts, runs commands in and stops pods (Linux sandboxes) on a sandbox provider. The first service to accept fs1. Not the whole of fs1, which is for every Flisk service that calls another.

@@ -17,6 +17,23 @@ Before and after:
 - Each service keeps a list: which caller, which actions.
 - Keys are made and replaced by `flisk-sh/secrets`, never by hand.
 
+## Scope: every Flisk service, not only fleet
+
+fs1 is the one way any Flisk service proves itself to another. It is not a fleet feature. `fleet` is only the first service to accept it, because it was the first with shared secrets.
+
+**What fleet is.** `fleet.flisk.si` is the API that starts, runs commands in and stops pods (Linux sandboxes) on the cheapest sandbox provider a person has a key for. Its web page, the cabinet, shows a person's pods, providers and fleet keys. Five services call it today, each with its own shared secret: connectors, chat, ship, learn and bot. That is the "5 secrets".
+
+**Other services.** The same rule holds for `host.flisk.si`, `chat.flisk.si`, `code.flisk.si`, runMyAgents, FliskOS and any service added later: a service that calls another signs with its own private key, and the service called keeps a public key and its own caller list. Each one switches in its own pull request, and its calls are added to the list below. Until a service is listed it keeps what it has today.
+
+| Service called | Callers on fs1 or switching | Not yet listed |
+|---|---|---|
+| `fleet` | connectors, chat, ship, learn, bot | none |
+| other Flisk services (host, code, runMyAgents, FliskOS, ...) | none yet | their calls to other services, to be listed here as each one is checked |
+
+![Before: every caller holds a shared secret; any Flisk service that calls another does the same](0127-before.svg)
+
+![After: every caller signs with its own private key; fleet is the first service to check it](0127-after.svg)
+
 ## Context
 
 `fleet` trusts five callers: connectors, chat, ship, learn and bot. Each sends a shared secret and `x-on-behalf-of: <login>`. Each secret works until someone removes it, for any login and every action, including connecting provider keys. Fleet itself has to store all of them.
