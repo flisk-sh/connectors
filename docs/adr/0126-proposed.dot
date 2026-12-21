@@ -1,0 +1,25 @@
+// Drawn for 0126-who-signs-in-where.md. Redraw: dot -Tsvg docs/adr/0126-proposed.dot -o docs/adr/0126-proposed.svg
+digraph proposed {
+  rankdir=LR; nodesep=0.7; ranksep=0.9; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>Proposed: one rule for each kind of caller</b><br/><font point-size="13">1 to 4 = the rules below; green = new, grey = as today</font><br/> >;
+  node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
+
+  person [label=<<b>A person</b>>];
+  apps [label=<<b>Flisk apps</b><br/><font point-size="12">chat, account, build, code;<br/>ship, learn and bot move here</font>>];
+  agent [label=<<b>Outside agent</b><br/><font point-size="12">claude.ai, cloud task</font>>];
+
+  login [label=<<b>login.flisk.si</b><br/><font point-size="12">who is this person?</font>>];
+  gateway [label=<<b>connectors.flisk.si</b><br/><font point-size="12">what may this caller do?<br/>catalog, limits, approval</font>>, fillcolor="#1f2a44", fontcolor="white", color="#1f2a44"];
+  { rank=same; login; gateway; }
+
+  service [label=<<b>Private Flisk service</b><br/><font point-size="12">fleet, host, ...<br/>holds no secret</font>>];
+  provider [label=<<b>Linear, GitHub, ...</b>>];
+
+  person -> login [label=<1  sign in<br/><font point-size="6"> </font>>];
+  login -> gateway [xlabel="who it is   "];
+  apps -> gateway [label=<2  fa1 token, 5 minutes<br/><font point-size="6"> </font>>];
+  agent -> gateway [label=<4  OAuth, once for all;<br/>changes wait for a person<br/><font point-size="6"> </font>>, color="#2e8b57", fontcolor="#1f6b40", penwidth=2];
+  gateway -> service [label=<3  fs1 token: one service, one<br/>person, one action, 60 seconds<br/><font point-size="6"> </font>>, color="#2e8b57", fontcolor="#1f6b40", penwidth=2];
+  gateway -> provider [label=<the person's own grant<br/><font point-size="6"> </font>>];
+}

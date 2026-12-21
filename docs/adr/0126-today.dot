@@ -1,0 +1,26 @@
+// Drawn for 0126-who-signs-in-where.md. Redraw: dot -Tsvg docs/adr/0126-today.dot -o docs/adr/0126-today.svg
+digraph today {
+  rankdir=LR; nodesep=0.4; ranksep=1.9; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>Today: each caller proves itself in its own way</b><br/><font point-size="13">red = the problems this ADR fixes</font><br/> >;
+  node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
+
+  person [label=<<b>A person</b>>];
+  apps [label=<<b>Flisk apps</b><br/><font point-size="12">chat, account, build, code</font>>];
+  callers [label=<<b>chat, ship, learn, bot</b>>];
+  agent [label=<<b>Outside agent</b><br/><font point-size="12">claude.ai, cloud task</font>>];
+
+  login [label=<<b>login.flisk.si</b>>];
+  own [label=<<b>8 sites with their own GitHub sign-in</b><br/><font point-size="12">chat, fleet, host, analytics, pages,<br/>learn, grow, flisk-inference</font>>, fillcolor="#fbe3e3", color="#c0392b"];
+  gateway [label=<<b>connectors.flisk.si</b><br/><font point-size="12">the gateway</font>>, fillcolor="#1f2a44", fontcolor="white", color="#1f2a44"];
+  fleet [label=<<b>fleet</b><br/><font point-size="12">one shared secret per caller</font>>];
+  private [label=<<b>Private Flisk service</b><br/><font point-size="12">for example analytics</font>>];
+  { rank=same; login; own; gateway; fleet; private; }
+
+  person -> login [label=<newer sites<br/><font point-size="6"> </font>>];
+  person -> own [label=<older sites<br/><font point-size="6"> </font>>, color="#c0392b", fontcolor="#c0392b"];
+  apps -> gateway [label=<fa1 token, 5 minutes<br/><font point-size="6"> </font>>];
+  gateway -> fleet [color="#c0392b"];
+  callers -> fleet [label=<shared secret, any user,<br/>never expires<br/><font point-size="6"> </font>>, color="#c0392b", fontcolor="#c0392b"];
+  agent -> private [label=<key made by hand;<br/>not possible from claude.ai<br/><font point-size="6"> </font>>, style=dashed, color="#c0392b", fontcolor="#c0392b"];
+}
