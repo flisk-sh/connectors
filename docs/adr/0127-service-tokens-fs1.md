@@ -1,21 +1,37 @@
 # 0127. Service tokens ("fs1"): how one Flisk service calls another
 
-Status: Accepted (2026-12-21). Details rule 3 of [0126](0126-who-signs-in-where.md).
+Status: Accepted (2026-12-21). Details rule 3 of [0126](0126-who-signs-in-where.md). The token format and the check are replaced by standard JWTs in [0129](0129-service-tokens-are-jwt.md); where this text says `fs1`, read "the service token".
 
 ## In short
 
 ![The caller signs an fs1 token with its private key; fleet checks it with the caller's public key and its caller list, then runs the action](0127-fs1.svg)
 
-Before and after:
-
-![Before: each caller holds a shared secret that fleet accepts for any login and any action](0127-before.svg)
-
-![After: the caller sends a signed fs1 token for one person and one action; fleet checks it against the public key and the caller list](0127-after.svg)
-
 - Each caller has its own key pair. It signs; the service checks with the public key.
 - A token is for one service, one person and one action, and lasts 60 seconds.
 - Each service keeps a list: which caller, which actions.
 - Keys are made and replaced by `flisk-sh/secrets`, never by hand.
+- It is for every Flisk service. `fleet` is only the first one to accept it.
+
+## Which services this is for
+
+![Before: connectors, chat, ship, learn and bot send fleet a shared secret that works for any person and action and never expires; for any other service there is no rule](0127-before.svg)
+
+![After: every Flisk service that calls another signs with its own private key, and the called service checks it with a public key and its own caller list; code, run-my-agents and FliskOS run on the person's computer and hold no service key](0127-after.svg)
+
+`fleet` is `fleet.flisk.si`: the API that starts and stops sandboxes ("pods") for agents, on the sandbox providers a person has connected. It comes first because its shared secrets can act as any person: five callers, so five secrets.
+
+Checked in the code on 2026-12-22, for the services people ask about:
+
+| Service | Calls another Flisk service today? | With this ADR |
+|---|---|---|
+| connectors, chat, ship, learn, bot | Yes, `fleet`, with a shared secret each | Sign with `fs1`, one service at a time |
+| chat, account | Yes, the gateway, with `fa1` | No change: rule 2 of 0126 |
+| chat, learn, bot, founder, grow | Yes, `inference.flisk.si` for model answers, with an inference key (`INFERENCE_KEY`) | No change: the exception for model calls in 0115 |
+| host (`host.flisk.si`) | No. The person copies a host's address into fleet | Signs with `fs1` if it ever calls a Flisk service |
+| code, run-my-agents, FliskOS | They run on the person's computer. Their sites only serve pages | Never hold an `fs1` key: anyone could copy it out of the app. They act with the person's own sign-in or key |
+| Any new service | - | `fs1` from the first day. No shared secret |
+
+A service that starts accepting `fs1` adds its own caller list, by pull request.
 
 ## Context
 
