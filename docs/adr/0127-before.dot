@@ -1,0 +1,12 @@
+// Drawn for 0127-service-tokens-fs1.md. Redraw: dot -Tsvg docs/adr/0127-before.dot -o docs/adr/0127-before.svg
+digraph before {
+  rankdir=LR; nodesep=0.5; ranksep=0.9; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>Before: one shared secret per caller</b><br/><font point-size="13">red = the problems this ADR fixes</font><br/> >;
+  node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
+  callers [label=<<b>connectors, chat, ship,<br/>learn, bot</b><br/><font point-size="12">each holds a shared secret</font>>];
+  fleet [label=<<b>fleet</b><br/><font point-size="12">stores all five secrets</font>>, fillcolor="#1f2a44", fontcolor="white", color="#1f2a44"];
+  run [label=<<b>Runs anything</b><br/><font point-size="12">any login, any action,<br/>including provider keys</font>>, fillcolor="#fbe3e3", color="#c0392b"];
+  callers -> fleet [label=<secret + any login<br/>never expires<br/><font point-size="6"> </font>>, color="#c0392b", fontcolor="#c0392b", penwidth=2];
+  fleet -> run [label=<always accepted<br/><font point-size="6"> </font>>, color="#c0392b", fontcolor="#c0392b"];
+}

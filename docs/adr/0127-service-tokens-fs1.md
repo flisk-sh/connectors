@@ -6,6 +6,12 @@ Status: Accepted (2026-12-21). Details rule 3 of [0126](0126-who-signs-in-where.
 
 ![The caller signs an fs1 token with its private key; fleet checks it with the caller's public key and its caller list, then runs the action](0127-fs1.svg)
 
+Before and after:
+
+![Before: each caller holds a shared secret that fleet accepts for any login and any action](0127-before.svg)
+
+![After: the caller sends a signed fs1 token for one person and one action; fleet checks it against the public key and the caller list](0127-after.svg)
+
 - Each caller has its own key pair. It signs; the service checks with the public key.
 - A token is for one service, one person and one action, and lasts 60 seconds.
 - Each service keeps a list: which caller, which actions.
