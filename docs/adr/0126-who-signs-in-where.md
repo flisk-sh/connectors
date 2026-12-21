@@ -1,6 +1,6 @@
 # 0126. Who signs in where: people, apps, services and outside agents
 
-Status: Proposed. Builds on [0001](0001-connectors-is-a-service.md), [0005](0005-write-and-spend-need-approval.md), [0006](0006-app-tokens-fa1.md) and [0123](0123-per-app-limits.md).
+Status: Accepted (2026-12-21). Builds on [0001](0001-connectors-is-a-service.md), [0005](0005-write-and-spend-need-approval.md), [0006](0006-app-tokens-fa1.md) and [0123](0123-per-app-limits.md).
 
 ## In short
 
@@ -17,7 +17,7 @@ Status: Proposed. Builds on [0001](0001-connectors-is-a-service.md), [0005](0005
 3. **The gateway** calls a Flisk service with `fs1`, a signed token good for one call's purpose and 60 seconds. New. It replaces the shared secrets.
 4. **An outside agent** signs in with OAuth on `connectors.flisk.si`, once for all of Flisk. New.
 
-Three questions for the owner are at the end.
+The owner's three answers are at the end.
 
 ## Context
 
@@ -30,7 +30,7 @@ Every call between Flisk products has to answer two questions: which program is 
 | `connectors`, `chat`, `ship`, `learn`, `bot` | `fleet` | A shared secret per calling site, plus `x-on-behalf-of: <login>` | Each secret can be revoked on its own, but none expires, and any one of them gives full access as any login. |
 | An outside agent (claude.ai, Claude Code, a scheduled cloud task) | a private Flisk service | A key made by hand on that service, or nothing | claude.ai connectors sign in with OAuth and cannot send a pasted key. `connectors.flisk.si/mcp` takes only `fa1`, which an outside agent cannot make. |
 
-`docs/plan.md` still asks: "May agents outside Flisk use these connectors in the first version?"
+Until this ADR, `docs/plan.md` asked: "May agents outside Flisk use these connectors in the first version?"
 
 What happens without a rule: flisk-sh/analytics#220 gave one service its own OAuth server so that claude.ai could reach it. It was rejected. The next private service would have needed the same code, tables and consent page again, each a new place to get security wrong.
 
@@ -103,7 +103,7 @@ Public, keyless MCP servers (citable, link-preview and the like) are not affecte
 
 ## Order of work
 
-Nothing is built until this is accepted. Then, each as its own pull request:
+Each as its own pull request:
 
 1. `fs1` signing and `/key` here, with a shared check that services import instead of copying.
 2. `fleet` accepts `fs1` next to its shared secrets. The secrets go once chat, ship, learn and bot call through the gateway.
@@ -113,8 +113,8 @@ Nothing is built until this is accepted. Then, each as its own pull request:
 
 Analytics could be the service in step 4: read-only actions, `kind: "platform"`, called with `fs1`. That is an example and is not decided here.
 
-## Questions for the owner
+## Decided by the owner
 
-1. May outside agents use Flisk connectors at all? Recommended: yes, as in rule 4. This also closes the question in `docs/plan.md`.
-2. Should `fs1` replace the shared secrets, or only be used for new services? Recommended: replace, starting with fleet.
-3. Do hand-made keys on services (`analytics`, `inference`) stay? Recommended: yes for scripts, on that service only, and never as the way one Flisk service calls another.
+1. Outside agents may use Flisk connectors, as in rule 4.
+2. `fs1` replaces the shared secrets, starting with fleet. It is not only for new services.
+3. Hand-made keys on services (`analytics`, `inference`) stay for scripts, on that service only. They are never the way one Flisk service calls another.
