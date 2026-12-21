@@ -1,0 +1,32 @@
+name: Deploy
+
+# connectors.flisk.si deploys itself on every push to main. The steps are shared: flisk-sh/.github deploy-worker.yml
+# (tests, database migrations, deploy, live check, rollback when the deploy broke the site).
+# flisk-sh/secrets finds this file, makes and replaces CLOUDFLARE_API_TOKEN, and starts this after it stores a new one.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  repository_dispatch:
+    types: [deploy-token-rotated]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    uses: flisk-sh/.github/.github/workflows/deploy-worker.yml@main
+    with:
+      url: https://connectors.flisk.si
+      # The root path is a 404 by design, so check a page and the MCP endpoint (a GET is refused).
+      checks: |
+        /embed 200 My connections
+        /mcp 405
+      directory: worker
+      test: cd worker && bun run test
+      # The catalog and the adapter registry are generated and never committed.
+      build: cd worker && bun run build
+      bun_version: 1.4.5
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
