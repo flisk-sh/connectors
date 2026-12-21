@@ -18,7 +18,7 @@ Status: Accepted (2026-12-21). Details rule 3 of [0126](0126-who-signs-in-where.
 
 ![After: every Flisk service that calls another signs with its own private key, and the called service checks it with a public key and its own caller list; code, run-my-agents and FliskOS run on the person's computer and hold no service key](0127-after.svg)
 
-`fleet` is `fleet.flisk.si`: the API that starts and stops sandboxes ("pods") for agents, on the sandbox providers a person has connected. It comes first because it is the only Flisk service that others call with a shared secret today: five callers, so five secrets.
+`fleet` is `fleet.flisk.si`: the API that starts and stops sandboxes ("pods") for agents, on the sandbox providers a person has connected. It comes first because its shared secrets can act as any person: five callers, so five secrets.
 
 Checked in the code on 2026-12-22, for the services people ask about:
 
@@ -26,6 +26,7 @@ Checked in the code on 2026-12-22, for the services people ask about:
 |---|---|---|
 | connectors, chat, ship, learn, bot | Yes, `fleet`, with a shared secret each | Sign with `fs1`, one service at a time |
 | chat, account | Yes, the gateway, with `fa1` | No change: rule 2 of 0126 |
+| chat, learn, bot, founder, grow | Yes, `inference.flisk.si` for model answers, with an inference key (`INFERENCE_KEY`) | No change: the exception for model calls in 0115 |
 | host (`host.flisk.si`) | No. The person copies a host's address into fleet | Signs with `fs1` if it ever calls a Flisk service |
 | code, run-my-agents, FliskOS | They run on the person's computer. Their sites only serve pages | Never hold an `fs1` key: anyone could copy it out of the app. They act with the person's own sign-in or key |
 | Any new service | - | `fs1` from the first day. No shared secret |
