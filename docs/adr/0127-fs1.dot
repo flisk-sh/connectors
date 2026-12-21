@@ -10,7 +10,7 @@ digraph fs1 {
   run [label=<<b>Starts the computer</b>>, fillcolor="#dff3e4", color="#3c8d53"];
   no [label=<<b>Refuses</b><br/><font point-size="12">wrong key, person, action<br/>or older than 60 seconds</font>>, fillcolor="#fbe3e3", color="#c0392b"];
   secrets -> ship [label=<private key<br/><font point-size="6"> </font>>];
-  secrets -> fleet [label=<public key, by pull request<br/><font point-size="6"> </font>>];
+  secrets -> fleet [label=<public key<br/><font point-size="6"> </font>>];
   ship -> fleet [label=<fs1: for fleet, for anna,<br/>start a computer, 60 seconds<br/><font point-size="6"> </font>>, color="#2e8b57", fontcolor="#1f6b40", penwidth=2];
   fleet -> run [label=<all match<br/><font point-size="6"> </font>>];
   fleet -> no [label=<otherwise<br/><font point-size="6"> </font>>];
