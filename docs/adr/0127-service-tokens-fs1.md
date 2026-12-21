@@ -35,12 +35,11 @@ Each service keeps one file, changed by pull request:
 | Field | Meaning |
 |---|---|
 | `iss` | the caller |
-| `keys` | one or two public keys, each with its `kid` |
 | `actions` | what it may do. Anything else is refused |
 | `why` | which reasons it may give |
 | `logins` | optional: the only logins it may act for |
 
-For fleet: connectors gets the actions in its catalog file. ship and learn get the pod actions they use and connecting a provider key. bot gets pod actions, for its one login only. Public keys sit in the file and are not fetched, so a check costs no request and works when `connectors.flisk.si` is down.
+For fleet: connectors gets the actions in its catalog file. ship and learn get the pod actions they use and connecting a provider key. bot gets pod actions, for its one login only. The public keys are not in the file. `flisk-sh/secrets` sets them in the service's Worker, so a check costs no request and works when `connectors.flisk.si` is down.
 
 ### Why the call is allowed
 
@@ -54,9 +53,11 @@ The service logs `iss`, `login`, `action`, `why` and `jti`, so a call can be tra
 
 ### The keys
 
-- `flisk-sh/secrets` makes each key pair, sets the private key in the caller's Worker, and opens the pull request that adds the public key to each service. This is new work there and needs its own ADR in that repo.
-- **Replacing a key:** add the new public key, deploy the services, switch the caller, remove the old public key. Two keys are valid in between, so no call fails.
-- **A leaked key:** remove its public key from the services. The caller is locked out as soon as they deploy.
+- `flisk-sh/secrets` makes each key pair. It sets the private key in the caller's Worker and the public key in the Worker of each service it calls. The details are in that repo, ADR 0033.
+- **Replacing a key:** the services get the new public key, a test call proves it works, the caller gets the new private key, and a day later the old one goes. Two keys are valid in between, so no call fails.
+- **A leaked key:** its public key is removed from the services. That locks the caller out within minutes, without a deploy.
+
+Corrected on 2026-12-21: this section first said the public keys come by pull request. The rotator's GitHub App may not push code, and giving it that right would make the App that writes every secret much more powerful.
 
 ### The check
 
