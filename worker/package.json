@@ -29,5 +29,8 @@
     "gate:voice": "bun run build && bun gates/voice.gate.mjs",
     "gate:web-search": "bun run build && bun gates/web-search.gate.mjs",
     "gates": "bun run build && for g in gates/*.gate.mjs; do bun $g; done"
+  },
+  "dependencies": {
+    "jose": "6.3.1"
   }
 }
