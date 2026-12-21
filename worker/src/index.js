@@ -27,7 +27,7 @@ import { callback, clientDocument, startConnect } from './oauth.js';
 import { embedConnections, embedResponse } from './embed.js';
 import { githubAppWebhook } from './webhooks.js';
 import { isLoginBrokered, loginConnectDone, startLoginConnect } from './login-connect.js';
-import { cleanFleetPods } from './fleet-cleanup.js';
+import { startFleetCleanup } from './fleet-cleanup.js';
 import { PROBE_CLAIMS, isProbeKey } from './probe-key.js';
 
 export { json, appSecrets };
@@ -181,12 +181,10 @@ function connectorOf(catalog, name) {
 }
 
 export default {
-  fetch(req, env) {
-    return handle(req, env, defaultDeps());
-  },
-  // The hourly cron (wrangler.toml [triggers]). Off unless FLEET_CLEANUP_ENABLED is exactly "1" (ADR 0110, step 2).
-  scheduled(event, env, ctx) {
-    if (!env || env.FLEET_CLEANUP_ENABLED !== '1') return;
-    ctx.waitUntil(cleanFleetPods(env, defaultDeps().fetch));
+  fetch(req, env, ctx) {
+    const deps = defaultDeps();
+    // The hourly fleet cleanup (ADR 0110, step 2). Off unless FLEET_CLEANUP_ENABLED is exactly "1".
+    startFleetCleanup(env, ctx, deps.fetch);
+    return handle(req, env, deps);
   },
 };

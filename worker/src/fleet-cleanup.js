@@ -1,5 +1,7 @@
 // The hourly cleanup of fleet computers (ADR 0110, migration step 2). Every due row of fleet_pods is stopped on fleet by a
-// direct call from this Worker, as the owner of the row: no gateway, no pending path, since a cron run is not a model action.
+// direct call from this Worker, as the owner of the row: no gateway, no pending path, since the cleanup is not a model action.
+// There is no cron: the free plan allows 5 cron triggers per account and they are used (Cloudflare error 10072), so a normal
+// request starts the cleanup, at most once an hour (startFleetCleanup).
 // The route and the header names come from the fleet-computers adapter; the base URL and the secret are the adapter's too.
 // A row is deleted when fleet answers 200, 404 or 410 (already gone counts as stopped). Any other answer, or a failed call,
 // keeps the row and records retry_at, which moves it behind the rows not yet tried. Nothing is logged, and the secret is never returned.
@@ -8,6 +10,7 @@ import { FLEET_TIMEOUT_MS, ROUTES } from './adapters/fleet-computers.js';
 const DEFAULT_URL = 'https://fleet.flisk.si'; // the adapter's default; FLEET_URL is an https override there
 const DUE_PER_RUN = 25;
 const DONE = new Set([200, 404, 410]);
+const HOUR_MS = 3_600_000;
 
 // Same rule as the adapter's base(): an https FLEET_URL override, else fleet.flisk.si.
 function fleetBase(env) {
@@ -59,4 +62,18 @@ export async function cleanFleetPods(env, fetchImpl = fetch, now = new Date().to
     }
   }
   return { due: results.length, stopped };
+}
+
+const lastRun = { hour: -1 };
+
+// Called on every request: the first one of each hour starts the cleanup after its answer is sent (waitUntil). Off unless
+// FLEET_CLEANUP_ENABLED is exactly "1". The hour is kept per isolate, so two isolates can both run it; that is harmless, because
+// a computer that is already stopped answers 404 and counts as done. Returns whether it started a run.
+export function startFleetCleanup(env, ctx, fetchImpl = fetch, nowMs = Date.now(), last = lastRun) {
+  if (!env || env.FLEET_CLEANUP_ENABLED !== '1' || !ctx) return false;
+  const hour = Math.floor(nowMs / HOUR_MS);
+  if (hour === last.hour) return false;
+  last.hour = hour;
+  ctx.waitUntil(cleanFleetPods(env, fetchImpl, new Date(nowMs).toISOString()));
+  return true;
 }
