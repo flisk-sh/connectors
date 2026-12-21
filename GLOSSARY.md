@@ -3,7 +3,7 @@
 Words used in this repo and its ADRs. One meaning each.
 
 **fs1**
-: The Flisk service token: how one Flisk service proves to another who is calling. It is a short note (a token) with a signature. It names the caller, the person, the action and the service it is for, and it stops working after 60 seconds. A token for a write works once. The name means "Flisk service token, version 1". The format and rules are in [ADR 0127](docs/adr/0127-service-tokens-fs1.md); the code is `worker/src/service-token.js`. Not the same as `fa1` (a person's session token for the gateway).
+: The Flisk service token: how one Flisk service proves to another who is calling. It is a short note (a token) with a signature. It names the caller, the person, the action and the service it is for, and it stops working after 60 seconds. A token for a write works once. The name means "Flisk service token, version 1". The format and rules are in [ADR 0127](docs/adr/0127-service-tokens-fs1.md); the code is `worker/src/service-token.js`. It is for every Flisk service that calls another; `fleet` is the first to accept it. Not the same as `fa1`, which a Flisk app sends to the gateway ([ADR 0006](docs/adr/0006-app-tokens-fa1.md)).
 
 **Token**
 : A short signed note sent with a request. It is not a password: it is made for one call and expires.
@@ -28,3 +28,6 @@ Words used in this repo and its ADRs. One meaning each.
 
 **Gateway**
 : `connectors.flisk.si`. Every write a model asks for waits there for a person's yes.
+
+**fleet**
+: `fleet.flisk.si`: the API that starts and stops sandboxes ("pods") for agents, on the sandbox providers a person has connected. The first service to accept fs1.
