@@ -150,9 +150,12 @@ const usesUserToken = (desc) => desc.kind === 'oauth' || desc.kind === 'user-key
 
 // The platform keys an adapter may see: only the names the connector lists in platformEnv. A name may also be a
 // service binding (an object with fetch, e.g. MAPS for flisk-maps, ADR 0107); those are passed as they are.
+// FS1_KEY stands for every FS1_KEY_<time>: the key that signs calls to other Flisk services has the time it was made in its name.
 export function platformEnvOf(desc, env) {
   const out = {};
-  for (const name of Array.isArray(desc.platformEnv) ? desc.platformEnv : []) {
+  const names = Array.isArray(desc.platformEnv) ? desc.platformEnv : [];
+  const keys = names.includes('FS1_KEY') ? Object.keys(env || {}).filter((n) => /^FS1_KEY_\d{12}$/.test(n)) : [];
+  for (const name of [...names, ...keys]) {
     if (typeof name !== 'string' || !env) continue;
     const v = env[name];
     if (typeof v === 'string' || (v && typeof v.fetch === 'function')) out[name] = v;

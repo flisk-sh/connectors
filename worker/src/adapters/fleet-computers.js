@@ -1,8 +1,9 @@
 // Fleet (fleet.flisk.si): the user's sandbox computers (pods), run with the user's own provider keys, which stay in fleet (ADR 0110).
-// Ported from chat's src/fleet.js. Connectors holds only FLEET_SERVICE_SECRET and passes the user as x-on-behalf-of.
+// Ported from chat's src/fleet.js. Every call is signed for the user and one action (src/fleet-proof.js).
 // Actions: pod_create (spend); pod_run, pod_write_file, pod_share, pod_stop (write); pod_read_file, pod_list, connections, providers (read).
 // The gateway answers spend and write actions with a pending id, so this adapter runs them only after a person approved them.
-// The fetch is the gateway's, so tests stub it. Redirects are refused. The secret is never returned or logged.
+// The fetch is the gateway's, so tests stub it. Redirects are refused. The key is never returned or logged.
+import { fleetProof, fleetReady } from '../fleet-proof.js';
 
 const DEFAULT_URL = 'https://fleet.flisk.si';
 const MAX_CONTENT_BYTES = 256 * 1024; // fleet moves at most 256 KB per call (chat's FILE_PART_CHARS keeps parts under it)
@@ -65,17 +66,19 @@ function num(v, name, lo, hi, fallback) {
 }
 
 // One request to fleet, as the user. The raw answer, whatever its status: callers that need the status (pod_stop) read it here.
-async function fleetRaw(ctx, method, path, body, login) {
-  const secret = ctx.env.FLEET_SERVICE_SECRET;
-  if (!secret) throw unavailable('fleet is not configured');
+// action picks the method and is what the call is signed for; path is its route with the id filled in.
+async function fleetRaw(ctx, action, path, body, login, why = 'approved') {
+  if (!fleetReady(ctx.env)) throw unavailable('fleet is not configured');
+  const url = base(ctx.env);
+  // The price list is public: fleet has no action for it, so it gets no token.
+  const proof = action === 'providers' ? {} : await fleetProof(ctx.env, url, { login, action, why });
   let res;
   try {
-    res = await ctx.fetch(`${base(ctx.env)}${path}`, {
-      method,
+    res = await ctx.fetch(`${url}${path}`, {
+      method: ROUTES[action][0],
       signal: AbortSignal.timeout(FLEET_TIMEOUT_MS),
       headers: {
-        authorization: `Bearer ${secret}`,
-        'x-on-behalf-of': login,
+        ...proof,
         'content-type': 'application/json',
         accept: 'application/json',
         'user-agent': 'flisk-connectors',
@@ -102,8 +105,8 @@ async function answer(res) {
   return withoutSecrets(data);
 }
 
-async function fleet(ctx, method, path, body, login) {
-  return answer(await fleetRaw(ctx, method, path, body, login));
+async function fleet(ctx, action, path, body, login) {
+  return answer(await fleetRaw(ctx, action, path, body, login));
 }
 
 // The fleet_pods ledger (ADR 0110, migration step 2). A computer the adapter starts is written down here, so the hourly cleanup
@@ -186,14 +189,14 @@ export function podCreateBody(input) {
 }
 
 async function podCreate(ctx, input, login) {
-  const data = await fleet(ctx, 'POST', ROUTES.pod_create[1], podCreateBody(input), login);
+  const data = await fleet(ctx, 'pod_create', ROUTES.pod_create[1], podCreateBody(input), login);
   const id = data && typeof data.id === 'string' ? data.id : '';
   if (ctx.db && id) {
     try {
       await recordPod(ctx, id, login);
     } catch {
       // The pod runs on fleet and no row names it, so ask fleet to stop it rather than leave it running. Best effort.
-      await fleetRaw(ctx, ROUTES.pod_stop[0], `/v1/pods/${encodeURIComponent(id)}`, undefined, login).catch(() => null);
+      await fleetRaw(ctx, 'pod_stop', `/v1/pods/${encodeURIComponent(id)}`, undefined, login, 'cleanup').catch(() => null);
       throw unavailable('could not record the new computer; fleet was asked to stop it');
     }
   }
@@ -266,7 +269,7 @@ async function podShare(ctx, input, login) {
   const port = input.port;
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw bad('port must be a whole number from 1 to 65535');
   const startup = input.startup === undefined ? undefined : text(input.startup, 'startup', 2000);
-  const data = await fleet(ctx, 'POST', `/v1/pods/${encodeURIComponent(id)}/public`, { port, startup }, login);
+  const data = await fleet(ctx, 'pod_share', `/v1/pods/${encodeURIComponent(id)}/public`, { port, startup }, login);
   const appHost = typeof ctx.env.APP_HOST === 'string' ? ctx.env.APP_HOST : '';
   if (data && typeof data.url === 'string') return { ...data, url: friendlyUrl(data.url, appHost) };
   return data;
@@ -283,23 +286,23 @@ export async function call({ action, args, env, fetch, login, db }) {
       return podCreate(ctx, input, login);
     case 'pod_run': {
       const command = text(input.command, 'command', 8000);
-      return fleet(ctx, ROUTES.pod_run[0], pod(ROUTES.pod_run[1]), { command, timeout: RUN_TIMEOUT_SECONDS }, login);
+      return fleet(ctx, 'pod_run', pod(ROUTES.pod_run[1]), { command, timeout: RUN_TIMEOUT_SECONDS }, login);
     }
     case 'pod_write_file': {
       const path = text(input.path, 'path', 512);
       const content = typeof input.content === 'string' ? input.content : null;
       if (content === null) throw bad('content must be text');
       if (ENCODER.encode(content).length > MAX_CONTENT_BYTES) throw bad('content is over 256 KB: write it in parts');
-      return fleet(ctx, ROUTES.pod_write_file[0], pod(ROUTES.pod_write_file[1]), { path, content }, login);
+      return fleet(ctx, 'pod_write_file', pod(ROUTES.pod_write_file[1]), { path, content }, login);
     }
     case 'pod_read_file': {
       const path = text(input.path, 'path', 512);
-      return fleet(ctx, ROUTES.pod_read_file[0], `${pod(ROUTES.pod_read_file[1])}?path=${encodeURIComponent(path)}`, undefined, login);
+      return fleet(ctx, 'pod_read_file', `${pod(ROUTES.pod_read_file[1])}?path=${encodeURIComponent(path)}`, undefined, login);
     }
     case 'pod_share':
       return podShare(ctx, input, login);
     case 'pod_stop': {
-      const res = await fleetRaw(ctx, ROUTES.pod_stop[0], pod(ROUTES.pod_stop[1]), undefined, login);
+      const res = await fleetRaw(ctx, 'pod_stop', pod(ROUTES.pod_stop[1]), undefined, login);
       // Forgetting the row is best effort: if it fails, the cleanup calls pod_stop again later and fleet answers 404.
       if (ctx.db && STOPPED.has(res.status)) await forgetPod(ctx, podId(input.id), login).catch(() => null);
       // 404 and 410 mean the pod was already gone: the stop the caller asked for has happened, so it is a success, not a 502.
@@ -309,15 +312,15 @@ export async function call({ action, args, env, fetch, login, db }) {
     case 'pod_list': {
       const status = input.status === undefined ? '' : text(input.status, 'status', 40);
       const path = status ? `/v1/pods?status=${encodeURIComponent(status)}` : ROUTES.pod_list[1];
-      return fleet(ctx, 'GET', path, undefined, login);
+      return fleet(ctx, 'pod_list', path, undefined, login);
     }
     case 'connections': {
-      const data = await fleet(ctx, 'GET', ROUTES.connections[1], undefined, login);
+      const data = await fleet(ctx, 'connections', ROUTES.connections[1], undefined, login);
       const rows = data && typeof data.connections === 'object' && data.connections ? data.connections : {};
       return Object.fromEntries(Object.entries(rows).map(([name, v]) => [name, { connected: isConnected(v) }]));
     }
     case 'providers': {
-      const data = await fleet(ctx, 'GET', ROUTES.providers[1], undefined, login);
+      const data = await fleet(ctx, 'providers', ROUTES.providers[1], undefined, login);
       const rows = Array.isArray(data && data.prices) ? data.prices : [];
       return { size: data && typeof data.size === 'string' ? data.size : null, prices: rows.filter((r) => r && typeof r.provider === 'string').map(safePrice) };
     }

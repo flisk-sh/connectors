@@ -1,5 +1,6 @@
 // Catalog lookups. The catalog is {name: description} (the connectors/*.json files).
 // Production uses CATALOG from catalog.generated.js; tests inject their own object.
+import { fleetReady } from './fleet-proof.js';
 
 export const KINDS = ['oauth', 'user-key', 'platform', 'none'];
 const PLATFORM_AUTH = ['fleet-key', 'host-key', 'google-api-key'];
@@ -33,7 +34,11 @@ export function connectorEnabled(desc, env) {
 // A connector that is not a platform connector has nothing to check here.
 export function platformConfigured(desc, env) {
   if (desc?.kind !== 'platform') return true;
-  return (Array.isArray(desc.platformEnv) ? desc.platformEnv : []).every((name) => typeof env?.[name] === 'string' && env[name] !== '');
+  const names = Array.isArray(desc.platformEnv) ? desc.platformEnv : [];
+  // FS1_KEY and FLEET_SERVICE_SECRET do the same job until the secret is gone, so one of them is enough (fleet-proof.js).
+  const fleetKeys = names.includes('FS1_KEY') ? ['FS1_KEY', 'FLEET_SERVICE_SECRET'] : [];
+  if (fleetKeys.length && !fleetReady(env)) return false;
+  return names.filter((name) => !fleetKeys.includes(name)).every((name) => typeof env?.[name] === 'string' && env[name] !== '');
 }
 
 export function createCatalog(source) {

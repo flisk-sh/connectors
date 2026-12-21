@@ -58,7 +58,8 @@ Set with `bunx wrangler@4 secret put <NAME>`. Never commit them.
 - `APP_SECRETS`: JSON object `{"chat": "...", "account": "...", "build": "...", "code": "..."}`, one HMAC
   secret per app. It verifies the `fa1` app tokens. What each app may then do is in `src/app-policy.js` (ADR 0123): a
   scope or connector not listed there is refused (403), whatever the token asks for, except the reads a guest may run. A new app needs a secret and a row.
-- `FLEET_SERVICE_SECRET`: bearer secret for fleet (`fleet-computers` adapter and the hourly cleanup). It must equal fleet's
+- `FS1_KEY_<time>`: signs the calls to fleet (ADR 0129). flisk-sh/secrets makes and replaces it, never by hand.
+- `FLEET_SERVICE_SECRET`: used only while there is no `FS1_KEY_<time>` (`fleet-computers` adapter and the hourly cleanup). It must equal fleet's
   `CHAT_SERVICE_SECRET` (ADR 0110). Missing: the adapter answers 503 and the cleanup does nothing. Set it with `bunx wrangler@4 secret put FLEET_SERVICE_SECRET`; the value is never in this repo.
 - `GEL_PROBE_KEY`: set by flisk-sh/secrets (`mcpProbeKeys`), never by hand. It lets GEL check `/mcp` (`src/probe-key.js`). Missing: the probe gets
   401 like any other unknown caller.
@@ -98,9 +99,9 @@ The hour is kept per isolate, so it can run more than once an hour, which is har
 computer can stay on until the next one. Each run:
 
 - It reads at most 25 due rows of `fleet_pods` (`until` before now, oldest first).
-- For each row it calls fleet directly as the row's owner: `x-on-behalf-of` is the row's login, and the bearer is `FLEET_SERVICE_SECRET`. No gateway, no pending.
+- For each row it calls fleet directly as the row's owner: the token names the row's login and the reason `cleanup`. No gateway, no pending.
 - A row is deleted when fleet answers 200, 404 or 410. Any other answer, or a network failure, keeps the row for the next run.
-- If `FLEET_SERVICE_SECRET` or the `DB` binding is missing, the run calls nothing and keeps every row.
+- If both keys or the `DB` binding are missing, the run calls nothing and keeps every row.
 
 ## Commerce publish stubs (ADR 0106)
 
