@@ -1,6 +1,6 @@
 # 0128. Outside agents sign in on connectors.flisk.si
 
-Status: Proposed. Details rule 4 of [0126](0126-who-signs-in-where.md).
+Status: Accepted (2026-12-21). Details rule 4 of [0126](0126-who-signs-in-where.md).
 
 ## In short
 

@@ -1,6 +1,6 @@
 # 0127. Service tokens ("fs1"): how one Flisk service calls another
 
-Status: Proposed. Details rule 3 of [0126](0126-who-signs-in-where.md).
+Status: Accepted (2026-12-21). Details rule 3 of [0126](0126-who-signs-in-where.md).
 
 ## In short
 

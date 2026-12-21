@@ -1,6 +1,6 @@
 # 0126. Who signs in where: people, apps, services and outside agents
 
-Status: Proposed again. Accepted on 2026-12-21, then rule 3 changed in review: `ship`, `learn` and `bot` call `fleet` directly with `fs1`, not through the gateway. Builds on [0001](0001-connectors-is-a-service.md), [0005](0005-write-and-spend-need-approval.md), [0006](0006-app-tokens-fa1.md) and [0123](0123-per-app-limits.md).
+Status: Accepted (2026-12-21). Builds on [0001](0001-connectors-is-a-service.md), [0005](0005-write-and-spend-need-approval.md), [0006](0006-app-tokens-fa1.md) and [0123](0123-per-app-limits.md).
 
 ## In short
 
