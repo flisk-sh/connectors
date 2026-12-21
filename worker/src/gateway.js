@@ -773,6 +773,7 @@ async function oneMessage(ctx, claims, msg) {
   if (method === 'ping') return { jsonrpc: '2.0', id, result: {} };
   if (method === 'tools/list') return { jsonrpc: '2.0', id, result: { tools: MCP_TOOLS } };
   if (method === 'tools/call') {
+    if (claims.probe) return rpcError(id, -32001, "This is GEL's probe key: it can list the tools but not call them.");
     if (!isPlainObject(params)) return rpcError(id, -32602, 'missing params');
     const name = params.name;
     if (typeof name !== 'string' || name === '') return rpcError(id, -32602, 'missing tool name');
