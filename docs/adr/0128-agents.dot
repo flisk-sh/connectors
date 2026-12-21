@@ -1,0 +1,18 @@
+// Drawn for 0128-outside-agents-sign-in.md. Redraw: dot -Tsvg docs/adr/0128-agents.dot -o docs/adr/0128-agents.svg
+digraph agents {
+  rankdir=TB; nodesep=0.5; ranksep=0.45; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>An outside agent, from connecting to a change</b><br/> >;
+  node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
+  add [label=<<b>1. Add the connector in claude.ai</b><br/><font point-size="12">connectors.flisk.si/mcp</font>>];
+  login [label=<<b>2. Sign in</b><br/><font point-size="12">login.flisk.si</font>>];
+  consent [label=<<b>3. Tick what the agent may use</b><br/><font point-size="12">connectors.flisk.si, nothing ticked in advance</font>>];
+  gateway [label=<<b>4. The agent calls the gateway</b><br/><font point-size="12">only ticked connectors, daily limit, every call recorded</font>>, fillcolor="#1f2a44", fontcolor="white", color="#1f2a44"];
+  read [label=<<b>Read</b><br/><font point-size="12">runs at once</font>>, fillcolor="#dff3e4", color="#3c8d53"];
+  change [label=<<b>Change</b><br/><font point-size="12">waits on account.flisk.si, 10 minutes</font>>, fillcolor="#fff4d6", color="#c28a00"];
+  run [label=<<b>Runs once</b>>, fillcolor="#dff3e4", color="#3c8d53"];
+  gone [label=<<b>Does not run</b>>, fillcolor="#fbe3e3", color="#c0392b"];
+  add -> login -> consent -> gateway;
+  gateway -> read; gateway -> change;
+  change -> run [label="  the person approves"]; change -> gone [label="  nobody does"];
+}

@@ -1,0 +1,17 @@
+// Drawn for 0127-service-tokens-fs1.md. Redraw: dot -Tsvg docs/adr/0127-fs1.dot -o docs/adr/0127-fs1.svg
+digraph fs1 {
+  rankdir=LR; nodesep=0.5; ranksep=0.9; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>One service calls another</b><br/><font point-size="13">example: a person presses Deploy in ship</font><br/> >;
+  node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
+  secrets [label=<<b>flisk-sh/secrets</b><br/><font point-size="12">makes and replaces the keys</font>>];
+  ship [label=<<b>ship</b><br/><font point-size="12">holds its private key</font>>];
+  fleet [label=<<b>fleet</b><br/><font point-size="12">holds public keys and<br/>the list: who may do what</font>>, fillcolor="#1f2a44", fontcolor="white", color="#1f2a44"];
+  run [label=<<b>Starts the computer</b>>, fillcolor="#dff3e4", color="#3c8d53"];
+  no [label=<<b>Refuses</b><br/><font point-size="12">wrong key, person, action<br/>or older than 60 seconds</font>>, fillcolor="#fbe3e3", color="#c0392b"];
+  secrets -> ship [label=<private key<br/><font point-size="6"> </font>>];
+  secrets -> fleet [label=<public key, by pull request<br/><font point-size="6"> </font>>];
+  ship -> fleet [label=<fs1: for fleet, for anna,<br/>start a computer, 60 seconds<br/><font point-size="6"> </font>>, color="#2e8b57", fontcolor="#1f6b40", penwidth=2];
+  fleet -> run [label=<all match<br/><font point-size="6"> </font>>];
+  fleet -> no [label=<otherwise<br/><font point-size="6"> </font>>];
+}

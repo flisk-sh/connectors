@@ -20,6 +20,9 @@
 - [ ] Google Maps (decide who pays for the key)
 - [ ] ads, once it has code
 
+## Decided
+- Agents outside Flisk may use these connectors, through OAuth on `connectors.flisk.si` ([ADR 0126](adr/0126-who-signs-in-where.md)). Not built yet.
+
 ## Open questions
 - Commerce: Thor's docs (concepts/api/authentication) say a *public* Storefront project allows anonymous requests and only a *protected* one needs `X-Thor-Storefront-Token`. So a public store needs no secret at all, only ids. For a protected store the token is secret: where does it live, and how does the merchant hand it over (login-hosted form, or Thor OAuth)?
 - Commerce: how does a visitor get a store? Thor ships `npx create-thor-store` (guided browser onboarding that ends with project slug, token, price channel, market, currency). Could a fleet computer run it so the credentials land there and never in chat? Unconfirmed; the user does the browser steps.
@@ -30,5 +33,4 @@
 - Commerce: the operations are not yet checked against Thor's public schema.
 - Commerce vs thor as the connector name (a rename touches connectors and chat together).
 - Who pays for Google Maps?
-- May agents outside Flisk use these connectors in the first version?
 - Whose provider account runs founder's fleet tasks?
