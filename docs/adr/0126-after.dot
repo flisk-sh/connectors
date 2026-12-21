@@ -1,7 +1,7 @@
-// Drawn for 0126-who-signs-in-where.md. Redraw: dot -Tsvg docs/adr/0126-proposed.dot -o docs/adr/0126-proposed.svg
-digraph proposed {
+// Drawn for 0126-who-signs-in-where.md. Redraw: dot -Tsvg docs/adr/0126-after.dot -o docs/adr/0126-after.svg
+digraph after {
   rankdir=LR; nodesep=0.7; ranksep=0.9; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
-  label=<<b>Proposed: one rule for each kind of caller</b><br/><font point-size="13">1 to 4 = the rules below; green = new, grey = as today</font><br/> >;
+  label=<<b>After: one rule for each kind of caller</b><br/><font point-size="13">1 to 4 = the rules below; green = new, grey = as today</font><br/> >;
   node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
   edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
 

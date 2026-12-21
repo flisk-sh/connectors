@@ -4,9 +4,13 @@ Status: Proposed. Builds on [0001](0001-connectors-is-a-service.md), [0005](0005
 
 ## In short
 
-![Today: a person signs in through login.flisk.si or one of 8 sites with their own GitHub sign-in; Flisk apps use an fa1 token on the gateway; the gateway, chat, ship, learn and bot use shared secrets on fleet; an outside agent needs a key made by hand](0126-today.svg)
+### Before
 
-![Proposed: people sign in at login.flisk.si; Flisk apps and outside agents go through connectors.flisk.si, with an fa1 token or OAuth; the gateway calls private Flisk services with a signed fs1 token](0126-proposed.svg)
+![Before: a person signs in through login.flisk.si or one of 8 sites with their own GitHub sign-in; Flisk apps use an fa1 token on the gateway; the gateway, chat, ship, learn and bot use shared secrets on fleet; an outside agent needs a key made by hand](0126-before.svg)
+
+### After
+
+![After: people sign in at login.flisk.si; Flisk apps and outside agents go through connectors.flisk.si, with an fa1 token or OAuth; the gateway calls private Flisk services with a signed fs1 token](0126-after.svg)
 
 1. **A person** signs in at `login.flisk.si`. As today.
 2. **A Flisk app** calls the gateway with `fa1`. As today.

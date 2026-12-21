@@ -1,7 +1,7 @@
-// Drawn for 0126-who-signs-in-where.md. Redraw: dot -Tsvg docs/adr/0126-today.dot -o docs/adr/0126-today.svg
-digraph today {
+// Drawn for 0126-who-signs-in-where.md. Redraw: dot -Tsvg docs/adr/0126-before.dot -o docs/adr/0126-before.svg
+digraph before {
   rankdir=LR; nodesep=0.4; ranksep=1.9; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
-  label=<<b>Today: each caller proves itself in its own way</b><br/><font point-size="13">red = the problems this ADR fixes</font><br/> >;
+  label=<<b>Before: each caller proves itself in its own way</b><br/><font point-size="13">red = the problems this ADR fixes</font><br/> >;
   node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
   edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
 
