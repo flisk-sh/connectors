@@ -92,7 +92,7 @@ Ship deploys from GitHub and pages lives at `@<GitHub name>`. Each site lists wh
 | --- | --- |
 | Session and device name | 30 days after sign-in. An ended one is deleted 30 days later (0138) |
 | Record of changes | 90 days (0141) |
-| Access to a closed site | With the user, or after 12 months in which the person did not open that site |
+| Access to a closed site | With the user, or after 12 months in which the person did not open that site (proposed) |
 | User and identities | When the person deletes the account, or after 24 months without a sign-in |
 
 A user who is deleted for not coming back is deleted in the same way as one who asks for it (0136): every service first, login last. So no service keeps rows under an id that nobody can sign in to. We have no email address, so we cannot warn the person first. The privacy page and the account page say the date.
@@ -133,3 +133,4 @@ Bad:
 
 1. One GitHub and one Google for each user (2026-12-22). Someone with a work and a private GitHub has two users, and switches (0139).
 2. No email is stored, until there is something to send.
+3. A user who has not signed in for 24 months is deleted, without a warning email (2026-12-22).
