@@ -80,6 +80,7 @@ Each step is useful alone and can be the last one. One pull request for each rep
 - 0136 (download and delete) does not wait for this. It works with the GitHub id. Step 8 adds the user id to it.
 - Google comes last because a person without GitHub can use a site only when that site **and the vault** know user ids.
 - Steps 1 to 3 change nothing that is decided in older ADRs.
+- The pull request that turns a part on also changes login's `PRIVACY.md` and is merged together with the shared page in flisk-sh/flisk.si (`privacy.md`). Google is named there only when step 9 goes live.
 
 ## Consequences
 
