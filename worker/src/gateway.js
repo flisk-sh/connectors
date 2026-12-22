@@ -9,6 +9,7 @@
 //   none     anything else: 501 not wired yet
 
 import { isListedApp, mayCall } from './app-policy.js';
+import { overDailyLimit, recordCall } from './agents.js';
 import { encodeUtf8, bytesToB64url } from './base64url.js';
 import { ConnectionError, readToken } from './oauth.js';
 import { runTool, toolFailure, withDeadline } from './upstream.js';
@@ -493,7 +494,8 @@ function rateLimitFor(ctx, claims, connector) {
   const over = (v) => ({ status: 429, body: { error: 'rate limited' }, headers: { 'retry-after': String(v.retryAfterSeconds) } });
   const byIp = lim.check(`ip:${ctx.ip || 'unknown'}:${connector}`, perIp);
   if (!byIp.ok) return over(byIp);
-  const byApp = lim.check(`app:${claims.app || claims.login || 'unknown'}:${connector}`, perApp);
+  // An outside agent is its own connection, not one app shared by every agent.
+  const byApp = lim.check(`app:${claims.agent || claims.app || claims.login || 'unknown'}:${connector}`, perApp);
   if (!byApp.ok) return over(byApp);
   return null;
 }
@@ -507,6 +509,8 @@ export async function runCall(ctx, claims, connector, action, args) {
   const cap = catalog.capability(connector, action);
   if (!cap) return { status: 404, body: { error: 'unknown_action' } };
   if (claims.anon && !guestMayRun(desc, cap)) return { status: 403, body: SIGN_IN };
+  // An outside agent gets only the connectors its person ticked (ADR 0128).
+  if (claims.agent && !claims.connectors.includes(connector)) return { status: 403, body: { error: 'not_ticked' } };
   const openRead = isListedApp(deps, claims.app) && guestMayRun(desc, cap);
   if (!openRead && !mayCall(deps, claims.app, connector)) return { status: 403, body: { error: 'app_not_allowed' } };
   if (cap.returnsSecret === true) return { status: 403, body: { error: 'secret_action' } };
@@ -713,11 +717,13 @@ const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: isValidRpcId(id) 
 async function toolCall(ctx, claims, name, args) {
   const { catalog } = ctx;
   if (name === 'list_connections') {
-    return { status: 200, body: { connections: await listConnections(ctx.db, claims.login, catalog, { anon: claims.anon, env: ctx.env }) } };
+    const all = await listConnections(ctx.db, claims.login, catalog, { anon: claims.anon, env: ctx.env });
+    return { status: 200, body: { connections: claims.agent ? all.filter((c) => claims.connectors.includes(c.name)) : all } };
   }
   if (name === 'describe') {
     const desc = catalog.get(args.connector);
     if (!desc) return { status: 404, body: { error: 'unknown_connector' } };
+    if (claims.agent && !claims.connectors.includes(args.connector)) return { status: 403, body: { error: 'not_ticked' } };
     if (claims.anon && desc.kind !== 'none') return { status: 403, body: SIGN_IN };
     return {
       status: 200,
@@ -782,7 +788,15 @@ async function oneMessage(ctx, claims, msg) {
     if (typeof name !== 'string' || name === '') return rpcError(id, -32602, 'missing tool name');
     if (!MCP_TOOLS.some((t) => t.name === name)) return rpcError(id, -32602, 'unknown tool');
     const args = isPlainObject(params.arguments) ? params.arguments : {};
+    // An outside agent has a daily limit, and each call leaves one row: connector, action, result code (never args or answers).
+    if (claims.agent && (await overDailyLimit(ctx, claims.agent))) {
+      return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify({ error: 'daily_limit' }) }], isError: true } };
+    }
     const out = await toolCall(ctx, claims, name, args);
+    if (claims.agent) {
+      const target = name === 'call' || name === 'describe' ? String(args.connector ?? '') : '';
+      await recordCall(ctx, claims.agent, target || '-', name === 'call' ? String(args.action ?? '') : name, out.status);
+    }
     return {
       jsonrpc: '2.0',
       id,

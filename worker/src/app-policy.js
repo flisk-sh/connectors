@@ -18,6 +18,10 @@ export const APP_POLICY = Object.freeze({
   // Only the open reads until they use more. Add connectors here when they do.
   build: { origin: 'https://build.flisk.si', scopes: ['read'], call: [], connect: [] },
   code: { origin: 'https://code.flisk.si', scopes: ['read'], call: [], connect: [] },
+  // An outside agent (ADR 0128). It reads, writes and spends like any app, but a write or a spend waits for the person, and it
+  // never approves or manages. It has no origin: it posts no connect start. The connectors it may call are the ones the
+  // person ticked, kept on the connection and checked in the gateway (claims.connectors).
+  agent: { origin: null, scopes: ['read', 'write', 'spend'], call: '*', connect: [] },
 });
 
 const NOTHING = Object.freeze({ origin: null, scopes: [], call: [], connect: [] });
