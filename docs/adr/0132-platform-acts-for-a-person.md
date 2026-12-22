@@ -4,13 +4,13 @@ Status: Accepted (2026-12-22). Uses [0126](0126-who-signs-in-where.md) rule 3 an
 
 ## In short
 
-- [platform.flisk.si](https://github.com/flisk-sh/console) is the console over all Flisk services. Today its buttons open the service's own page.
+- [platform.flisk.si](https://github.com/flisk-sh/console) is the platform over all Flisk services. Today its buttons open the service's own page.
 - We want the button to do the step: press Deploy, and the app deploys.
-- For that, five services must believe the console when it says "Ana pressed this". This page lists **exactly** what they believe it about, and nothing else is allowed.
+- For that, five services must believe the platform when it says "Ana pressed this". This page lists **exactly** what they believe it about, and nothing else is allowed.
 
 ## Decision
 
-The console signs a 60-second service token (0129) for one person, one service and one action. A service accepts it only for the actions in this table.
+The platform signs a 60-second service token (0129) for one person, one service and one action. A service accepts it only for the actions in this table.
 
 | Service | May read | May do, after the person presses the button | Never |
 | --- | --- | --- | --- |
@@ -22,19 +22,19 @@ The console signs a 60-second service token (0129) for one person, one service a
 
 Rules for all five:
 
-1. **A press is the yes.** The console sends a "do" action only from a button the person pressed in that moment. No timer, no script and no model may start one. When a model wants to act, it goes through the gateway and its approvals (0126 rule 2).
+1. **A press is the yes.** The platform sends a "do" action only from a button the person pressed in that moment. No timer, no script and no model may start one. When a model wants to act, it goes through the gateway and its approvals (0126 rule 2).
 2. **Anything that costs money or makes something public asks once more**, and names what will happen. Deploy is both.
 3. **The sign-in is fresh.** For a "do" action the person signed in less than 24 hours ago. A GitHub name can change owner, and an old session must not act for the new one.
 4. **The service decides who owns what.** The token says who is asking. The service still checks that this project or site belongs to them.
-5. **A new key is shown once** and is not stored or logged by the console.
-6. **The console has its own key pair**, made and replaced by flisk-sh/secrets, like every other caller. Removing its public key from a service cuts it off there at once.
+5. **A new key is shown once** and is not stored or logged by the platform.
+6. **The platform has its own key pair**, made and replaced by flisk-sh/secrets, like every other caller. Removing its public key from a service cuts it off there at once.
 
 ## What can go wrong
 
 | If this happens | The damage is |
 | --- | --- |
-| Someone takes over the console's server | They can do the actions in the table as any person, until its key is removed. They cannot read secrets or delete anything |
-| A page tricks a signed-in person's browser | Nothing: a "do" request must come from the console's own page |
+| Someone takes over the platform's server | They can do the actions in the table as any person, until its key is removed. They cannot read secrets or delete anything |
+| A page tricks a signed-in person's browser | Nothing: a "do" request must come from the platform's own page |
 | A token leaks | One action, one service, one person, 60 seconds |
 
 The first row is the real cost of this decision. It is why the "Never" column exists.
@@ -42,15 +42,15 @@ The first row is the real cost of this decision. It is why the "Never" column ex
 ## Options
 
 - **A. Signed calls with a fixed list (chosen).** Real one-click, and the damage has a limit.
-- **B. Keep links.** No new trust. Every action takes a second page, and the console cannot show your apps or your visitors. This is what was live on 2026-12-22, and it stays for each service until its step is done.
-- **C. The person pastes an API key of each service into the console.** Rejected: the console would hold many long-lived keys, the thing 0127 removed.
+- **B. Keep links.** No new trust. Every action takes a second page, and the platform cannot show your apps or your visitors. This is what was live on 2026-12-22, and it stays for each service until its step is done.
+- **C. The person pastes an API key of each service into the platform.** Rejected: the platform would hold many long-lived keys, the thing 0127 removed.
 - **D. Everything through the gateway, with an approval each time.** Safe, but the person who just pressed Deploy would have to approve it again. Right for models, wrong for a button.
 
 ## Order of work
 
 Each step is its own pull request and useful alone.
 
-1. Key pair for the console.
+1. Key pair for the platform.
 2. ship: list and deploy.
 3. analytics: numbers on the project page. Analytics is invite only today; opening it to everyone is a separate decision.
 4. inference: make and revoke a key.
