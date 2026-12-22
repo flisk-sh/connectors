@@ -1,4 +1,94 @@
-// The consent page (ADR 0128). The next pull request builds it; until then nobody can finish signing in, so no code is issued.
-export async function consent() {
-  return new Response('Signing in for outside agents is not finished yet.', { status: 501, headers: { 'cache-control': 'no-store', 'content-type': 'text/plain; charset=utf-8' } });
+// The consent page of ADR 0128. login.flisk.si says who the person is; this page, ours, asks what the agent may use.
+//
+//   consent(...)        called by POST /agent/return: shows the page. The pending request and who the person is move into
+//                       a sealed cookie that is SameSite=Strict, so only a form posted from this very page carries it.
+//   consentSubmit(...)  POST /agent/consent: Allow with the ticked connectors (at least one), or Cancel.
+//
+// Nothing is ticked in advance. A connector added to Flisk later is not in an old connection: the ticks are stored by name.
+
+import { timingSafeEqual } from './app-token.js';
+import { encodeUtf8 } from './base64url.js';
+import { NO_STORE } from './http.js';
+import { connectorEnabled, platformConfigured, publicCapabilities } from './catalog.js';
+import { STATE_SECONDS, issueCode, openClientFor, pendingRequest } from './agents.js';
+import { sealAt } from './vault.js';
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const consentCookie = (value, age) => `__Host-agent_state=${value}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${age}`;
+const HEAD = {
+  'content-type': 'text/html; charset=utf-8',
+  'cache-control': NO_STORE,
+  'referrer-policy': 'no-referrer',
+  'x-robots-tag': 'noindex',
+  // No form-action: after Allow we redirect to the agent, and a browser that applies form-action to redirects would block it.
+  'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+};
+
+/** The connectors a person may tick, from the catalog: enabled, configured and with something an agent may call. */
+export function offered(ctx) {
+  const out = [];
+  for (const name of ctx.catalog.names()) {
+    const desc = ctx.catalog.get(name);
+    if (!connectorEnabled(desc, ctx.env) || !platformConfigured(desc, ctx.env)) continue;
+    if (!publicCapabilities(desc).some((c) => c.returnsSecret !== true)) continue;
+    out.push({ name, title: desc.title || desc.service || name, othersData: typeof desc.othersData === 'string' ? desc.othersData : null });
+  }
+  return out;
 }
+
+function pageHtml({ who, client, nonce, list, problem }) {
+  const rows = list
+    .map(
+      (c) =>
+        `<label style="display:block;margin:.6rem 0"><input type="checkbox" name="c" value="${esc(c.name)}"> <b>${esc(c.title)}</b>${c.othersData ? `<br><small style="color:#8a4b00">${esc(c.othersData)}</small>` : ''}</label>`,
+    )
+    .join('');
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect ${esc(client.name)} to Flisk</title>
+<body style="font:16px/1.45 system-ui;max-width:34rem;margin:3rem auto;padding:0 1rem">
+<h1 style="font-size:1.4rem">${esc(client.name)} wants to use Flisk for you</h1>
+<p>Signed in as <b>${esc(who.login)}</b> by login.flisk.si.</p>
+${problem ? `<p role="alert" style="color:#b00020"><b>${esc(problem)}</b></p>` : ''}
+<form method="post" action="/agent/consent"><input type="hidden" name="nonce" value="${esc(nonce)}">
+<p><b>Which connectors may it use?</b> Nothing is ticked: you choose.</p>${rows}
+<p>The answers from the connectors you tick go to the company that runs ${esc(client.name)}, and its AI model reads them.</p>
+<p>It reads at once. A change waits until you approve it at account.flisk.si. You can see what it did and disconnect it there.</p>
+<button name="decision" value="allow" style="font:inherit;padding:.5rem 1rem">Allow</button>
+<button name="decision" value="deny" style="font:inherit;padding:.5rem 1rem">Cancel</button></form></body>`;
+}
+
+/** Shows the page. `problem` is a sentence for the person, for example when nothing was ticked. */
+export async function consent(req, ctx, { who, client, pending }, problem = '') {
+  const nonce = crypto.randomUUID();
+  const sealed = await sealAt(ctx.env, 'agent-state', { ...pending, who, nonce, e: ctx.deps.now() + STATE_SECONDS });
+  return new Response(pageHtml({ who, client, nonce, list: offered(ctx), problem }), {
+    status: problem ? 400 : 200,
+    headers: { ...HEAD, 'set-cookie': consentCookie(sealed, STATE_SECONDS) },
+  });
+}
+
+const gone = () =>
+  new Response('<!doctype html><meta charset="utf-8"><title>Cannot connect</title><p>This took too long or was not started here. Start again from the agent.', { status: 400, headers: HEAD });
+
+// POST /agent/consent
+export async function consentSubmit(req, ctx) {
+  const pending = await pendingRequest(req, ctx);
+  const form = await req.formData().catch(() => null);
+  if (!pending || !pending.who || !pending.nonce || !form) return gone();
+  if (!timingSafeEqual(encodeUtf8(String(form.get('nonce') || '')), encodeUtf8(pending.nonce))) return gone();
+  const client = await openClientFor(ctx.env, pending.client_id, pending.redirect);
+  if (!client) return gone();
+
+  if (form.get('decision') !== 'allow') {
+    const to = new URL(pending.redirect);
+    to.searchParams.set('error', 'access_denied');
+    if (pending.state) to.searchParams.set('state', pending.state);
+    return new Response(null, { status: 302, headers: { location: to.href, 'cache-control': NO_STORE, 'set-cookie': consentCookie('', 0) } });
+  }
+  // Only names the page offered: a hand-made form cannot add a connector, and the page's own list is the only way in.
+  const ticked = new Set(form.getAll('c').map(String));
+  const connectors = offered(ctx).map((c) => c.name).filter((n) => ticked.has(n));
+  if (connectors.length === 0) return consent(req, ctx, { who: pending.who, client, pending: stripped(pending) }, 'Tick at least one connector, or cancel.');
+  return issueCode(ctx, { who: pending.who, pending, client, connectors });
+}
+
+const stripped = ({ who, nonce, ...rest }) => rest;

@@ -42,7 +42,7 @@ async function signedIn(h, connectors = ['maps']) {
   expect(auth.status).toBe(302);
   const cookie = auth.headers.get('set-cookie').split(';')[0];
   const ret = new Request(URL_BASE + '/agent/return', { method: 'POST', headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ flisk_token: await loginToken() }) });
-  const ctx = { env: { ...ON, DB: h.db }, db: h.db, deps: h.deps };
+  const ctx = { env: { ...ON, DB: h.db }, db: h.db, deps: h.deps, catalog: h.deps.catalog };
   const pending = await pendingRequest(ret, ctx);
   const done = await issueCode(ctx, { who: { login: 'alice', id: 42 }, pending, client: { name: 'Claude' }, connectors });
   const code = new URL(done.headers.get('location')).searchParams.get('code');
@@ -159,12 +159,6 @@ describe('login return', () => {
     expect((await h.send(form('/agent/return', { flisk_token: await loginToken() }), ON)).status).toBe(400);
   });
 
-  test('a good token reaches the consent step', async () => {
-    const h = setup();
-    const { body } = await registered(h);
-    const cookie = (await h.get(authorizeUrl(body.client_id), { env: ON })).headers.get('set-cookie').split(';')[0];
-    expect((await h.send(form('/agent/return', { flisk_token: await loginToken() }, { cookie }), ON)).status).toBe(501);
-  });
 });
 
 describe('tokens', () => {
@@ -269,5 +263,83 @@ describe('tokens', () => {
     h.tick(60);
     await mcp(h, t.access_token);
     expect((await h.db.prepare('SELECT last_used FROM agent_connections').first()).last_used).toBe(NOW + 65);
+  });
+});
+
+// The consent page (ADR 0128, step b).
+async function atConsent(h, deps = {}) {
+  const { body } = await registered(h);
+  const auth = await h.get(authorizeUrl(body.client_id), { env: ON });
+  const first = auth.headers.get('set-cookie').split(';')[0];
+  const res = await h.send(form('/agent/return', { flisk_token: await loginToken() }, { cookie: first }), ON);
+  const html = await res.text();
+  return { res, html, client_id: body.client_id, cookie: res.headers.get('set-cookie')?.split(';')[0], nonce: /name="nonce" value="([^"]+)"/.exec(html)?.[1] };
+}
+const consentPost = (h, c, fields) => {
+  const body = new URLSearchParams();
+  for (const [k, v] of Object.entries(fields)) for (const x of [].concat(v)) body.append(k, x);
+  return h.send(new Request(URL_BASE + '/agent/consent', { method: 'POST', headers: { cookie: c.cookie, 'content-type': 'application/x-www-form-urlencoded' }, body }), ON);
+};
+
+describe('consent page', () => {
+  test('says who signed in, whose company gets the answers, and ticks nothing', async () => {
+    const h = setup();
+    const c = await atConsent(h);
+    expect(c.res.status).toBe(200);
+    expect(c.html).toContain('<b>alice</b>');
+    expect(c.html).toContain('login.flisk.si');
+    expect(c.html).toContain('go to the company that runs Claude');
+    expect(c.html).toContain('account.flisk.si');
+    expect(c.html).toMatch(/type="checkbox" name="c" value="maps"/);
+    expect(c.html).not.toMatch(/checked/i);
+    expect(c.html).not.toContain('Evil Corp');
+    expect(c.res.headers.get('set-cookie')).toMatch(/SameSite=Strict/);
+    expect(c.res.headers.get('content-security-policy')).not.toContain('form-action');
+  });
+
+  test('a connector that holds other people\'s data says so next to its box', async () => {
+    const catalog = setup().deps.catalog;
+    const withNote = { names: () => catalog.names(), get: (n) => (n === 'maps' ? { ...catalog.get(n), othersData: 'Shows <b>visitors</b> of other people\'s sites.' } : catalog.get(n)), capability: catalog.capability };
+    const h = setup({ catalog: withNote });
+    const c = await atConsent(h);
+    expect(c.html).toContain('Shows &lt;b&gt;visitors&lt;/b&gt; of other people&#39;s sites.');
+  });
+
+  test('Allow with ticks sends a code to the agent and stores the ticks by name', async () => {
+    const h = setup();
+    const c = await atConsent(h);
+    const res = await consentPost(h, c, { nonce: c.nonce, decision: 'allow', c: ['maps', 'not-a-connector'] });
+    expect(res.status).toBe(302);
+    const to = new URL(res.headers.get('location'));
+    expect(to.origin + to.pathname).toBe(CLAUDE);
+    expect(to.searchParams.get('state')).toBe('st');
+    const t = await (await h.send(form('/agent/token', { grant_type: 'authorization_code', code: to.searchParams.get('code'), redirect_uri: CLAUDE, client_id: c.client_id, code_verifier: verifier }), ON)).json();
+    expect(t.access_token).toStartWith('fat_');
+    const conn = await h.db.prepare('SELECT * FROM agent_connections').first();
+    expect(JSON.parse(conn.connectors)).toEqual(['maps']);
+    expect([conn.login, conn.github_id, conn.client_name]).toEqual(['alice', 42, 'Claude']);
+  });
+
+  test('nothing ticked asks again; Cancel says access_denied and issues nothing', async () => {
+    const h = setup();
+    const c = await atConsent(h);
+    const none = await consentPost(h, c, { nonce: c.nonce, decision: 'allow' });
+    expect(none.status).toBe(400);
+    expect(await none.text()).toContain('Tick at least one');
+    const deny = await consentPost(h, c, { nonce: c.nonce, decision: 'deny', c: 'maps' });
+    expect(new URL(deny.headers.get('location')).searchParams.get('error')).toBe('access_denied');
+    expect((await h.db.prepare('SELECT count(*) AS n FROM agent_tokens').first()).n).toBe(0);
+  });
+
+  test('a post without this page\'s cookie and nonce is refused', async () => {
+    const h = setup();
+    const c = await atConsent(h);
+    expect((await consentPost(h, c, { nonce: 'wrong', decision: 'allow', c: 'maps' })).status).toBe(400);
+    expect((await consentPost(h, { cookie: 'x=1' }, { nonce: c.nonce, decision: 'allow', c: 'maps' })).status).toBe(400);
+    // the cookie from before login returned has no person in it
+    const { body } = await registered(h);
+    const early = (await h.get(authorizeUrl(body.client_id), { env: ON })).headers.get('set-cookie').split(';')[0];
+    expect((await consentPost(h, { cookie: early }, { nonce: c.nonce, decision: 'allow', c: 'maps' })).status).toBe(400);
+    expect((await h.db.prepare('SELECT count(*) AS n FROM agent_tokens').first()).n).toBe(0);
   });
 });
