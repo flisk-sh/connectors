@@ -110,7 +110,7 @@ One pull request for each repository and step.
 
 1. A page in `account` that says how to ask by hand, and a runbook with the table above.
 2. The GitHub id in ship, fleet, connectors, chat, host and analytics. Check inference.
-3. The shared code for the two calls, here, brought to each service by the sync script.
+3. The shared code for the two calls: `person-data.js` in `templates/shared` of flisk-sh/gel, which brings it to each service.
 4. platform and ship answer the calls, and `account` shows them. This is the first useful version.
 5. connectors, chat and fleet. Then inference, analytics, host, grow, founder, jobs and voto.
 6. A check in GEL: a service that stores people must have the two calls.
