@@ -88,4 +88,4 @@ Asked when to turn outside agents on, the owner chose: now, without `mcp-front`.
 - Renewal: after the one hour access token ran out, Claude Code called `list_connections` again with no new sign-in.
 - Disconnect on account.flisk.si: the connection was marked ended, its tokens were deleted, and the agent's next call needed authentication.
 - Not checked: approving a change. No connector with a change action could be connected that day (Linear and GitHub have no app registered for connectors.flisk.si, host has no screen for its key).
-- Not checked: signing in from claude.ai.
+- Checked later the same day: signing in from claude.ai as a custom connector, with only weather ticked. The connector listed only weather, a weather call returned an answer, and both calls were recorded.
