@@ -4,8 +4,8 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { createFakeD1 } from './fake-d1.js';
 import { cleanFleetPods, startFleetCleanup } from '../src/fleet-cleanup.js';
 import worker from '../src/index.js';
+import { FLEET_KEY_ENV, fleetClaims } from './fleet-key.js';
 
-const SECRET = 'fleet-service-secret-for-tests';
 const BASE = 'https://fleet.flisk.si';
 const PAST = '2026-01-01T00:00:00.000Z';
 const FUTURE = '2099-01-01T00:00:00.000Z';
@@ -18,7 +18,7 @@ afterEach(() => {
 
 function freshEnv(extra = {}) {
   const d1 = createFakeD1();
-  return { DB: d1, FLEET_SERVICE_SECRET: SECRET, ...extra };
+  return { DB: d1, ...FLEET_KEY_ENV, ...extra };
 }
 
 function addRow(env, id, login, until) {
@@ -54,9 +54,9 @@ describe('due rows are stopped on fleet', () => {
       ['DELETE', `${BASE}/v1/pods/pod-a`],
       ['DELETE', `${BASE}/v1/pods/pod-b`],
     ]);
-    expect(s.calls[0].init.headers.authorization).toBe(`Bearer ${SECRET}`);
-    expect(s.calls[0].init.headers['x-on-behalf-of']).toBe('alice');
-    expect(s.calls[1].init.headers['x-on-behalf-of']).toBe('bob');
+    expect(await fleetClaims(s.calls[0].init.headers, 'pod_stop')).toMatchObject({ login: 'alice', why: 'cleanup' });
+    expect(await fleetClaims(s.calls[1].init.headers, 'pod_stop')).toMatchObject({ login: 'bob', why: 'cleanup' });
+    expect(s.calls[0].init.headers['x-on-behalf-of']).toBeUndefined();
     expect(s.calls[0].init.redirect).toBe('manual');
     expect(rows(env)).toEqual([]);
   });
@@ -136,9 +136,9 @@ describe('the answer decides whether the row stays', () => {
     expect(rows(env)).toEqual(['boom']);
   });
 
-  test('a missing FLEET_SERVICE_SECRET calls nothing and keeps every row', async () => {
+  test('a missing signing key calls nothing and keeps every row', async () => {
     const env = freshEnv();
-    delete env.FLEET_SERVICE_SECRET;
+    for (const name of Object.keys(FLEET_KEY_ENV)) delete env[name];
     addRow(env, 'pod-a', 'alice', PAST);
     const s = stub();
     expect(await cleanFleetPods(env, s.fetch, NOW)).toEqual({ due: 0, stopped: 0 });

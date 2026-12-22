@@ -5,7 +5,7 @@
   "origin": "https://fleet.flisk.si",
   "auth": "fleet-key",
   "note": "Fleet (fleet.flisk.si) runs the user's sandbox computers (pods) with the user's own provider keys. Those keys stay in fleet and never enter the connectors vault (ADR 0110). Connectors signs each call for the user and one action (ADR 0129). The adapter is worker/src/adapters/fleet-computers.js. The browser computer (src/browserpod.js in chat) is presentation only and is not a connector action.",
-  "platformEnv": ["FS1_KEY", "FLEET_SERVICE_SECRET", "FLEET_URL", "APP_HOST"],
+  "platformEnv": ["FS1_KEY", "FLEET_URL", "APP_HOST"],
   "capabilities": [
     {
       "id": "pod_create",

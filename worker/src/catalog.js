@@ -35,10 +35,10 @@ export function connectorEnabled(desc, env) {
 export function platformConfigured(desc, env) {
   if (desc?.kind !== 'platform') return true;
   const names = Array.isArray(desc.platformEnv) ? desc.platformEnv : [];
-  // FS1_KEY and FLEET_SERVICE_SECRET do the same job until the secret is gone, so one of them is enough (fleet-proof.js).
-  const fleetKeys = names.includes('FS1_KEY') ? ['FS1_KEY', 'FLEET_SERVICE_SECRET'] : [];
-  if (fleetKeys.length && !fleetReady(env)) return false;
-  return names.filter((name) => !fleetKeys.includes(name)).every((name) => typeof env?.[name] === 'string' && env[name] !== '');
+  // FS1_KEY stands for every FS1_KEY_<time>: one signing key is enough (fleet-proof.js).
+  const fleetKey = names.includes('FS1_KEY');
+  if (fleetKey && !fleetReady(env)) return false;
+  return names.filter((name) => name !== 'FS1_KEY').every((name) => typeof env?.[name] === 'string' && env[name] !== '');
 }
 
 export function createCatalog(source) {

@@ -4,8 +4,9 @@ import { describe, expect, test } from 'bun:test';
 import { createCatalog } from '../../src/catalog.js';
 import { CATALOG } from '../../src/catalog.generated.js';
 import { ENV, appAuth, harness } from '../support.js';
+import { FLEET_KEY_ENV } from '../fleet-key.js';
 
-const FLEET_ENV = { ...ENV, FLEET_SERVICE_SECRET: 'fleet-secret-for-approval-tests' };
+const FLEET_ENV = { ...ENV, ...FLEET_KEY_ENV };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 function fleetFetch(log) {

@@ -3,9 +3,9 @@
 import { describe, expect, test } from 'bun:test';
 import { createFakeD1 } from '../fake-d1.js';
 import { call } from '../../src/adapters/fleet-computers.js';
+import { FLEET_KEY_ENV } from '../fleet-key.js';
 
-const SECRET = 'fleet-secret-for-tests';
-const ENV = { FLEET_SERVICE_SECRET: SECRET };
+const ENV = FLEET_KEY_ENV;
 const PAST_OWNER_UNTIL = '2099-01-01T00:00:00.000Z';
 
 function fleetStub(stopStatus) {
