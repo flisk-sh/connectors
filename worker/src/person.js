@@ -13,6 +13,7 @@ const BACKUP_DAYS = 30;
 const APPROVAL_MAX = 900; // an approved change that still says "running" after this is one that died
 const REVOKE_TIMEOUT_MS = 8000;
 const STOPPED = new Set([200, 404, 410]);
+const STOPS_PER_CALL = 30; // Cloudflare allows 50 outgoing calls a request; account asks again for the rest
 const GONE = 'Connectors deleted its copy.';
 
 // Where a company takes back what it gave Flisk, without a client secret, because connectors has none. `client`: it wants our public
@@ -83,10 +84,14 @@ async function remove(ctx, person) {
   if (await db.prepare("SELECT 1 AS busy FROM pending WHERE github_id = ? AND status = 'running' AND created > ? LIMIT 1").bind(id, now - APPROVAL_MAX).first()) return { status: 'in_progress', stays: [] };
 
   // 1. Stop the computers. If one cannot be stopped, nothing is deleted.
-  const computers = await rows(db.prepare('SELECT id, login, github_id FROM fleet_pods WHERE github_id = ?').bind(id));
+  const computers = await rows(db.prepare('SELECT id, login, github_id FROM fleet_pods WHERE github_id = ? ORDER BY created LIMIT ?').bind(id, STOPS_PER_CALL));
   if (computers.length && !fleetReady(env)) throw new Error('fleet cannot be asked');
   const stopped = await Promise.all(computers.map((row) => stopPod(env, deps.fetch, row)));
   if (!stopped.every((status) => STOPPED.has(status))) throw new Error('a computer could not be stopped');
+  if (computers.length === STOPS_PER_CALL) {
+    await db.batch(computers.map((row) => db.prepare('DELETE FROM fleet_pods WHERE id = ?').bind(row.id)));
+    return { status: 'in_progress', stays: [] };
+  }
 
   // 2. Agents lose their access first, then what other companies gave.
   const agentsOf = 'SELECT id FROM agent_connections WHERE github_id = ?';

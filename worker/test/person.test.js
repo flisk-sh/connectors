@@ -176,3 +176,14 @@ test('flisk-sh/secrets can test a new key of account, and nobody else passes', a
   expect((await check({ key: (await pair()).priv })).status).toBe(401);
   expect((await check({ iss: 'chat' })).status).toBe(401);
 });
+
+test('many computers are stopped in rounds, and nothing else is deleted before the last one', async () => {
+  const { db, ask, calls } = await start(OK);
+  await fill(db, 'alice', 42);
+  for (let i = 0; i < 34; i++) db.raw.query('INSERT INTO fleet_pods (id, login, created, until, github_id) VALUES (?, ?, ?, ?, 42)').run(`n${i}`, 'alice', iso(NOW), iso(NOW));
+  expect((await (await ask('DELETE')).json()).status).toBe('in_progress');
+  expect(calls.length).toBe(30);
+  expect(dump(db).grants.length).toBe(3);
+  expect((await (await ask('DELETE')).json()).status).toBe('completed');
+  expect(dump(db).fleet_pods).toEqual([]);
+});
