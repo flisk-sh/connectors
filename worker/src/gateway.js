@@ -514,6 +514,8 @@ export async function runCall(ctx, claims, connector, action, args) {
   if (claims.anon && !guestMayRun(desc, cap)) return { status: 403, body: SIGN_IN };
   // An outside agent gets only the connectors its person ticked (ADR 0128).
   if (claims.agent && !claims.connectors.includes(connector)) return { status: 403, body: { error: 'not_ticked' } };
+  // Other people's data needs its own tick (ADR 0134).
+  if (claims.agent && cap.othersData === true && !claims.connectors.includes(`${connector}:others`)) return { status: 403, body: { error: 'not_ticked', message: 'the person has not ticked this data for the agent' } };
   const openRead = isListedApp(deps, claims.app) && guestMayRun(desc, cap);
   if (!openRead && !mayCall(deps, claims.app, connector)) return { status: 403, body: { error: 'app_not_allowed' } };
   if (cap.returnsSecret === true) return { status: 403, body: { error: 'secret_action' } };

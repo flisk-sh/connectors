@@ -31,7 +31,9 @@ export function offered(ctx) {
     const desc = ctx.catalog.get(name);
     if (!connectorEnabled(desc, ctx.env) || !platformConfigured(desc, ctx.env)) continue;
     if (!publicCapabilities(desc).some((c) => c.returnsSecret !== true)) continue;
-    out.push({ name, title: desc.title || desc.service || name, othersData: typeof desc.othersData === 'string' ? desc.othersData : null });
+    // Actions marked othersData have their own box, never ticked by ticking the connector (ADR 0134).
+    const separate = publicCapabilities(desc).filter((c) => c.othersData === true).map((c) => c.title);
+    out.push({ name, title: desc.title || desc.service || name, othersData: typeof desc.othersData === 'string' ? desc.othersData : null, separate });
   }
   return out;
 }
@@ -40,7 +42,7 @@ function pageHtml({ who, client, nonce, list, problem }) {
   const rows = list
     .map(
       (c) =>
-        `<label style="display:block;margin:.6rem 0"><input type="checkbox" name="c" value="${esc(c.name)}"> <b>${esc(c.title)}</b>${c.othersData ? `<br><small style="color:#8a4b00">${esc(c.othersData)}</small>` : ''}</label>`,
+        `<label style="display:block;margin:.6rem 0"><input type="checkbox" name="c" value="${esc(c.name)}"> <b>${esc(c.title)}</b>${c.othersData ? `<br><small style="color:#8a4b00">${esc(c.othersData)}</small>` : ''}</label>${c.separate.length ? `<label style="display:block;margin:-.3rem 0 .6rem 1.6rem"><input type="checkbox" name="o" value="${esc(c.name)}"> Also: ${esc(c.separate.join(', '))}</label>` : ''}`,
     )
     .join('');
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect ${esc(client.name)} to Flisk</title>
@@ -88,7 +90,13 @@ export async function consentSubmit(req, ctx) {
   const ticked = new Set(form.getAll('c').map(String));
   const connectors = offered(ctx).map((c) => c.name).filter((n) => ticked.has(n));
   if (connectors.length === 0) return consent(req, ctx, { who: pending.who, client, pending: stripped(pending) }, 'Tick at least one connector, or cancel.');
-  return issueCode(ctx, { who: pending.who, pending, client, connectors });
+  // The second box counts only for a connector that is ticked and offers it.
+  const also = new Set(form.getAll('o').map(String));
+  const others = offered(ctx).filter((c) => c.separate.length && also.has(c.name) && connectors.includes(c.name)).map((c) => othersTick(c.name));
+  return issueCode(ctx, { who: pending.who, pending, client, connectors: [...connectors, ...others] });
 }
+
+// How the second tick is kept on the connection, next to the connector names (a name cannot hold a colon).
+export const othersTick = (connector) => `${connector}:others`;
 
 const stripped = ({ who, nonce, ...rest }) => rest;
