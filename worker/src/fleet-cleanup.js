@@ -20,7 +20,7 @@ function fleetBase(env) {
 }
 
 // One pod_stop as the row's owner. Returns the HTTP status; a network failure throws and the caller keeps the row.
-async function stopPod(env, fetchImpl, row) {
+export async function stopPod(env, fetchImpl, row) {
   const [method, path] = ROUTES.pod_stop;
   const base = fleetBase(env);
   const res = await fetchImpl(`${base}${path.replace('{id}', () => encodeURIComponent(row.id))}`, {

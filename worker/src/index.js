@@ -15,6 +15,8 @@
 //   GET  /oauth/<name>-client.json           public OAuth client metadata
 //   GET  /embed                              "My connections" widget page (iframe, no cookies)
 //   POST /embed/api/connections              widget's list call; fa1 token in the JSON body, Origin must be this site
+//   GET|DELETE /person-data                  service JWT of account: a person's own data (ADR 0136, src/person.js)
+//   GET  /fs1/check                          where flisk-sh/secrets tests a new key of account
 //   POST /webhooks/github-app                GitHub App webhook (off unless GITHUB_APP_ENABLED=1); signed, then the github-app adapter
 
 import { CATALOG } from './catalog.generated.js';
@@ -35,6 +37,7 @@ import { consent, consentSubmit } from './agents-consent.js';
 import { disconnectAgents, listAgents, listWaiting } from './agents-api.js';
 import { endConnection } from './agents.js';
 import { landing } from './landing.js';
+import { personRoutes } from './person.js';
 
 export { json, appSecrets };
 
@@ -55,6 +58,10 @@ export async function handle(req, env, deps = {}) {
 
   const ctx = { env, db: env && env.DB, deps: d, catalog: d.catalog, ip: req.headers.get('cf-connecting-ip') };
   try {
+    // A person downloads or deletes their data on account.flisk.si (ADR 0136).
+    const person = await personRoutes(req, ctx);
+    if (person) return person;
+
     if (pathname === '/api/connections') {
       if (req.method !== 'GET') return methodNotAllowed();
       const auth = await authenticate(req, env, d, 'read');

@@ -113,6 +113,18 @@ computer can stay on until the next one. Each run:
 - A row is deleted when fleet answers 200, 404 or 410. Any other answer, or a network failure, keeps the row for the next run.
 - If both keys or the `DB` binding are missing, the run calls nothing and keeps every row.
 
+
+## A person's own data
+
+`GET /person-data` gives account.flisk.si a copy of what connectors keeps about one person, and `DELETE /person-data` deletes it
+(ADR 0136, `src/person.js`). Only account may ask, with a service token for one person and one use.
+
+- A deletion stops the person's computers first. If one cannot be stopped, nothing is deleted.
+- Then it ends agents, and the access at Google, Linear, Slack and Thor. GitHub and Notion ask for a client secret that connectors
+  does not have, so the answer tells the person to remove Flisk there.
+- Then it deletes the rows, found by GitHub id. Old rows without an id get it first; if GitHub cannot say whose they are, the call fails.
+- `src/person-data.js` is a copy from flisk-sh/gel. Do not edit it here.
+
 ## Commerce publish stubs (ADR 0106)
 
 `product_publish` and `product_update` (connector `commerce`, access `write`) are real write actions with a summary line
