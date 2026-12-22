@@ -22,5 +22,11 @@ export function createFakeD1() {
     });
     return make([]);
   };
-  return { prepare, exec: (sql) => db.exec(sql), raw: db };
+  // Not atomic here (D1's is): the statements run one after another.
+  const batch = async (statements) => {
+    const out = [];
+    for (const s of statements) out.push(await s.run());
+    return out;
+  };
+  return { prepare, batch, exec: (sql) => db.exec(sql), raw: db };
 }

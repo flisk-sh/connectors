@@ -29,6 +29,8 @@ import { githubAppWebhook } from './webhooks.js';
 import { isLoginBrokered, loginConnectDone, startLoginConnect } from './login-connect.js';
 import { startFleetCleanup } from './fleet-cleanup.js';
 import { PROBE_CLAIMS, isProbeKey } from './probe-key.js';
+import { agentsOn, authenticateAgent, authorize, discovery, issuerOf, loginReturn, register, token as agentToken } from './agents.js';
+import { consent } from './agents-consent.js';
 
 export { json, appSecrets };
 
@@ -112,11 +114,23 @@ export async function handle(req, env, deps = {}) {
       return json(200, { revoked: await revokeOne(ctx.db, auth.claims.login, name, d.now()) });
     }
 
+    // Outside agents (ADR 0128): off unless AGENTS_ENABLED is "1", and then these paths exist and /mcp also takes a Bearer token.
+    if (agentsOn(env)) {
+      const out = await agentRoutes(req, ctx, pathname);
+      if (out) return out;
+    }
+
     if (pathname === '/mcp') {
       if (req.method !== 'POST') return methodNotAllowed();
       if (await isProbeKey(env, req)) return handleMcp(req, ctx, PROBE_CLAIMS);
+      if (agentsOn(env) && (req.headers.get('Authorization') || '').startsWith('Bearer ')) {
+        const claims = await authenticateAgent(ctx, req.headers.get('Authorization'));
+        if (!claims) return signInNeeded(req, env, 'invalid_token');
+        vaultKey(env);
+        return handleMcp(req, ctx, claims);
+      }
       const auth = await authenticate(req, env, d, 'read');
-      if (auth.response) return auth.response;
+      if (auth.response) return agentsOn(env) && auth.response.status === 401 ? signInNeeded(req, env) : auth.response;
       vaultKey(env);
       return handleMcp(req, ctx, auth.claims);
     }
@@ -172,6 +186,25 @@ export async function handle(req, env, deps = {}) {
   }
 
   return json(404, { error: 'not_found' });
+}
+
+// 401 for /mcp with the pointer an agent follows to sign in (RFC 9728).
+function signInNeeded(req, env, error) {
+  const res = json(401, { error: error || 'unauthorized' });
+  res.headers.set('www-authenticate', `Bearer resource_metadata="${issuerOf(req, env)}/.well-known/oauth-protected-resource"${error ? `, error="${error}"` : ''}`);
+  return res;
+}
+
+async function agentRoutes(req, ctx, pathname) {
+  const get = req.method === 'GET';
+  if (get && (pathname === '/.well-known/oauth-authorization-server' || pathname === '/.well-known/oauth-protected-resource' || pathname === '/.well-known/oauth-protected-resource/mcp')) return discovery(req, ctx.env);
+  if (!pathname.startsWith('/agent/')) return null;
+  const only = (method, run) => (req.method === method ? run() : methodNotAllowed());
+  if (pathname === '/agent/register') return only('POST', () => register(req, ctx));
+  if (pathname === '/agent/authorize') { vaultKey(ctx.env); return only('GET', () => authorize(req, ctx)); }
+  if (pathname === '/agent/return') { vaultKey(ctx.env); return only('POST', () => loginReturn(req, ctx, consent)); }
+  if (pathname === '/agent/token') return only('POST', () => agentToken(req, ctx));
+  return null;
 }
 
 // An OAuth connector (kind oauth with its oauth block), or null.
