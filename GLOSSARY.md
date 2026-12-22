@@ -5,22 +5,31 @@ Words used in this repo and its ADRs. One meaning each.
 ## People and sites
 
 **Person**
-: Someone who uses Flisk. Flisk knows a person by one GitHub account, so someone with two GitHub accounts is two people to Flisk. _Avoid_: user, member
+: A human who uses Flisk. A person can have more than one user, such as one for work and one of their own.
+
+**User**
+: The one record Flisk has for a person, with its own id (`usr_...`), kept at Flisk Login ([ADR 0137](docs/adr/0137-a-flisk-user.md)). Everything a service stores belongs to a user. _Avoid_: account (that is the page), member
+
+**Identity**
+: One way to sign in to a user: a GitHub account or a Google account, known by that provider's own id and never by name or email. A user has at most one of each.
 
 **Flisk Login**
-: `login.flisk.si`: the door. It proves who a person is, with GitHub, and sends them back to the site they came from. People pass through it for a moment, with every Flisk sign-in that uses it; nobody has a reason to visit it. It stores nothing. Not for one service calling another: that is a service token. _Avoid_: Flisk Account, auth service
+: `login.flisk.si` (repo `flisk-sh/login`): the door. It proves who a person is, with GitHub or Google, and sends them back to the site they came from. It keeps users, identities, sessions and access, and no provider token. No site asks for a password or runs a sign-in of its own ([ADR 0126](docs/adr/0126-who-signs-in-where.md)). Not for one service calling another: that is a service token. _Avoid_: Flisk Account, auth service
 
 **Flisk Account**
-: `account.flisk.si`: the page about you. It shows who you are at Flisk and your connections. It is itself a site that signs people in through Flisk Login. _Avoid_: login, profile
+: `account.flisk.si` (repo `flisk-sh/account`): the page about you. It shows who you are at Flisk, where you are signed in, and what is connected. It keeps no database: it asks Flisk Login and the vault. _Avoid_: login, profile
 
 **Flisk Platform**
-: `platform.flisk.si`: the page about your work. It shows your projects and the services they use. _Avoid_: console, dashboard
+: `platform.flisk.si` (repo `flisk-sh/platform`): the page about your work. It shows your projects and the services they use, and is where a person connects their own website to every Flisk service. _Avoid_: console, dashboard
 
 **Session**
-: What one site remembers after a sign-in, so it does not ask again. Each site has its own; signing out of one does not sign out of the others.
+: One browser in which a user is signed in, as one row at Flisk Login ([ADR 0138](docs/adr/0138-one-session-table.md)). Each site opened from it has a session of its own that can be ended alone.
 
 **Switch account**
-: To replace a site's session with that of another GitHub account ([ADR 0133](docs/adr/0133-switch-accounts.md)). It joins nothing and moves nothing. _Avoid_: link accounts, merge accounts
+: To change which user a site's session belongs to, from the users signed in at Flisk Login in this browser ([ADR 0139](docs/adr/0139-switch-between-users.md)). It joins nothing and moves nothing. _Avoid_: link accounts, merge accounts
+
+**Access**
+: What a user may open: a row at Flisk Login with a site and a role ([ADR 0141](docs/adr/0141-who-may-do-what.md)). Whether a thing is theirs is decided by the service that has it. _Avoid_: permission list
 
 **Connection**
 : A person's permission for Flisk to use another service, such as Linear, for them. Kept in the vault, shown on Flisk Account. _Avoid_: integration, login
@@ -62,12 +71,3 @@ Words used in this repo and its ADRs. One meaning each.
 
 **Service account**
 : A login for a program instead of a person. Here each calling service is one, known by its name (`iss`) and its own key.
-
-**Platform**
-: `platform.flisk.si` (repo `flisk-sh/platform`): where a person connects their own website to every Flisk service, on one page. A Flisk site that has a service of its own (Ship, fleet, the gateway) is reached from here. Not the same as the Account.
-
-**Account**
-: `account.flisk.si` (repo `flisk-sh/account`): a person's own Flisk page. They sign in through `login.flisk.si`, see what is connected to them (sites and agents) and end those connections. It keeps no database of people: the sign-in is the login's. Not the same as the Platform, which is about a website, not a person.
-
-**Login**
-: `login.flisk.si`: the one sign-in every Flisk site shares. A site never asks for a password itself ([ADR 0126](docs/adr/0126-who-signs-in-where.md)).

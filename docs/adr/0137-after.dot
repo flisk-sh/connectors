@@ -1,0 +1,22 @@
+// Drawn for 0137-a-flisk-user.md. Redraw: dot -Tsvg docs/adr/0137-after.dot -o docs/adr/0137-after.svg
+digraph after {
+  rankdir=LR; nodesep=0.45; ranksep=1.2; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>After: one Flisk user, kept in one place, with more than one way to sign in</b><br/><font point-size="13">green = new, grey = as today</font><br/> >;
+  node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
+
+  person [label=<<b>A person</b>>];
+  sites [label=<<b>Every Flisk site</b><br/><font point-size="12">the same flisk-session.js,<br/>own data under the user id</font>>, color="#2e8b57", penwidth=2];
+  account [label=<<b>account.flisk.si</b><br/><font point-size="12">the page: who I am, where I am<br/>signed in, what has access</font>>];
+  login [label=<<b>login.flisk.si</b><br/><font point-size="12">the only one that proves who you are</font>>];
+  db [label=<<b>users, identities,<br/>sessions, access</b>>, shape=cylinder, color="#2e8b57", penwidth=2];
+  github [label=<<b>GitHub</b>>];
+  google [label=<<b>Google</b><br/><font point-size="12">last step</font>>, color="#2e8b57", penwidth=2];
+
+  person -> sites; person -> account;
+  sites -> login [label="sign in, and a check\nevery 15 minutes", color="#2e8b57", fontcolor="#1f6b40", penwidth=2];
+  account -> login [label="show, end, add", color="#2e8b57", fontcolor="#1f6b40", penwidth=2];
+  login -> db [color="#2e8b57", penwidth=2];
+  login -> github;
+  login -> google [color="#2e8b57", penwidth=2];
+}

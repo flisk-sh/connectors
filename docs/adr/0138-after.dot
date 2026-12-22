@@ -1,0 +1,23 @@
+// Drawn for 0138-one-session-table.md. Redraw: dot -Tsvg docs/adr/0138-after.dot -o docs/adr/0138-after.svg
+digraph after {
+  rankdir=LR; nodesep=0.45; ranksep=1.3; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>After: the site checks by itself, and asks login only when it is time</b><br/><font point-size="13">green = new, grey = as today</font><br/> >;
+  node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
+
+  req [label=<<b>A request</b><br/><font point-size="12">with the site's cookie</font>>];
+  site [label=<<b>The site</b><br/><font point-size="12">checks its own signature</font>>];
+  page [label=<<b>Answer</b>>];
+  login [label=<<b>login.flisk.si</b><br/><font point-size="12">is this session still open?</font>>, color="#2e8b57", penwidth=2];
+  table [label=<<b>sessions</b>>, shape=cylinder, color="#2e8b57", penwidth=2];
+  account [label=<<b>account.flisk.si</b><br/><font point-size="12">Sign out everywhere</font>>, color="#2e8b57", penwidth=2];
+  out [label=<<b>Sign in again</b>>, color="#2e8b57", penwidth=2];
+
+  req -> site;
+  site -> page [label="checked under\n15 minutes ago"];
+  site -> login [label="older, or a\nsensitive action", color="#2e8b57", fontcolor="#1f6b40", penwidth=2];
+  login -> table [color="#2e8b57", penwidth=2];
+  account -> login [label="end them", color="#2e8b57", fontcolor="#1f6b40", penwidth=2, constraint=false];
+  login -> page [label="open", color="#2e8b57", fontcolor="#1f6b40", penwidth=2];
+  login -> out [label="ended", color="#2e8b57", fontcolor="#1f6b40", penwidth=2];
+}

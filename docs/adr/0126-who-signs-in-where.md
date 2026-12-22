@@ -40,7 +40,7 @@ One rule for each kind of caller. A service never invents its own.
 
 As today. A site checks the token with login's public key and keeps its own session cookie. No new service gets its own GitHub OAuth app. The older ones move over, one pull request each.
 
-`login.flisk.si` stays identity only (0001). It issues nothing for connectors.
+`login.flisk.si` stays identity only (0001). Since [0137](0137-a-flisk-user.md) it also keeps users and sessions. It issues nothing for connectors.
 
 ### 2. A model acts for a person: through the gateway
 
