@@ -1,6 +1,6 @@
 # 0133. Switching accounts uses GitHub's account picker
 
-Status: Proposed (2026-12-22). Applies rule 1 of [0126](0126-who-signs-in-where.md). Used by the platform of [0132](0132-platform-acts-for-a-person.md).
+Status: Accepted (2026-12-22). Applies rule 1 of [0126](0126-who-signs-in-where.md). Used by the platform of [0132](0132-platform-acts-for-a-person.md).
 
 ## In short
 
@@ -89,7 +89,6 @@ One pull request each:
 3. ship: the same, with the id in its session, and "Continue as B".
 4. account, then the other sites on login, one by one.
 
-## To decide
+## Decided by the owner
 
-1. Option A?
-2. May the platform come first, before ship? Recommended: yes, most people will switch there.
+Option A, with the platform before ship (2026-12-22).
