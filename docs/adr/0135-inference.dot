@@ -1,0 +1,17 @@
+// Drawn for 0135-inference-keeps-its-key.md. Redraw: dot -Tsvg docs/adr/0135-inference.dot -o docs/adr/0135-inference.svg
+digraph inference {
+  rankdir=LR; nodesep=0.35; ranksep=1.3; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>Model calls keep their own key</b><br/><font point-size="13">Before and after are the same on purpose</font><br/> >;
+  node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
+  subgraph cluster_a { label=<<b>Before (0115, 0127)</b>>; style="rounded"; color="#bbbbbb"; fontname="Helvetica";
+    c1 [label=<<b>chat, learn, bot,<br/>founder, grow</b><br/><font point-size="12">each holds INFERENCE_KEY</font>>];
+    i1 [label=<<b>inference.flisk.si</b><br/><font point-size="12">checks the key, limits per key</font>>, fillcolor="#dff3e4", color="#3c8d53"];
+    c1 -> i1 [label=<key>]; }
+  subgraph cluster_b { label=<<b>After (this ADR)</b>>; style="rounded"; color="#bbbbbb"; fontname="Helvetica";
+    c2 [label=<<b>chat, learn, bot,<br/>founder, grow</b><br/><font point-size="12">each holds INFERENCE_KEY</font>>];
+    i2 [label=<<b>inference.flisk.si</b><br/><font point-size="12">checks the key, limits per key</font>>, fillcolor="#dff3e4", color="#3c8d53"];
+    c2 -> i2 [label=<key, written down as<br/>a rule, not a gap>, color="#2e8b57", fontcolor="#1f6b40", penwidth=2];
+    g2 [label=<<b>signed JWT</b><br/><font point-size="12">needs a GitHub login:<br/>guests have none</font>>, fillcolor="#fbe3e3", color="#c0392b", style="rounded,filled,dashed"];
+    c2 -> g2 [label=<not used>, style=dashed, color="#c0392b", fontcolor="#c0392b"]; }
+}
