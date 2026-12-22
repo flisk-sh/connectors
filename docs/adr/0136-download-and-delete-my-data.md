@@ -46,8 +46,8 @@ In the EU a person may ask for a copy of their data and for its deletion, and mu
 
 | Call | Scope in the token | Answer |
 | --- | --- | --- |
-| `GET /person-data` | `person.read` | JSON: the service, the time, and everything it keeps about this person |
-| `DELETE /person-data` | `person.delete` | `completed`, or `in_progress` while it stops things; and what stays, why, and until when |
+| `GET /person-data` | `person_read` | JSON: the service, the time, and everything it keeps about this person |
+| `DELETE /person-data` | `person_delete` | `completed`, or `in_progress` while it stops things; and what stays, why, and until when |
 
 - The status words come from [OpenDSR](https://github.com/opengdpr/OpenDSR), the open standard for such requests. The rest of OpenDSR is for requests between companies, with callbacks and certificates. We do not need it.
 - `DELETE` can be sent again without harm. Account asks again until the answer is `completed`, so account still needs no database.
