@@ -1,0 +1,18 @@
+// Drawn for 0136-download-and-delete-my-data.md. Redraw: dot -Tsvg docs/adr/0136-after.dot -o docs/adr/0136-after.svg
+digraph after {
+  rankdir=LR; nodesep=0.35; ranksep=1.5; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>After: one page, two calls in each service</b><br/><font point-size="13">green = new, grey = as today</font><br/> >;
+  node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
+
+  person [label=<<b>A person</b>>];
+  model [label=<<b>A model or a script</b>>];
+  account [label=<<b>account.flisk.si</b><br/><font point-size="12">Your data<br/>stores nothing</font>>, color="#2e8b57", penwidth=2];
+  service [label=<<b>Each Flisk service</b><br/><font point-size="12">ship, fleet, chat, ...<br/>1 checks the GitHub id<br/>2 stops what runs<br/>3 deletes</font>>, color="#2e8b57", penwidth=2];
+  answer [label=<<b>Answer</b><br/><font point-size="12">done, still working, or could not<br/>what stays, and until when</font>>, color="#2e8b57", penwidth=2];
+
+  person -> account [label=<Download or Delete,<br/>fresh sign-in<br/><font point-size="6"> </font>>, color="#2e8b57", fontcolor="#1f6b40", penwidth=2];
+  model -> account [label=<not possible<br/><font point-size="6"> </font>>, style=dashed, arrowhead=tee, color="#c0392b", fontcolor="#c0392b"];
+  account -> service [label=<service token: one person,<br/>one action, 60 seconds<br/><font point-size="6"> </font>>, color="#2e8b57", fontcolor="#1f6b40", penwidth=2];
+  service -> answer [color="#2e8b57", penwidth=2];
+}
