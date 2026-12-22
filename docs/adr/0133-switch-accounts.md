@@ -73,12 +73,10 @@ A hint is never proof. Who the person is still comes only from GitHub's answer. 
 - Sites with GitHub sign-in code of their own (analytics, chat, fleet, host, inference, pages and others, found by search on 2026-12-22) get this when they move to login, step 5 of 0126. This is one more reason to move them, not a reason to copy it into them.
 - The vault here is keyed by GitHub name (0126, consequences). Switching makes that neither better nor worse.
 
-## To test before the code is merged
+## Tested at GitHub (2026-12-22, one account signed in)
 
-With two real GitHub accounts signed in to one browser:
-
-1. `prompt=select_account` shows the picker, also when Flisk was approved before.
-2. What `login=<name>` does when that account is signed in, and when it is not. If it does not choose the account, "Continue as B" uses the picker too.
+- `prompt=select_account` shows the picker, also when Flisk was approved before. It offers "Use a different account".
+- `login=<name>` alone only shows a line at the top. The main button still approves the account that is signed in. So "Continue as B" always sends the picker too.
 
 ## Order of work
 
