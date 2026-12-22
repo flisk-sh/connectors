@@ -1,6 +1,6 @@
 # 0136. Download and delete my data, in one place
 
-Status: Proposed (2026-12-22). Uses [0126](0126-who-signs-in-where.md) rule 3 and the token of [0129](0129-service-tokens-are-jwt.md).
+Status: Accepted (2026-12-22). Uses [0126](0126-who-signs-in-where.md) rule 3 and the token of [0129](0129-service-tokens-are-jwt.md).
 
 ## In short
 
@@ -83,7 +83,7 @@ If step 1 fails, nothing else is deleted, and the page says so. A computer that 
 
 | Option | Pros | Cons |
 | --- | --- | --- |
-| **A. One page, two calls in each service (proposed)** | One place for the person. Services stay separate. A new service joins with two routes | `account` becomes able to delete for anyone. Work in 12 repositories |
+| **A. One page, two calls in each service (chosen)** | One place for the person. Services stay separate. A new service joins with two routes | `account` becomes able to delete for anyone. Work in 12 repositories |
 | **B. A button in each service** | No new trust between services | The person must find 12 buttons, and never knows if one was missed |
 | **C. A connector for privacy, used by a model** | Works from chat. Reuses the approvals | A trick text in a page could make a model ask for it. Too much harm for one careless yes |
 | **D. By hand, on request** | Nothing to build. Can start today | Slow, easy to miss a service, and the owner needs access to everyone's data |
@@ -115,7 +115,6 @@ One pull request for each repository and step.
 5. connectors, chat and fleet. Then inference, analytics, host, grow, founder, jobs and voto.
 6. A check in GEL: a service that stores people must have the two calls.
 
-## To decide by the owner
+## Decided by the owner
 
-1. Option A, with step 1 now?
-2. Delete at once (proposed), or wait 7 days with a way back? Waiting protects against a stolen session, but every service then has to remember the request.
+Option A (2026-12-22). A delete happens at once. There is no waiting time.
