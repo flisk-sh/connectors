@@ -62,3 +62,12 @@ Words used in this repo and its ADRs. One meaning each.
 
 **Service account**
 : A login for a program instead of a person. Here each calling service is one, known by its name (`iss`) and its own key.
+
+**Platform**
+: `platform.flisk.si` (repo `flisk-sh/platform`): where a person connects their own website to every Flisk service, on one page. A Flisk site that has a service of its own (Ship, fleet, the gateway) is reached from here. Not the same as the Account.
+
+**Account**
+: `account.flisk.si` (repo `flisk-sh/account`): a person's own Flisk page. They sign in through `login.flisk.si`, see what is connected to them (sites and agents) and end those connections. It keeps no database of people: the sign-in is the login's. Not the same as the Platform, which is about a website, not a person.
+
+**Login**
+: `login.flisk.si`: the one sign-in every Flisk site shares. A site never asks for a password itself ([ADR 0126](docs/adr/0126-who-signs-in-where.md)).
