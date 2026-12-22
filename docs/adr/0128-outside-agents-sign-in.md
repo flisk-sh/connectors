@@ -64,3 +64,12 @@ One row per call: time, connection, connector, action and result code. No argume
 - Signing out of `chat` on a shared computer no longer ends connections. The next person there still cannot use them without signing in.
 - Free plan: every call and every session start is a Worker request out of 100,000 a day. Connector session starts alone took about 62,000 on 2026-12-16. `mcp-front` answers those for public servers; whether it can for one with sign-in has to be tested before this ships.
 - A flag turns outside agents off without a deploy of anything else.
+
+## Addendum (2026-12-22): can `mcp-front` answer session starts for a server with sign-in?
+
+Tested with a stand-in sign-in Worker ([flisk-sh/mcp-front#1](https://github.com/flisk-sh/mcp-front/pull/1)).
+
+- **Not as it was.** `mcp-front` never answers a caller that sends `Authorization`, so every signed-in session start went to the Worker: 20 session starts, 20 Worker requests.
+- **With one change, yes.** The handshake (`initialize`, `server/discover`, `ping`, `tools/list`) is the same for every person here, because `gateway.js` answers it from a fixed list. A host named in `MCP_SIGNED_IN_HOSTS` gets it from memory when the caller sends a Bearer token: 20 session starts, 1 Worker request an hour. A call with no token, or a token the Worker refused, still reaches the Worker, so its 401 starts the sign-in. Tool calls always reach the Worker, which checks the token. A token that was ended learns it at its first call, not at the handshake.
+- **Still to do before the flag is turned on, by the owner:** deploy that change to the VM and switch `connectors.flisk.si` to it (README of `mcp-front`, "Switch a connector over"). Until then outside agents stay off, and the code in this repo is dormant.
+- **Costs that stay:** each tool call, each refresh (about one an hour per agent) and each sign-in is a Worker request. At 500 calls a day per connection the limit holds for about 150 busy agents on the free plan, before other traffic.
