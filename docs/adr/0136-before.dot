@@ -1,0 +1,16 @@
+// Drawn for 0136-download-and-delete-my-data.md. Redraw: dot -Tsvg docs/adr/0136-before.dot -o docs/adr/0136-before.svg
+digraph before {
+  rankdir=LR; nodesep=0.35; ranksep=1.9; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>Before: find it yourself, service by service</b><br/><font point-size="13">red = no way to delete everything there</font><br/> >;
+  node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
+
+  person [label=<<b>A person</b><br/><font point-size="12">"What do you know about me?"</font>>];
+  platform [label=<<b>platform</b><br/><font point-size="12">knows the GitHub id</font>>];
+  parts [label=<<b>ship, fleet, connectors, grow, founder</b><br/><font point-size="12">one project, key or business at a time</font>>, fillcolor="#fbe3e3", color="#c0392b"];
+  none [label=<<b>chat, inference, host, analytics, jobs, voto</b><br/><font point-size="12">no button for all your data</font>>, fillcolor="#fbe3e3", color="#c0392b"];
+
+  person -> platform [label=<Delete my data<br/><font point-size="6"> </font>>];
+  person -> parts [label=<delete piece by piece<br/><font point-size="6"> </font>>, color="#c0392b", fontcolor="#c0392b"];
+  person -> none [label=<ask the owner<br/><font point-size="6"> </font>>, style=dashed, color="#c0392b", fontcolor="#c0392b"];
+}
