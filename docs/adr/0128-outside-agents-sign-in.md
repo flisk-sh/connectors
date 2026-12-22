@@ -73,3 +73,12 @@ Tested with a stand-in sign-in Worker ([flisk-sh/mcp-front#1](https://github.com
 - **With one change, yes.** The handshake (`initialize`, `server/discover`, `ping`, `tools/list`) is the same for every person here, because `gateway.js` answers it from a fixed list. A host named in `MCP_SIGNED_IN_HOSTS` gets it from memory when the caller sends a Bearer token: 20 session starts, 1 Worker request an hour. A call with no token, or a token the Worker refused, still reaches the Worker, so its 401 starts the sign-in. Tool calls always reach the Worker, which checks the token. A token that was ended learns it at its first call, not at the handshake.
 - **Still to do before the flag is turned on, by the owner:** deploy that change to the VM and switch `connectors.flisk.si` to it (README of `mcp-front`, "Switch a connector over"). Until then outside agents stay off, and the code in this repo is dormant.
 - **Costs that stay:** each tool call, each refresh (about one an hour per agent) and each sign-in is a Worker request. At 500 calls a day per connection the limit holds for at most 200 busy agents on the free plan, before other traffic.
+
+## Owner's decision (2026-12-22): turned on without `mcp-front`
+
+Asked when to turn outside agents on, the owner chose: now, without `mcp-front`.
+
+- `mcp-front` is not running (no tunnel exists; it needs a new machine), so every agent session start is a Worker request. That is small while few people add the connector. Nothing caps it.
+- Revisit when the Worker's daily requests show it: then run `mcp-front` with `MCP_SIGNED_IN_HOSTS` ([flisk-sh/mcp-front#1](https://github.com/flisk-sh/mcp-front/pull/1)).
+- `AGENTS_ENABLED` is `1` on the live Worker, stored as a secret so a deploy keeps it. To turn outside agents off, delete it or set any other value.
+- Checked live the same day: discovery, registration, the refusal of another redirect address, `/agent/authorize` sending the person to `login.flisk.si`, `/mcp` refusing a missing or unknown token. A full sign-in by a person, and a call made with its token, were not yet checked.
