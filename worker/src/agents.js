@@ -181,7 +181,17 @@ export async function loginReturn(req, ctx, consent) {
   if (!who) return page(400, 'Cannot connect', 'Flisk could not tell who you are. Start again from the agent.');
   const client = await openClientFor(ctx.env, pending.client_id, pending.redirect);
   if (!client) return page(400, 'Cannot connect', 'This agent is not known to Flisk.');
+  await dropOtherPeople(ctx, who);
   return consent(req, ctx, { who, client, pending });
+}
+
+/**
+ * GitHub lets a freed name be taken by someone else (ADR 0126). A connection stores the GitHub id next to the login; when that
+ * login signs in with another id, it is another person, and the agent connections kept for the old one are deleted.
+ */
+export async function dropOtherPeople(ctx, who) {
+  const { results } = await ctx.db.prepare('SELECT id FROM agent_connections WHERE login = ? AND github_id != ? AND revoked_at IS NULL').bind(who.login, who.id).all();
+  for (const row of results || []) await endConnection(ctx.db, row.id, ctx.deps.now());
 }
 
 /** Issues a code for what the person ticked (called by the consent page). Returns the redirect to the agent. */
