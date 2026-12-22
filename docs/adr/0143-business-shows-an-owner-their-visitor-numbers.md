@@ -1,6 +1,6 @@
 # 0143. Flisk Business shows a signed-in owner the visitor numbers of their own sites
 
-Status: Proposed (2026-12-22). Needs a decision from the owner of Flisk. Uses [0129](0129-service-tokens-are-jwt.md) and [0132](0132-platform-acts-for-a-person.md). Ties to [0137](0137-a-flisk-user.md) to [0142](0142-session-code-has-one-source.md), [flisk-sh/analytics ADR 0001 to 0003](https://github.com/flisk-sh/analytics/tree/main/docs/adr) and [flisk-sh/business ADR 0001](https://github.com/flisk-sh/business/blob/main/docs/adr/0001-four-answers-for-an-owner.md) (its point 4 sends this question here).
+Status: Accepted (2026-12-22). Uses [0129](0129-service-tokens-are-jwt.md) and [0132](0132-platform-acts-for-a-person.md). Ties to [0137](0137-a-flisk-user.md) to [0142](0142-session-code-has-one-source.md), [flisk-sh/analytics ADR 0001 to 0003](https://github.com/flisk-sh/analytics/tree/main/docs/adr) and [flisk-sh/business ADR 0001](https://github.com/flisk-sh/business/blob/main/docs/adr/0001-four-answers-for-an-owner.md) (its point 4 sends this question here).
 
 ## In short
 
@@ -120,7 +120,7 @@ All Workers share 100,000 requests a day. This design adds requests only when an
 | E. Business reads Analytics's data itself | Fewer hops | Two copies of the ownership and invitation rules. Business would need rights on Analytics's data |
 | F. Keep a link out to Analytics | Nothing to build | The owner of a bakery meets a developer tool. What we have today, and why this ADR exists |
 
-## Order of work (nothing is built before the owner accepts)
+## Order of work (accepted, nothing built yet)
 
 Each step is its own pull request and useful alone.
 
@@ -129,10 +129,6 @@ Each step is its own pull request and useful alone.
 3. Business: sign and read `list_sites` through the binding, the Visitors tab, the "not invited" text, the 30-minute cache. No features beyond it, and not before three owners have used version one for a week ([.github ADR 0003](https://github.com/flisk-sh/.github/blob/main/docs/adr/0003-product-names.md), step 4).
 4. Measure the requests and write the number here.
 
-## What the owner decides
+## Decided by the owner
 
-- **Option A**, with only the two reads and the limits in point 3?
-- Is a cache of 30 minutes right? (Longer saves requests, shorter shows newer numbers.)
-- Does this wait for the three-owners week, or may steps 1 and 2 start now? (They add no feature to Business.)
-
-Recommendation: A, 30 minutes, steps 1 and 2 may start after acceptance, step 3 after the week.
+Option A with only the two reads and the limits in point 3, and a 30-minute cache (2026-12-22). Steps 1 and 2 of the order of work may start now, because they add no feature to Business. Step 3 waits until three owners have used version one for a week.
