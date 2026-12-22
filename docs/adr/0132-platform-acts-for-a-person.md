@@ -4,7 +4,7 @@ Status: Accepted (2026-12-22). Uses [0126](0126-who-signs-in-where.md) rule 3 an
 
 ## In short
 
-- [platform.flisk.si](https://github.com/flisk-sh/console) is the platform over all Flisk services. Today its buttons open the service's own page.
+- [platform.flisk.si](https://github.com/flisk-sh/platform) is the platform over all Flisk services. Today its buttons open the service's own page.
 - We want the button to do the step: press Deploy, and the app deploys.
 - For that, five services must believe the platform when it says "Ana pressed this". This page lists **exactly** what they believe it about, and nothing else is allowed.
 
