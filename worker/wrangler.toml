@@ -12,6 +12,8 @@ keep_vars = true
 #   GEL_PROBE_KEY  set by flisk-sh/secrets, never by hand: lets GEL list the /mcp tools (src/probe-key.js).
 #   FS1_KEY_<time>        signs the calls to fleet; set and replaced by flisk-sh/secrets, never by hand (ADR 0129)
 #
+# AGENTS_ENABLED = "1" (set on the live Worker, not here) turns on sign-in for outside agents (ADR 0128, src/agents.js). Off: none of it exists.
+#
 # Variables for the hourly cleanup (src/fleet-cleanup.js). Off by default; set FLEET_CLEANUP_ENABLED = "1" to stop due fleet computers.
 
 [vars]
