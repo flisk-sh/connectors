@@ -103,7 +103,7 @@ export async function register(req, ctx) {
   });
 }
 
-async function openClient(env, clientId, redirectUri) {
+export async function openClientFor(env, clientId, redirectUri) {
   const client = typeof clientId === 'string' ? await openAt(env, clientInfo('v1'), clientId) : null;
   if (!client || !Array.isArray(client.uris) || typeof redirectUri !== 'string') return null;
   // Exact match, as OAuth 2.1 says; a localhost app may use another port, so it must have registered that one.
@@ -114,7 +114,7 @@ async function openClient(env, clientId, redirectUri) {
 const page = (status, title, text) =>
   new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title><body style="font:16px system-ui;max-width:32rem;margin:4rem auto;padding:0 1rem"><h1>${title}</h1><p>${text}</p>`, {
     status,
-    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': NO_STORE, 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'" },
+    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': NO_STORE, 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'" },
   });
 
 const redirectWith = (uri, params, extra = {}) => {
@@ -127,7 +127,7 @@ const redirectWith = (uri, params, extra = {}) => {
 export async function authorize(req, ctx) {
   const { env, deps } = ctx;
   const q = new URL(req.url).searchParams;
-  const client = await openClient(env, q.get('client_id'), q.get('redirect_uri'));
+  const client = await openClientFor(env, q.get('client_id'), q.get('redirect_uri'));
   // Without a known client and address nothing is sent anywhere: the person sees the error here.
   if (!client) return page(400, 'Cannot connect', 'This agent is not known to Flisk, or its return address is not allowed.');
   const redirect = q.get('redirect_uri');
@@ -179,7 +179,7 @@ export async function loginReturn(req, ctx, consent) {
   const form = await req.formData().catch(() => null);
   const who = await whoSignedIn(ctx, String(form?.get('flisk_token') || ''), issuerOf(req, ctx.env));
   if (!who) return page(400, 'Cannot connect', 'Flisk could not tell who you are. Start again from the agent.');
-  const client = await openClient(ctx.env, pending.client_id, pending.redirect);
+  const client = await openClientFor(ctx.env, pending.client_id, pending.redirect);
   if (!client) return page(400, 'Cannot connect', 'This agent is not known to Flisk.');
   return consent(req, ctx, { who, client, pending });
 }

@@ -30,7 +30,7 @@ import { isLoginBrokered, loginConnectDone, startLoginConnect } from './login-co
 import { startFleetCleanup } from './fleet-cleanup.js';
 import { PROBE_CLAIMS, isProbeKey } from './probe-key.js';
 import { agentsOn, authenticateAgent, authorize, discovery, issuerOf, loginReturn, register, token as agentToken } from './agents.js';
-import { consent } from './agents-consent.js';
+import { consent, consentSubmit } from './agents-consent.js';
 
 export { json, appSecrets };
 
@@ -203,6 +203,7 @@ async function agentRoutes(req, ctx, pathname) {
   if (pathname === '/agent/register') return only('POST', () => register(req, ctx));
   if (pathname === '/agent/authorize') { vaultKey(ctx.env); return only('GET', () => authorize(req, ctx)); }
   if (pathname === '/agent/return') { vaultKey(ctx.env); return only('POST', () => loginReturn(req, ctx, consent)); }
+  if (pathname === '/agent/consent') { vaultKey(ctx.env); return only('POST', () => consentSubmit(req, ctx)); }
   if (pathname === '/agent/token') return only('POST', () => agentToken(req, ctx));
   return null;
 }
