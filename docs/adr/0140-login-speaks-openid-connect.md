@@ -1,6 +1,6 @@
 # 0140. Sites talk to Flisk Login with OpenID Connect
 
-Status: Proposed. Needs [0137](0137-a-flisk-user.md) and [0138](0138-one-session-table.md).
+Status: Accepted (2026-12-22). Needs [0137](0137-a-flisk-user.md) and [0138](0138-one-session-table.md).
 
 ## In short
 
@@ -57,3 +57,7 @@ Service tokens (0129), app tokens (0006) and OAuth for outside agents (0128) do 
 - A sign-in is one more request. Requests on normal pages do not change.
 - Codes are rows in login's database, deleted when used.
 - The signing key gets an id (`kid`), so flisk-sh/secrets can change it without signing anybody out. Today a new key must reach every site at the same moment.
+
+## Decided by the owner
+
+Option A (2026-12-22).

@@ -1,6 +1,6 @@
 # 0138. One table of sessions, checked at most every 15 minutes
 
-Status: Proposed. Needs [0137](0137-a-flisk-user.md).
+Status: Accepted (2026-12-22). Needs [0137](0137-a-flisk-user.md).
 
 ## In short
 
@@ -100,6 +100,6 @@ D can be added later for one site without changing the others: `sid` is the same
 - The device name is personal data. It is listed on the privacy page and deleted with the user. Ended sessions are deleted after 30 days.
 - Agents are not in this table. They have their own list (0128). Account shows both on one page.
 
-## Questions for the owner
+## Decided by the owner
 
-1. 15 minutes? Recommended. 5 minutes would triple the calls, 60 would make "Sign out everywhere" feel broken.
+1. 15 minutes (2026-12-22). 5 minutes would triple the calls, 60 would make "Sign out everywhere" feel broken.

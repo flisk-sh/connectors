@@ -1,6 +1,6 @@
 # 0141. Who may open a site is decided at login, who may touch a thing is decided by its service
 
-Status: Proposed. Needs [0137](0137-a-flisk-user.md) and [0138](0138-one-session-table.md).
+Status: Accepted (2026-12-22). Needs [0137](0137-a-flisk-user.md) and [0138](0138-one-session-table.md).
 
 ## In short
 
@@ -79,6 +79,6 @@ B becomes right when many services share things between many people. The `may` f
 - A person who loses access keeps their data until it is deleted.
 - The lists in settings go away, one site at a time.
 
-## Questions for the owner
+## Decided by the owner
 
-1. Teams now or later? Recommended: later. Nothing in Flisk can be shared today, so nothing would use them.
+1. Teams come later (2026-12-22). Nothing in Flisk can be shared today, so nothing would use them.

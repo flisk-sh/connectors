@@ -1,8 +1,8 @@
 # 0137. A Flisk user, separate from how they sign in
 
-Status: Proposed. First of six: 0137 users, [0138](0138-one-session-table.md) sessions, [0139](0139-switch-between-users.md) switching, [0140](0140-login-speaks-openid-connect.md) the protocol, [0141](0141-who-may-do-what.md) access, [0142](0142-session-code-has-one-source.md) shared code and the order of work.
+Status: Accepted (2026-12-22). First of six: 0137 users, [0138](0138-one-session-table.md) sessions, [0139](0139-switch-between-users.md) switching, [0140](0140-login-speaks-openid-connect.md) the protocol, [0141](0141-who-may-do-what.md) access, [0142](0142-session-code-has-one-source.md) shared code and the order of work.
 
-If accepted, it changes "login stores nothing" in [0001](0001-connectors-is-a-service.md) and [0126](0126-who-signs-in-where.md), and "a person is one GitHub account" in the glossary.
+It changes "login stores nothing" in [0001](0001-connectors-is-a-service.md) and [0126](0126-who-signs-in-where.md), and "a person is one GitHub account" in the glossary.
 
 ## In short
 
@@ -114,7 +114,7 @@ Bad:
 - A person who loses their only GitHub account loses their Flisk user. The account page suggests a second way to sign in.
 - The Thor and GitHub-read connect flows still in login do not belong next to this database. They move here first, as 0001 already asks.
 
-## Questions for the owner
+## Decided by the owner
 
-1. Is one GitHub and one Google for each user enough? Recommended: yes. Someone with a work and a private GitHub has two users, and switches (0139).
-2. No email at all? Recommended: yes, until there is something to send.
+1. One GitHub and one Google for each user (2026-12-22). Someone with a work and a private GitHub has two users, and switches (0139).
+2. No email is stored, until there is something to send.

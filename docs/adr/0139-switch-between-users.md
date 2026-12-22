@@ -1,6 +1,6 @@
 # 0139. Switching between users happens at Flisk Login
 
-Status: Proposed. Needs [0138](0138-one-session-table.md). If accepted, it replaces option A of [0133](0133-switch-accounts.md). The five rules for every site in 0133 stay.
+Status: Accepted (2026-12-22). Needs [0138](0138-one-session-table.md). It replaces option A of [0133](0133-switch-accounts.md). The five rules for every site in 0133 stay.
 
 ## In short
 
@@ -35,3 +35,7 @@ Status: Proposed. Needs [0138](0138-one-session-table.md). If accepted, it repla
 
 - The shared computer is a real risk. It is the same one that GitHub and Google have. The limits are the 30 days, "Sign out everywhere", and rule 3.
 - Two users stay two users. Nothing moves between them. Working together is a team (0141).
+
+## Decided by the owner
+
+Option A (2026-12-22).

@@ -1,6 +1,6 @@
 # 0142. Session code has one source, and the order of work
 
-Status: Proposed. Uses ADR 0014 of [flisk-sh/gel](https://github.com/flisk-sh/gel/blob/main/docs/adr/0014-shared-files-have-one-source-in-gel.md). Contains the order of work for [0137](0137-a-flisk-user.md) to 0141.
+Status: Accepted (2026-12-22). Uses ADR 0014 of [flisk-sh/gel](https://github.com/flisk-sh/gel/blob/main/docs/adr/0014-shared-files-have-one-source-in-gel.md). Contains the order of work for [0137](0137-a-flisk-user.md) to 0141.
 
 ## In short
 
@@ -79,10 +79,14 @@ Each step is useful alone and can be the last one. One pull request for each rep
 
 - 0136 (download and delete) does not wait for this. It works with the GitHub id. Step 8 adds the user id to it.
 - Google comes last because a person without GitHub can use a site only when that site **and the vault** know user ids.
-- Steps 1 to 3 change nothing that is decided in older ADRs. They can start when this ADR is accepted, also if 0137 needs more talk.
+- Steps 1 to 3 change nothing that is decided in older ADRs.
 
 ## Consequences
 
 - A mistake in the shared file is a mistake everywhere. So its tests are in GEL, and a new version goes to platform first and to the rest a day later.
 - Moving a site changes its cookie, so people sign in there once more.
 - chat keeps one GitHub flow of its own, for access to repositories. That is a connection and not a sign-in, and moves to the vault separately.
+
+## Decided by the owner
+
+Option A (2026-12-22).

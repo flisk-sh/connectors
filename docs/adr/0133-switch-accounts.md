@@ -1,6 +1,6 @@
 # 0133. Switching accounts uses GitHub's account picker
 
-Status: Accepted (2026-12-22). Applies rule 1 of [0126](0126-who-signs-in-where.md). Used by the platform of [0132](0132-platform-acts-for-a-person.md).
+Status: Accepted (2026-12-22). Option A is replaced by [0139](0139-switch-between-users.md); the five rules for every site stay. Applies rule 1 of [0126](0126-who-signs-in-where.md). Used by the platform of [0132](0132-platform-acts-for-a-person.md).
 
 ## In short
 
