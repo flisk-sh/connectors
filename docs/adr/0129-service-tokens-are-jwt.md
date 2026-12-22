@@ -32,6 +32,7 @@ Only ship signs with `fs1` today, so changing now is cheap.
 | For which service | `aud` | `aud`, the same |
 | The one action | `action` | `scope` |
 | Person, approved or cleanup | `why` | `why`, our own claim |
+| The person's GitHub id, when the caller knows it ([0136](0136-download-and-delete-my-data.md)) | not said | `sub_id` ([RFC 9493](https://www.rfc-editor.org/rfc/rfc9493)): `{"format": "iss_sub", "iss": "https://github.com", "sub": "<id>"}` |
 | Times, id, key | `iat`, `exp`, `jti`, `kid` | the same; `kid` moves to the header |
 
 - The header says `alg: EdDSA` and `typ: flisk-service+jwt`. The service accepts only these two values, so no other JWT passes as a service token.

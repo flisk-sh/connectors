@@ -85,6 +85,31 @@ describe('service tokens', () => {
     expect(await reason(check(token, { now: NOW + 66 }))).toBe('expired');
   });
 
+  test('it carries the GitHub id when the caller knows it, and passes without one', async () => {
+    const token = await sign({ githubId: 583231 });
+    const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url'));
+    expect(claims.sub_id).toEqual({ format: 'iss_sub', iss: 'https://github.com', sub: '583231' });
+    expect((await check(token)).githubId).toBe(583231);
+    expect((await check(await sign({ githubId: Number.MAX_SAFE_INTEGER }))).githubId).toBe(Number.MAX_SAFE_INTEGER);
+    for (const githubId of [undefined, null]) {
+      const plain = await sign({ githubId });
+      expect(JSON.parse(Buffer.from(plain.split('.')[1], 'base64url'))).not.toHaveProperty('sub_id');
+      expect(await check(plain)).not.toHaveProperty('githubId');
+    }
+  });
+
+  test('a GitHub id that is not a positive safe integer is refused, signing and checking', async () => {
+    for (const githubId of [0, -1, 1.5, '583231', NaN, Number.MAX_SAFE_INTEGER + 1]) expect(await reason(sign({ githubId }))).toBe('sub_id');
+    const id = { format: 'iss_sub', iss: 'https://github.com' };
+    for (const sub_id of [
+      null, 'x', 583231, {},
+      { ...id, sub: 583231 }, { ...id, sub: '0' }, { ...id, sub: '-1' }, { ...id, sub: '1.5' }, { ...id, sub: '007' }, { ...id, sub: '1e3' },
+      { ...id, sub: '9007199254740992' },
+      { ...id, iss: 'https://gitlab.com', sub: '1' },
+      { format: 'opaque', id: '1' },
+    ]) expect(await reason(check(await signRaw({ sub_id })))).toBe('sub_id');
+  });
+
   test('a token is good for one service and one action', async () => {
     const token = await sign();
     expect(await reason(check(token, { aud: 'https://host.flisk.si' }))).toBe('aud');
