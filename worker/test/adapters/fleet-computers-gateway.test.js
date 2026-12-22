@@ -4,8 +4,9 @@ import { describe, expect, test } from 'bun:test';
 import { createCatalog } from '../../src/catalog.js';
 import { CATALOG } from '../../src/catalog.generated.js';
 import { ENV, appAuth, harness } from '../support.js';
+import { FLEET_KEY_ENV, fleetClaims } from '../fleet-key.js';
 
-const FLEET_ENV = { ...ENV, FLEET_SERVICE_SECRET: 'fleet-secret-for-gateway-tests' };
+const FLEET_ENV = { ...ENV, ...FLEET_KEY_ENV };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 // Records every call to fleet; answers pod creation with an id and the pod list with one pod.
@@ -13,7 +14,9 @@ function fleetFetch(log) {
   return async (url, init) => {
     const u = new URL(String(url));
     if (u.origin !== 'https://fleet.flisk.si') throw new Error(`unexpected url ${url}`);
-    log.push({ method: init.method, path: u.pathname, auth: init.headers.authorization, onBehalfOf: init.headers['x-on-behalf-of'] });
+    const action = init.method === 'POST' ? 'pod_create' : 'pod_list';
+    const { login, why } = await fleetClaims(init.headers, action);
+    log.push({ method: init.method, path: u.pathname, login, why, sharedSecret: init.headers['x-on-behalf-of'] });
     if (init.method === 'POST' && u.pathname === '/v1/pods') return json({ id: 'pod-1' });
     if (init.method === 'GET' && u.pathname === '/v1/pods') return json({ pods: [{ id: 'pod-1' }] });
     throw new Error(`unexpected fleet call ${init.method} ${u.pathname}`);
@@ -34,7 +37,7 @@ describe('fleet-computers through the gateway', () => {
     expect(approved.status).toBe(200);
     expect((await approved.json()).result.data).toEqual({ id: 'pod-1' });
     expect(log).toEqual([
-      { method: 'POST', path: '/v1/pods', auth: 'Bearer fleet-secret-for-gateway-tests', onBehalfOf: 'alice' },
+      { method: 'POST', path: '/v1/pods', login: 'alice', why: 'approved', sharedSecret: undefined },
     ]);
 
     const again = await h.post(`/api/pending/${pending.id}/approve`, {}, { auth: await appAuth(['approve']), env: FLEET_ENV });
@@ -81,10 +84,10 @@ describe('fleet-computers through the gateway', () => {
     const res = await h.post('/api/call', { connector: 'fleet-computers', action: 'pod_list', args: {} }, { auth: await appAuth(['read']), env: FLEET_ENV });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ result: { untrusted: true, source: 'fleet-computers', data: { pods: [{ id: 'pod-1' }] } } });
-    expect(log).toEqual([{ method: 'GET', path: '/v1/pods', auth: 'Bearer fleet-secret-for-gateway-tests', onBehalfOf: 'alice' }]);
+    expect(log).toEqual([{ method: 'GET', path: '/v1/pods', login: 'alice', why: 'approved', sharedSecret: undefined }]);
   });
 
-  test('a read with no FLEET_SERVICE_SECRET is 503 unavailable and makes no call', async () => {
+  test('a read with no signing key is 503 unavailable and makes no call', async () => {
     const log = [];
     const h = harness({ catalog: createCatalog(CATALOG), fetch: fleetFetch(log) });
     const res = await h.post('/api/call', { connector: 'fleet-computers', action: 'pod_list', args: {} }, { auth: await appAuth(['read']), env: ENV });

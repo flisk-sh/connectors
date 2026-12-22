@@ -4,7 +4,7 @@
 //
 //  G0 catalog       fleet-computers.json lists exactly the nine capabilities the adapter names
 //  G1 stub tests    the connector's own unit tests (test/adapters/fleet-computers*.test.js) ran and pass
-//  G2/G3 live       NOT RUN: the fleet platform key (FLEET_SERVICE_SECRET) is not available, so fleet.flisk.si cannot be called
+//  G2/G3 live       NOT RUN: the fleet signing key (FS1_KEY_<time>) is not available, so fleet.flisk.si cannot be called
 //  G4a gateway      the real gateway refuses bad callers (no, garbage, tampered token; unknown action) before any upstream call
 //  G4b approval     every write and spend action is refused for a read token (403) and parked for a person (202) with zero upstream calls
 //  G5 canary        NOT RUN: it needs a live G3 answer to sabotage, and G3 does not run
@@ -57,7 +57,7 @@ await stubTestsLevel(STUB_TEST_FILES);
 
 // G2/G3: the live upstream (fleet.flisk.si) needs the fleet platform key, which this gate run does not have. Not run, not green.
 await level('G2/G3', 'fleet live answers and adapter against the live fleet', async () => ({
-  notRun: 'the fleet platform key (FLEET_SERVICE_SECRET) is not available in this gate run, so the live fleet.flisk.si calls cannot be made',
+  notRun: 'the fleet signing key (FS1_KEY_<time>) is not available in this gate run, so the live fleet.flisk.si calls cannot be made',
 }));
 
 // G4a

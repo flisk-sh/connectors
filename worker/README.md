@@ -59,8 +59,7 @@ Set with `bunx wrangler@4 secret put <NAME>`. Never commit them.
   secret per app. It verifies the `fa1` app tokens. What each app may then do is in `src/app-policy.js` (ADR 0123): a
   scope or connector not listed there is refused (403), whatever the token asks for, except the reads a guest may run. A new app needs a secret and a row.
 - `FS1_KEY_<time>`: signs the calls to fleet (ADR 0129). flisk-sh/secrets makes and replaces it, never by hand.
-- `FLEET_SERVICE_SECRET`: used only while there is no `FS1_KEY_<time>` (`fleet-computers` adapter and the hourly cleanup). It must equal fleet's
-  `CHAT_SERVICE_SECRET` (ADR 0110). Missing: the adapter answers 503 and the cleanup does nothing. Set it with `bunx wrangler@4 secret put FLEET_SERVICE_SECRET`; the value is never in this repo.
+  Without it the `fleet-computers` adapter answers 503 and the hourly cleanup does nothing.
 - `GEL_PROBE_KEY`: set by flisk-sh/secrets (`mcpProbeKeys`), never by hand. It lets GEL check `/mcp` (`src/probe-key.js`). Missing: the probe gets
   401 like any other unknown caller.
 - `GITHUB_APP_ID`, `GITHUB_APP_KEY`, `GITHUB_APP_WEBHOOK_SECRET`: see the GitHub App webhook section.
@@ -76,7 +75,6 @@ Set in the Worker's environment, not in code. `wrangler.toml` `[vars]` holds onl
 | `PUBLIC_ORIGIN` | var (in `wrangler.toml`) | `https://connectors.flisk.si` | Declared in `wrangler.toml`. No file in `src/` reads it. |
 | `FLEET_CLEANUP_ENABLED` | var (not in `wrangler.toml`) | exactly `1` | Turns on the hourly fleet cleanup. Any other value, or unset, turns it off. ADR 0110, step 2. |
 | `FLEET_URL` | var, optional | an `https://` URL | Overrides fleet's base URL for staging. Any other value falls back to `https://fleet.flisk.si`. |
-| `FLEET_SERVICE_SECRET` | secret | (never shown) | Bearer for fleet; see Secrets. |
 | `GITHUB_APP_ENABLED` | var | exactly `1` | Turns on `POST /webhooks/github-app`. Unset: 404. |
 | `SLACK_ENABLED` | var | exactly `true` | Opens the Slack connector (ADR 0105, step 1). Unset or any other value: `POST /connect/slack/start` answers 503 and never redirects to slack.com, the callback refuses before any token exchange, and every Slack action answers 503. |
 | `MAPS` | service binding (`wrangler.toml`) | to `flisk-maps` | The maps connector's route to maps.flisk.si. Carries the request when present, in place of the public fetch. |

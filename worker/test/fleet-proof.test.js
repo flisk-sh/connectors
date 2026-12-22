@@ -7,7 +7,7 @@ import { cleanFleetPods } from '../src/fleet-cleanup.js';
 import { platformEnvOf } from '../src/gateway.js';
 import { verifyServiceJwt } from '../src/service-jwt.js';
 import { createFakeD1 } from './fake-d1.js';
-import { pair } from './service-token-cases.js';
+import { pair } from './signing-key.js';
 
 const KID = '202612210923';
 const FLEET = 'https://fleet.flisk.si';
@@ -15,7 +15,7 @@ let key;
 let env;
 beforeAll(async () => {
   key = await pair();
-  env = { [`FS1_KEY_${KID}`]: key.priv, FLEET_SERVICE_SECRET: 'shared' };
+  env = { [`FS1_KEY_${KID}`]: key.priv };
 });
 // What fleet lets connectors do (src/service-callers.js in flisk-sh/fleet).
 const RULES = { actions: Object.keys(ROUTES).filter((a) => a !== 'providers'), why: ['approved', 'cleanup'] };
@@ -28,7 +28,7 @@ const recorder = () => {
 const ARGS = { pod_run: { id: 'p', command: 'ls' }, pod_write_file: { id: 'p', path: 'f', content: 'x' }, pod_read_file: { id: 'p', path: 'f' }, pod_share: { id: 'p', port: 3000 }, pod_stop: { id: 'p' } };
 
 describe('calls to fleet', () => {
-  test('each action is signed for itself and the user, and carries no shared secret', async () => {
+  test('each action is signed for itself and the user, and carries no shared secret or login header', async () => {
     const { sent, fetch } = recorder();
     for (const action of RULES.actions) {
       await call({ action, args: ARGS[action], env, fetch, login: 'octo' });
@@ -36,7 +36,6 @@ describe('calls to fleet', () => {
       expect(req.method).toBe(ROUTES[action][0]);
       expect(await claims(req, action)).toMatchObject({ iss: 'connectors', login: 'octo', why: 'approved' });
       expect(req.headers['x-on-behalf-of']).toBeUndefined();
-      expect(JSON.stringify(req)).not.toContain('shared');
     }
     expect(new Set(sent.map((r) => r.headers.authorization)).size).toBe(RULES.actions.length);
   });
@@ -69,9 +68,9 @@ describe('the settings the fleet connector sees', () => {
     expect(platformEnvOf({ platformEnv: ['MAPS_URL'] }, env)).toEqual({});
   });
 
-  test('either key makes it available, and neither does not', () => {
+  test('a signing key makes it available, and no key does not', () => {
     const rest = { FLEET_URL: FLEET, APP_HOST: 'app.flisk.si' };
     const desc = { ...DESC, kind: 'platform' };
-    expect([{ [`FS1_KEY_${KID}`]: key.priv }, { FLEET_SERVICE_SECRET: 's' }, {}].map((k) => platformConfigured(desc, { ...rest, ...k }))).toEqual([true, true, false]);
+    expect([{ [`FS1_KEY_${KID}`]: key.priv }, { FLEET_SERVICE_SECRET: 's' }, {}].map((k) => platformConfigured(desc, { ...rest, ...k }))).toEqual([true, false, false]);
   });
 });

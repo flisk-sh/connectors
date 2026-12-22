@@ -11,7 +11,6 @@ keep_vars = true
 #                one HMAC secret per app, used to verify fa1 app tokens.
 #   GEL_PROBE_KEY  set by flisk-sh/secrets, never by hand: lets GEL list the /mcp tools (src/probe-key.js).
 #   FS1_KEY_<time>        signs the calls to fleet; set and replaced by flisk-sh/secrets, never by hand (ADR 0129)
-#   FLEET_SERVICE_SECRET  used only while there is no FS1_KEY_<time>; equal to fleet's CHAT_SERVICE_SECRET (ADR 0110)
 #
 # Variables for the hourly cleanup (src/fleet-cleanup.js). Off by default; set FLEET_CLEANUP_ENABLED = "1" to stop due fleet computers.
 

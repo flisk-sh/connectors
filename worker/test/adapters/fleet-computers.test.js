@@ -4,11 +4,11 @@ import { describe, expect, test } from 'bun:test';
 import { call, friendlyUrl, FLEET_TIMEOUT_MS, ROUTES } from '../../src/adapters/fleet-computers.js';
 import { CATALOG } from '../../src/catalog.generated.js';
 import { createFakeD1 } from '../fake-d1.js';
+import { FLEET_KEY_ENV, fleetClaims } from '../fleet-key.js';
 
 const BASE = 'https://fleet.flisk.si';
-const SECRET = 'fleet-secret-for-tests';
 const LOGIN = 'alice';
-const ENV = { FLEET_SERVICE_SECRET: SECRET };
+const ENV = FLEET_KEY_ENV;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 // A fetch stub: answers with reply(url, init) and records every call.
@@ -37,15 +37,15 @@ describe('non-2xx answers from fleet', () => {
 });
 
 describe('auth and the call shape', () => {
-  test('every call carries the service secret and the user, and never follows a redirect', async () => {
+  test('every call is signed for the user and the action, and never follows a redirect', async () => {
     const s = stub(() => json({ id: 'p1' }));
     await run('pod_stop', { id: 'p1' }, ENV, s.fetch);
-    expect(s.calls[0].headers.authorization).toBe(`Bearer ${SECRET}`);
-    expect(s.calls[0].headers['x-on-behalf-of']).toBe(LOGIN);
+    expect(await fleetClaims(s.calls[0].headers, 'pod_stop')).toMatchObject({ iss: 'connectors', login: LOGIN, action: 'pod_stop' });
+    expect(s.calls[0].headers['x-on-behalf-of']).toBeUndefined();
     expect(s.calls[0].redirect).toBe('manual');
   });
 
-  test('a missing FLEET_SERVICE_SECRET is 503 and sends nothing', async () => {
+  test('a missing signing key is 503 and sends nothing', async () => {
     const s = stub();
     await expect(run('pod_list', {}, {}, s.fetch)).rejects.toMatchObject({ status: 503 });
     expect(s.calls.length).toBe(0);
