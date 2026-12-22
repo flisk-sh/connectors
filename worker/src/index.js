@@ -31,6 +31,8 @@ import { startFleetCleanup } from './fleet-cleanup.js';
 import { PROBE_CLAIMS, isProbeKey } from './probe-key.js';
 import { agentsOn, authenticateAgent, authorize, discovery, issuerOf, loginReturn, register, token as agentToken } from './agents.js';
 import { consent, consentSubmit } from './agents-consent.js';
+import { disconnectAgents, listAgents, listWaiting } from './agents-api.js';
+import { endConnection } from './agents.js';
 
 export { json, appSecrets };
 
@@ -81,6 +83,26 @@ export async function handle(req, env, deps = {}) {
       return res;
     }
 
+    // For account.flisk.si (ADR 0128). They work whatever the flag says: a person can always see and end what exists.
+    if (pathname === '/api/pending') {
+      if (req.method !== 'GET') return methodNotAllowed();
+      const auth = await authenticate(req, env, d, 'approve');
+      if (auth.response) return auth.response;
+      return listWaiting(ctx, auth.claims);
+    }
+    if (pathname === '/api/agents') {
+      if (req.method !== 'GET') return methodNotAllowed();
+      const auth = await authenticate(req, env, d, 'read');
+      if (auth.response) return auth.response;
+      return listAgents(ctx, auth.claims);
+    }
+    if (pathname === '/api/agents/disconnect') {
+      if (req.method !== 'POST') return methodNotAllowed();
+      const auth = await authenticate(req, env, d, 'manage');
+      if (auth.response) return auth.response;
+      return disconnectAgents(req, ctx, auth.claims);
+    }
+
     const approve = pathname.match(/^\/api\/pending\/([A-Za-z0-9_-]{1,64})\/approve$/);
     if (approve) {
       if (req.method !== 'POST') return methodNotAllowed();
@@ -95,7 +117,13 @@ export async function handle(req, env, deps = {}) {
       const auth = await authenticate(req, env, d, 'manage');
       if (auth.response) return auth.response;
       vaultKey(env);
-      return json(200, { revoked: await revokeAll(ctx.db, auth.claims.login, d.now()) });
+      // "Disconnect all" on account includes outside agents (ADR 0128). A site's sign-out never ends them (it no longer calls
+      // this at all; chat stopped), and no other app's call may either: only the person's own page ends an agent.
+      const agents = auth.claims.app === 'account'
+        ? ((await ctx.db.prepare('SELECT id FROM agent_connections WHERE login = ? AND revoked_at IS NULL').bind(auth.claims.login).all()).results || [])
+        : [];
+      for (const a of agents) await endConnection(ctx.db, a.id, d.now());
+      return json(200, { revoked: (await revokeAll(ctx.db, auth.claims.login, d.now())) + agents.length });
     }
 
     if (pathname === '/api/revoke') {

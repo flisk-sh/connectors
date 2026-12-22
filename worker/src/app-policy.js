@@ -13,8 +13,9 @@ import { SCOPES } from './app-token.js';
 
 export const APP_POLICY = Object.freeze({
   chat: { origin: 'https://chat.flisk.si', scopes: SCOPES, call: '*', connect: '*' },
-  // The account page lists, connects and revokes. It never runs an action.
-  account: { origin: 'https://account.flisk.si', scopes: ['read', 'manage'], call: [], connect: '*' },
+  // The account page lists, connects and revokes. It never runs an action itself. It approves the changes an outside agent
+  // waits with (ADR 0128), and only those: a row of another app is still that app's to approve (approvePending).
+  account: { origin: 'https://account.flisk.si', scopes: ['read', 'manage', 'approve'], call: [], connect: '*' },
   // Only the open reads until they use more. Add connectors here when they do.
   build: { origin: 'https://build.flisk.si', scopes: ['read'], call: [], connect: [] },
   code: { origin: 'https://code.flisk.si', scopes: ['read'], call: [], connect: [] },

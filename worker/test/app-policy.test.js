@@ -45,7 +45,7 @@ describe('per-app allow list', () => {
   const call = async (h, app, scopes, body) => h.post('/api/call', body, { auth: await appAuthFor(app, scopes) });
   const read = { connector: NAME, action: 'items_list', args: {} };
 
-  test('account may list and revoke, but may not call, write or approve', async () => {
+  test('account may list, revoke and approve (ADR 0128), but may not call or write', async () => {
     const h = withBuild({ fetch: createUpstream().fetch });
     expect((await h.get('/api/connections', { auth: await appAuthFor('account', ['read']) })).status).toBe(200);
     expect((await h.post('/api/revoke-all', {}, { auth: await appAuthFor('account', ['manage']) })).status).toBe(200);
@@ -55,7 +55,8 @@ describe('per-app allow list', () => {
     expect(await called.json()).toEqual({ error: 'app_not_allowed' });
 
     const approve = await h.post('/api/pending/abc/approve', {}, { auth: await appAuthFor('account', ['approve']) });
-    expect(approve.status).toBe(403);
+    // ADR 0128 gives account the scope approve, for outside agents' changes only: a row it does not own is 404.
+    expect(approve.status).toBe(404);
   });
 
   test('an app with nothing granted yet cannot call, connect or revoke', async () => {

@@ -1,0 +1,124 @@
+// ADR 0128, step d (connectors side): waiting changes for account, the list of agents, disconnect.
+import { describe, expect, test } from 'bun:test';
+import { ENV, NAME, NOW, SECRETS, createUpstream, harness, token } from './support.js';
+import { sha256b64 } from '../src/agents.js';
+import { saveGrant } from '../src/vault.js';
+
+const ON = { ...ENV, AGENTS_ENABLED: '1' };
+const acct = async (scopes, login = 'alice') => `App ${await token({ app: 'account', scopes, login }, SECRETS.account)}`;
+const chat = async (scopes) => `App ${await token({ app: 'chat', scopes })}`;
+
+async function agent(h, id = 'conn-1', login = 'alice') {
+  const t = 'fat_' + id.padEnd(43, 'x');
+  await h.db.prepare('INSERT INTO agent_connections (id, login, github_id, client_name, connectors, created) VALUES (?, ?, 1, ?, ?, ?)').bind(id, login, 'Claude', JSON.stringify([NAME]), NOW).run();
+  await h.db.prepare("INSERT INTO agent_tokens (hash, kind, conn_id, expires) VALUES (?, 'access', ?, ?)").bind(await sha256b64(t), id, NOW + 3600).run();
+  await h.db.prepare("INSERT INTO agent_tokens (hash, kind, conn_id, expires) VALUES (?, 'refresh', ?, ?)").bind(await sha256b64('r' + id), id, NOW + 9e6).run();
+  return t;
+}
+const mcpCall = (h, t, action, args = {}) =>
+  h.send(new Request('https://connectors.flisk.si/mcp', { method: 'POST', headers: { authorization: `Bearer ${t}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'call', arguments: { connector: NAME, action, args } } }) }), ON);
+const body = async (res) => JSON.parse((await res.json()).result.content[0].text);
+
+async function world() {
+  const up = createUpstream();
+  const h = harness({ fetch: up.fetch });
+  await saveGrant(h.db, ENV, 'alice', NAME, { access: 'access-1', refresh: 'refresh-1', expires: NOW + 3600 }, NOW);
+  return { h, up, t: await agent(h) };
+}
+
+describe('waiting changes', () => {
+  test('the agent\'s answer carries the link, account lists the change and approves it once', async () => {
+    const { h, up, t } = await world();
+    const parked = await body(await mcpCall(h, t, 'items_remove', { id: 7 }));
+    expect(parked.approve_at).toBe('https://account.flisk.si/waiting');
+    expect(up.state.toolCalls.filter((c) => c.name === 'remove_item').length).toBe(0);
+
+    const list = await (await h.get('/api/pending', { auth: await acct(['approve']) })).json();
+    expect(list.waiting.length).toBe(1);
+    expect(list.waiting[0]).toMatchObject({ id: parked.pending.id, connector: NAME, action: 'items_remove' });
+    expect(JSON.stringify(list)).not.toContain('args');
+
+    const ok = await h.post(`/api/pending/${parked.pending.id}/approve`, {}, { auth: await acct(['approve']) });
+    expect(ok.status).toBe(200);
+    expect(up.state.toolCalls.filter((c) => c.name === 'remove_item').length).toBe(1);
+    expect((await h.post(`/api/pending/${parked.pending.id}/approve`, {}, { auth: await acct(['approve']) })).status).toBe(410);
+    expect((await (await h.get('/api/pending', { auth: await acct(['approve']) })).json()).waiting).toEqual([]);
+  });
+
+  test('the agent itself can never approve, and account cannot approve another person\'s change or a chat change', async () => {
+    const { h, up, t } = await world();
+    const parked = await body(await mcpCall(h, t, 'items_remove', { id: 7 }));
+    const path = `/api/pending/${parked.pending.id}/approve`;
+    expect((await h.send(new Request('https://connectors.flisk.si' + path, { method: 'POST', headers: { authorization: `Bearer ${t}` } }), ON)).status).toBe(401);
+    expect((await h.post(path, {}, { auth: await acct(['approve'], 'mallory') })).status).toBe(404);
+    expect((await h.post(path, {}, { auth: await acct(['read', 'manage']) })).status).toBe(403);
+    const chatRow = await (await h.post('/api/call', { connector: NAME, action: 'items_remove', args: { id: 1 } }, { auth: await chat(['write']) })).json();
+    expect((await h.post(`/api/pending/${chatRow.pending.id}/approve`, {}, { auth: await acct(['approve']) })).status).toBe(404);
+    expect(up.state.toolCalls.filter((c) => c.name === 'remove_item').length).toBe(0);
+  });
+
+  test('a change older than 10 minutes is not listed and not approved', async () => {
+    let now = NOW;
+    const up = createUpstream();
+    const h = harness({ fetch: up.fetch, now: () => now });
+    await saveGrant(h.db, ENV, 'alice', NAME, { access: 'access-1', refresh: 'refresh-1', expires: NOW + 9999 }, NOW);
+    const t = 'fat_' + 'conn-1'.padEnd(43, 'x');
+    await h.db.prepare('INSERT INTO agent_connections (id, login, github_id, client_name, connectors, created) VALUES (?, ?, 1, ?, ?, ?)').bind('conn-1', 'alice', 'Claude', JSON.stringify([NAME]), NOW).run();
+    await h.db.prepare("INSERT INTO agent_tokens (hash, kind, conn_id, expires) VALUES (?, 'access', ?, ?)").bind(await sha256b64(t), 'conn-1', NOW + 9999).run();
+    const parked = await body(await mcpCall(h, t, 'items_remove', { id: 7 }));
+    now += 601;
+    expect((await (await h.get('/api/pending', { auth: `App ${await token({ app: 'account', scopes: ['approve'], login: 'alice', exp: now + 60 }, SECRETS.account)}` })).json()).waiting).toEqual([]);
+    expect((await h.post(`/api/pending/${parked.pending.id}/approve`, {}, { auth: `App ${await token({ app: 'account', scopes: ['approve'], exp: now + 60 }, SECRETS.account)}` })).status).toBe(410);
+  });
+});
+
+describe('agents list and disconnect', () => {
+  test('the list shows name, connectors, last use, calls today and recent calls, only for this person', async () => {
+    const { h, t } = await world();
+    await agent(h, 'conn-other', 'bob');
+    await mcpCall(h, t, 'items_list');
+    const list = await (await h.get('/api/agents', { auth: await acct(['read']) })).json();
+    expect(list.agents.length).toBe(1);
+    expect(list.agents[0]).toMatchObject({ id: 'conn-1', name: 'Claude', connectors: [NAME], calls_today: 1, last_used: NOW });
+    expect(list.agents[0].recent).toEqual([{ at: NOW, connector: NAME, action: 'items_list', code: 200 }]);
+  });
+
+  test('disconnecting one ends its tokens at once and leaves the other', async () => {
+    const { h, t } = await world();
+    const t2 = await agent(h, 'conn-2');
+    const res = await h.post('/api/agents/disconnect', { id: 'conn-1' }, { auth: await acct(['manage']) });
+    expect(await res.json()).toEqual({ disconnected: 1 });
+    expect((await mcpCall(h, t, 'items_list')).status).toBe(401);
+    expect((await mcpCall(h, t2, 'items_list')).status).toBe(200);
+    expect((await h.db.prepare("SELECT count(*) AS n FROM agent_tokens WHERE conn_id = 'conn-1'").first()).n).toBe(0);
+  });
+
+  test("another person's connection cannot be disconnected", async () => {
+    const { h, t } = await world();
+    const res = await h.post('/api/agents/disconnect', { id: 'conn-1' }, { auth: await acct(['manage'], 'mallory') });
+    expect(await res.json()).toEqual({ disconnected: 0 });
+    expect((await mcpCall(h, t, 'items_list')).status).toBe(200);
+  });
+
+  test('Disconnect all (revoke-all) includes agents', async () => {
+    const { h, t } = await world();
+    const t2 = await agent(h, 'conn-2');
+    const res = await h.post('/api/revoke-all', {}, { auth: await acct(['manage']) });
+    expect((await res.json()).revoked).toBe(3);
+    for (const x of [t, t2]) expect((await mcpCall(h, x, 'items_list')).status).toBe(401);
+  });
+
+  test('revoke-all from chat (a sign-out) leaves agents alone', async () => {
+    const { h, t } = await world();
+    expect((await h.post('/api/revoke-all', {}, { auth: await chat(['manage']) })).status).toBe(200);
+    expect((await mcpCall(h, t, 'items_list')).status).toBe(200);
+  });
+
+  test('the list and disconnect need their scopes', async () => {
+    const { h } = await world();
+    expect((await h.get('/api/agents', { auth: await acct(['manage']) })).status).toBe(403);
+    expect((await h.get('/api/pending', { auth: await acct(['read']) })).status).toBe(403);
+    expect((await h.post('/api/agents/disconnect', { all: true }, { auth: await acct(['read']) })).status).toBe(403);
+    expect((await h.post('/api/agents/disconnect', {}, { auth: await acct(['manage']) })).status).toBe(400);
+  });
+});
