@@ -108,6 +108,12 @@ describe('agents list and disconnect', () => {
     for (const x of [t, t2]) expect((await mcpCall(h, x, 'items_list')).status).toBe(401);
   });
 
+  test('revoke-all from chat (a sign-out) leaves agents alone', async () => {
+    const { h, t } = await world();
+    expect((await h.post('/api/revoke-all', {}, { auth: await chat(['manage']) })).status).toBe(200);
+    expect((await mcpCall(h, t, 'items_list')).status).toBe(200);
+  });
+
   test('the list and disconnect need their scopes', async () => {
     const { h } = await world();
     expect((await h.get('/api/agents', { auth: await acct(['manage']) })).status).toBe(403);

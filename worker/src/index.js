@@ -117,8 +117,11 @@ export async function handle(req, env, deps = {}) {
       const auth = await authenticate(req, env, d, 'manage');
       if (auth.response) return auth.response;
       vaultKey(env);
-      // "Disconnect all" includes outside agents (ADR 0128).
-      const agents = ((await ctx.db.prepare('SELECT id FROM agent_connections WHERE login = ? AND revoked_at IS NULL').bind(auth.claims.login).all()).results || []);
+      // "Disconnect all" on account includes outside agents (ADR 0128). A site's sign-out never ends them (it no longer calls
+      // this at all; chat stopped), and no other app's call may either: only the person's own page ends an agent.
+      const agents = auth.claims.app === 'account'
+        ? ((await ctx.db.prepare('SELECT id FROM agent_connections WHERE login = ? AND revoked_at IS NULL').bind(auth.claims.login).all()).results || [])
+        : [];
       for (const a of agents) await endConnection(ctx.db, a.id, d.now());
       return json(200, { revoked: (await revokeAll(ctx.db, auth.claims.login, d.now())) + agents.length });
     }
