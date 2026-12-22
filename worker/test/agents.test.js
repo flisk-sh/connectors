@@ -343,3 +343,30 @@ describe('consent page', () => {
     expect((await h.db.prepare('SELECT count(*) AS n FROM agent_tokens').first()).n).toBe(0);
   });
 });
+
+describe('GitHub id', () => {
+  test('the id is stored with the login', async () => {
+    const h = setup();
+    const c = await atConsent(h);
+    const res = await consentPost(h, c, { nonce: c.nonce, decision: 'allow', c: 'maps' });
+    await h.send(form('/agent/token', { grant_type: 'authorization_code', code: new URL(res.headers.get('location')).searchParams.get('code'), redirect_uri: CLAUDE, client_id: c.client_id, code_verifier: verifier }), ON);
+    expect((await h.db.prepare('SELECT github_id FROM agent_connections').first()).github_id).toBe(42);
+  });
+
+  test('the same login signing in with another id ends the connections kept for the old id, and only those', async () => {
+    const h = setup();
+    const old = await signedIn(h);
+    const t = await (await exchange(h, old)).json();
+    const stranger = await signedIn(h); // alice, id 42, signs in again: nothing is dropped
+    expect((await mcp(h, t.access_token)).status).toBe(200);
+    await h.db.prepare("INSERT INTO agent_connections (id, login, github_id, client_name, connectors, created) VALUES ('bob-1', 'bob', 7, 'Claude', '[]', 1)").run();
+    expect(stranger.code).toBeTruthy();
+    // now "alice" comes back as id 999
+    const { body } = await registered(h);
+    const cookie = (await h.get(authorizeUrl(body.client_id), { env: ON })).headers.get('set-cookie').split(';')[0];
+    const res = await h.send(form('/agent/return', { flisk_token: await loginToken({ id: 999 }) }, { cookie }), ON);
+    expect(res.status).toBe(200);
+    expect((await mcp(h, t.access_token)).status).toBe(401);
+    expect((await h.db.prepare("SELECT revoked_at FROM agent_connections WHERE id = 'bob-1'").first()).revoked_at).toBeNull();
+  });
+});
