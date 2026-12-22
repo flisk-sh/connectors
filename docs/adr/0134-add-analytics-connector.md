@@ -10,7 +10,7 @@ ADR 0119 says a service that agents call gets an `add-<name>-connector` ADR here
 
 ## Decision
 
-1. **One connector, `connectors/analytics.json`**, `kind: "service"`: the gateway calls `analytics.flisk.si` with a short-lived JWT (ADR 0129, caller `connectors`, `why: approved` for changes and `person` for reads). The person is the token's `sub`. Analytics checks that login against `ALLOWED_LOGINS` as it does now, and keeps no secret of connectors.
+1. **One connector, `connectors/analytics.json`**, `kind: "platform"` (the catalog has only `oauth`, `user-key`, `platform` and `none`). Like `fleet-computers`, it needs a new `auth` value for "signed with the service JWT" next to `fleet-key` in `PLATFORM_AUTH` (`worker/src/catalog.js`). The gateway calls `analytics.flisk.si` with a short-lived JWT (ADR 0129, caller `connectors`, `why: approved` on every call, reads included, as 0127 says). The person is the token's `sub`. Analytics checks that login against `ALLOWED_LOGINS` as it does now, and keeps no secret of connectors.
 2. **Actions.**
    - `list_sites` (read): the sites and their ids.
    - `site_stats` (read): views, visitors, pages, referrers for a site and a period. Aggregates only.
@@ -18,7 +18,7 @@ ADR 0119 says a service that agents call gets an `add-<name>-connector` ADR here
    - `click_heatmap` (read, **visitor data**): where visitors clicked on a page.
    - `stuck_visitors` (read, **visitor data**): sessions that look stuck.
    - `add_site` (write): waits for the person's approval on `account.flisk.si` (ADR 0005, 0128). The `summary` names the domain.
-3. **Visitor data.** `click_heatmap` and `stuck_visitors` carry the "other people's data" note on the consent page (ADR 0128) and are not ticked by default, even when the person ticks the connector. No visitor identifier leaves analytics: the answers stay aggregated or hashed as they are today.
+3. **Visitor data.** `click_heatmap` and `stuck_visitors` carry the "other people's data" note on the consent page (ADR 0128) and are not ticked by default, even when the person ticks the connector. What the code returns today (checked 2026-12-22): `click_heatmap` returns each click (position, element, section, page, device) with no visitor id, no IP and no time of day. `stuck_visitors` is more: for each visitor it returns the first six characters of a daily hash, city and country, browser and system, the source, and up to 60 steps with page paths, event names and link targets. The hash changes every day, so it cannot follow a person across days. Paths and event names come from the visitors, so an agent must treat them as data, not instructions.
 4. **Sign-in.** Outside agents sign in on `connectors.flisk.si` (ADR 0128). When that works, analytics' own OAuth (`src/oauth.js`, `/tokens`) is removed in a later pull request in flisk-sh/analytics, and its own `/mcp` accepts only the gateway's JWT and API keys of the owner.
 5. **Order (ADR 0119 rule 1).** This ADR first. Then the pull request in flisk-sh/analytics that verifies JWTs. The catalog file here is merged only after the analytics origin answers a signed test call.
 
@@ -30,13 +30,13 @@ ADR 0119 says a service that agents call gets an `add-<name>-connector` ADR here
 
 ## Consequences
 
-- An agent can answer "how did the launch page do this week" and prepare `add_site`, and the owner approves. It cannot read raw visitor rows, because none are exposed.
-- Analytics gets one more caller in its JWT list, with exactly these six actions.
+- An agent can answer "how did the launch page do this week" and prepare `add_site`, and the owner approves. It cannot read raw visitor rows. `stuck_visitors` does show one-day visitor codes, place, system and steps, so the person must tick it.
+- Analytics gets one more caller in its JWT list, with exactly these six actions. An agent reaches only the sites of its own person.
 - Free plan: every gateway call is a Worker request out of 100,000 a day, as for the other connectors.
 - Risk: heatmap and stuck-visitor answers can still reveal behaviour on a small site with few visitors. The consent note and the untick default are the protection, not a complete one.
 
-## Questions for the owner
+## Decided by the owner (2026-12-22)
 
-1. Should `stuck_visitors` be offered to agents at all, or only `click_heatmap`?
-2. May any login in `ALLOWED_LOGINS` use every site, or should each site have owners?
-3. Is removing analytics' own OAuth after 0128 works what you want, or should it stay as a second way in?
+1. **`stuck_visitors` is offered to agents.** It is not ticked by default and carries the "other people's data" note.
+2. **Sites keep their owners.** Analytics stores one owner per site (the login that added it) and every tool checks it. `ALLOWED_LOGINS` only says who may sign in. An agent sees only the sites its person owns. The first draft wrongly said any allowed login sees every site.
+3. **Analytics' own OAuth is removed** after ADR 0128 works live, in a separate pull request in flisk-sh/analytics. The dashboard keeps its GitHub login.
