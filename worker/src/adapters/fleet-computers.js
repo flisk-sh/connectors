@@ -4,6 +4,7 @@
 // The gateway answers spend and write actions with a pending id, so this adapter runs them only after a person approved them.
 // The fetch is the gateway's, so tests stub it. Redirects are refused. The key is never returned or logged.
 import { fleetProof, fleetReady } from '../fleet-proof.js';
+import { wroteRow } from '../github-id.js';
 
 const DEFAULT_URL = 'https://fleet.flisk.si';
 const MAX_CONTENT_BYTES = 256 * 1024; // fleet moves at most 256 KB per call (chat's FILE_PART_CHARS keeps parts under it)
@@ -71,7 +72,7 @@ async function fleetRaw(ctx, action, path, body, login, why = 'approved') {
   if (!fleetReady(ctx.env)) throw unavailable('fleet is not configured');
   const url = base(ctx.env);
   // The price list is public: fleet has no action for it, so it gets no token.
-  const proof = action === 'providers' ? {} : await fleetProof(ctx.env, url, { login, action, why });
+  const proof = action === 'providers' ? {} : await fleetProof(ctx.env, url, { login, githubId: ctx.githubId, action, why });
   let res;
   try {
     res = await ctx.fetch(`${url}${path}`, {
@@ -122,20 +123,25 @@ async function recordPod(ctx, id, login) {
   const until = new Date(now.getTime() + LEDGER_HOURS * 3600_000).toISOString();
   const res = await ctx.db
     .prepare(
-      'INSERT INTO fleet_pods (id, login, url, created, until) VALUES (?, ?, NULL, ?, ?) ' +
-        'ON CONFLICT(id) DO UPDATE SET url = NULL, created = excluded.created, until = excluded.until ' +
-        'WHERE fleet_pods.login = excluded.login',
+      'INSERT INTO fleet_pods (id, login, url, created, until, github_id) VALUES (?, ?, NULL, ?, ?, ?) ' +
+        'ON CONFLICT(id) DO UPDATE SET url = NULL, created = excluded.created, until = excluded.until, github_id = excluded.github_id ' +
+        'WHERE fleet_pods.login = excluded.login ' +
+        'AND (fleet_pods.github_id IS NULL OR excluded.github_id IS NULL OR fleet_pods.github_id = excluded.github_id)',
     )
-    .bind(id, login, now.toISOString(), until)
+    .bind(id, login, now.toISOString(), until, ctx.githubId ?? null)
     .run();
   const changed = res && res.meta ? res.meta.changes : (res && res.changes) || 0;
   if (changed === 0) throw new Error('fleet_pods id is owned by another login');
+  await wroteRow(ctx.db, login, ctx.githubId);
 }
 
 // Only the caller's own row: a 404 from fleet for another login's pod must not delete that login's ledger row (the cron would then
 // never stop the pod).
 async function forgetPod(ctx, id, login) {
-  await ctx.db.prepare('DELETE FROM fleet_pods WHERE id = ? AND login = ?').bind(id, login).run();
+  await ctx.db
+    .prepare('DELETE FROM fleet_pods WHERE id = ?1 AND login = ?2 AND (github_id IS NULL OR ?3 IS NULL OR github_id = ?3)')
+    .bind(id, login, ctx.githubId ?? null)
+    .run();
 }
 // Every answer from fleet goes through this: any field, at any depth, whose name looks like a key, token, secret or password is dropped.
 export function withoutSecrets(value) {
@@ -276,9 +282,9 @@ async function podShare(ctx, input, login) {
 }
 
 // db is the D1 binding (the gateway passes env.DB). Without it no ledger row is written, as in the unit tests.
-export async function call({ action, args, env, fetch, login, db }) {
+export async function call({ action, args, env, fetch, login, githubId, db }) {
   const input = args && typeof args === 'object' ? args : {};
-  const ctx = { env: env || {}, fetch, db };
+  const ctx = { env: env || {}, fetch, db, githubId };
   const pod = (route) => route.replace('{id}', () => encodeURIComponent(podId(input.id)));
 
   switch (action) {

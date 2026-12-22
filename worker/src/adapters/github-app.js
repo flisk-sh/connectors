@@ -285,7 +285,8 @@ export async function handleWebhook({ event, payload, env, fetchImpl, db }) {
   if (auto) {
     if (!MANAGE.has(perm)) return { ignored: 'auto needs admin or maintain' };
     const on = command === 'auto on';
-    await setAutoRepo(db, { repo, login: sender, on });
+    const id = c.comment.user.id;
+    await setAutoRepo(db, { repo, login: sender, githubId: Number.isSafeInteger(id) && id > 0 ? id : null, on });
     return { auto: on ? 'on' : 'off', repo, sender };
   }
   if (!WRITE.has(perm)) return { ignored: 'no write access' };

@@ -61,7 +61,7 @@ describe('auto_repos store', () => {
 
   test('the migration creates the same columns as chat auto_repos', () => {
     const cols = createFakeD1().raw.query('PRAGMA table_info(auto_repos)').all().map((c) => `${c.name}:${c.type}:${c.notnull}:${c.pk}`);
-    expect(cols).toEqual(['repo:TEXT:0:1', 'login:TEXT:1:0', 'updated:TEXT:1:0']);
+    expect(cols).toEqual(['repo:TEXT:0:1', 'login:TEXT:1:0', 'updated:TEXT:1:0', 'github_id:INTEGER:0:0']);
   });
 });
 
@@ -73,6 +73,14 @@ describe('"auto on" and "auto off" from a comment', () => {
     expect(out).toEqual({ auto: 'on', repo: REPO, sender: 'alice' });
     expect((await getAutoRepo(db, REPO))?.login).toBe('alice');
     expect(s.calls).toEqual(['POST /app/installations/77/access_tokens', `GET /repos/${REPO}/collaborators/alice/permission`]);
+  });
+
+  test('the sender\'s GitHub id from the delivery is stored with the login', async () => {
+    const db = createFakeD1();
+    const delivery = comment('@flisk-chat auto on');
+    delivery.comment.user.id = 42;
+    await hook({ ...(await appEnv()), DB: db }, stub('admin').fetch, delivery);
+    expect(db.raw.query('SELECT github_id FROM auto_repos').get().github_id).toBe(42);
   });
 
   test('an admin turns automatic reviews off and the flag is removed', async () => {

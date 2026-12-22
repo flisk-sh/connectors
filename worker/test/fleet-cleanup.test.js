@@ -193,7 +193,8 @@ describe('startFleetCleanup(): the hourly run, started by a request', () => {
     const ctx = ctxWith();
     const res = await worker.fetch(new Request('https://connectors.flisk.si/embed'), env, ctx);
     expect(res.status).toBe(200);
-    expect(ctx.pending.length).toBe(1);
+    // The cleanup, and the GitHub id fill when this is the hour's first request of the test run.
+    expect(ctx.pending.length).toBeGreaterThanOrEqual(1);
     await Promise.all(ctx.pending);
     expect(rows(env)).toEqual([]);
     expect(worker.scheduled).toBeUndefined();

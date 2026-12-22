@@ -28,6 +28,7 @@ import { embedConnections, embedResponse } from './embed.js';
 import { githubAppWebhook } from './webhooks.js';
 import { isLoginBrokered, loginConnectDone, startLoginConnect } from './login-connect.js';
 import { startFleetCleanup } from './fleet-cleanup.js';
+import { startGithubIdFill } from './github-id.js';
 import { PROBE_CLAIMS, isProbeKey } from './probe-key.js';
 import { agentsOn, authenticateAgent, authorize, discovery, issuerOf, loginReturn, register, token as agentToken } from './agents.js';
 import { consent, consentSubmit } from './agents-consent.js';
@@ -250,6 +251,8 @@ export default {
     const deps = defaultDeps();
     // The hourly fleet cleanup (ADR 0110, step 2). Off unless FLEET_CLEANUP_ENABLED is exactly "1".
     startFleetCleanup(env, ctx, deps.fetch);
+    // GitHub ids for rows that have only a login (ADR 0136).
+    startGithubIdFill(env, ctx, deps.fetch);
     return handle(req, env, deps);
   },
 };

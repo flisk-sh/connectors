@@ -6,6 +6,7 @@
 //         and for a connector whose enable flag (catalog.js connectorEnabled) is not 'true', whatever grant is stored.
 import { ADAPTERS } from './adapters.generated.js';
 import { connectorEnabled, platformConfigured, publicCapabilities } from './catalog.js';
+import { notTheirs } from './github-id.js';
 
 // Mirrors gateway.js adapterOf: an adapter module with a call function exists for this connector.
 const hasAdapter = (name) => Object.hasOwn(ADAPTERS, name) && typeof ADAPTERS[name]?.call === 'function';
@@ -24,11 +25,11 @@ export function statusOf(kind, row, wired = true, enabled = true) {
 }
 
 // A guest (anon) has no grants and sees only the kind none connectors, which need no sign-in.
-export async function listConnections(db, login, catalog, { anon = false, env } = {}) {
+export async function listConnections(db, login, catalog, { anon = false, env, githubId } = {}) {
   const { results } = anon
     ? { results: [] }
-    : await db.prepare('SELECT connector, status, grant_enc, revoked_at FROM grants WHERE login = ?').bind(login).all();
-  const rows = new Map((results || []).map((r) => [r.connector, r]));
+    : await db.prepare('SELECT connector, status, grant_enc, revoked_at, github_id FROM grants WHERE login = ?').bind(login).all();
+  const rows = new Map((results || []).filter((r) => !notTheirs(r.github_id, githubId)).map((r) => [r.connector, r]));
   const names = anon ? catalog.names().filter((name) => catalog.get(name).kind === 'none') : catalog.names();
   return names.map((name) => {
     const desc = catalog.get(name);

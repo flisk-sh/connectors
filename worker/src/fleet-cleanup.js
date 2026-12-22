@@ -28,7 +28,7 @@ async function stopPod(env, fetchImpl, row) {
     // Bounded like every fleet call, so one hung pod cannot stall the hourly run; a timeout throws and the row is kept.
     signal: AbortSignal.timeout(FLEET_TIMEOUT_MS),
     headers: {
-      ...(await fleetProof(env, base, { login: row.login, action: 'pod_stop', why: 'cleanup' })),
+      ...(await fleetProof(env, base, { login: row.login, githubId: row.github_id, action: 'pod_stop', why: 'cleanup' })),
       accept: 'application/json',
       'user-agent': 'flisk-connectors',
     },
@@ -43,7 +43,7 @@ async function stopPod(env, fetchImpl, row) {
 export async function cleanFleetPods(env, fetchImpl = fetch, now = new Date().toISOString()) {
   if (!env || !env.DB || !fleetReady(env)) return { due: 0, stopped: 0 };
   const { results = [] } = await env.DB.prepare(
-    'SELECT id, login FROM fleet_pods WHERE until < ? ORDER BY COALESCE(retry_at, until) LIMIT ?',
+    'SELECT id, login, github_id FROM fleet_pods WHERE until < ? ORDER BY COALESCE(retry_at, until) LIMIT ?',
   )
     .bind(now, DUE_PER_RUN)
     .all();

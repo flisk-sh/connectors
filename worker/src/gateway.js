@@ -14,6 +14,7 @@ import { encodeUtf8, bytesToB64url } from './base64url.js';
 import { ConnectionError, readToken } from './oauth.js';
 import { runTool, toolFailure, withDeadline } from './upstream.js';
 import { listConnections } from './connections.js';
+import { wroteRow } from './github-id.js';
 import { publicCapabilities } from './catalog.js';
 import { json, MAX_REQUEST_BYTES, NO_STORE, SIGN_IN, readCappedText, readJsonBody } from './http.js';
 import { loadGrant, markNeedsReconnect, vaultKey } from './vault.js';
@@ -168,7 +169,7 @@ export function platformEnvOf(desc, env) {
 // read at (null for user-key). Throws ConnectionError.
 async function userToken(ctx, desc, login, opts = {}) {
   if (desc.kind === 'oauth') return readToken(ctx, desc, login, opts);
-  const loaded = await loadGrant(ctx.db, ctx.env, login, desc.name);
+  const loaded = await loadGrant(ctx.db, ctx.env, login, desc.name, ctx.githubId);
   if (!loaded || !loaded.grant) throw new ConnectionError('not_connected');
   if (loaded.row.status === 'needs_reconnect') throw new ConnectionError('needs_reconnect');
   return { access: loaded.grant.access, version: null };
@@ -178,7 +179,7 @@ async function userToken(ctx, desc, login, opts = {}) {
 // never refreshes a token: a write or spend asks for approval only when the approved run can get past this point.
 async function connectionRefusal(ctx, desc, cap, login) {
   if (!usesUserToken(desc) || cap.needsToken === false) return null;
-  const loaded = await loadGrant(ctx.db, ctx.env, login, desc.name);
+  const loaded = await loadGrant(ctx.db, ctx.env, login, desc.name, ctx.githubId);
   if (!loaded || !loaded.grant) return 'not_connected';
   if (loaded.row.status === 'needs_reconnect') return 'needs_reconnect';
   return null;
@@ -266,6 +267,7 @@ async function runAdapter(ctx, desc, cap, login, input, { refused = null } = {})
       db: ctx.db,
       token,
       login,
+      githubId: ctx.githubId,
       connector: desc.name,
     });
     return { status: 200, body: { result: wrap(desc.name, data === undefined ? null : data) } };
@@ -501,8 +503,9 @@ function rateLimitFor(ctx, claims, connector) {
 }
 
 // The one path for every action, used by /api/call and by the MCP "call" tool.
-// claims: {login, app, scopes}. Returns {status, body}.
+// claims: {login, app, scopes, githubId?}. Returns {status, body}.
 export async function runCall(ctx, claims, connector, action, args) {
+  ctx = { ...ctx, githubId: claims.githubId };
   const { catalog, db, env, deps } = ctx;
   const desc = catalog.get(connector);
   if (!desc) return { status: 404, body: { error: 'unknown_connector' } };
@@ -567,7 +570,7 @@ export async function runCall(ctx, claims, connector, action, args) {
   const id = bytesToB64url(crypto.getRandomValues(new Uint8Array(18)));
   const argsJson = canonicalJson(stored);
   const argsHash = await sha256Hex(argsJson);
-  await insertPending(db, [id, claims.login, claims.app, connector, action, argsJson, argsHash, deps.now()], summary);
+  await insertPending(db, [id, claims.login, claims.app, connector, action, argsJson, argsHash, deps.now()], summary, claims.githubId ?? null);
   const body = { pending: { id, connector, action, args: stored, summary } };
   // An outside agent tells its person where to approve. Nothing runs until they do, and it expires after 10 minutes.
   if (claims.agent) body.approve_at = 'https://account.flisk.si/waiting';
@@ -577,21 +580,22 @@ export async function runCall(ctx, claims, connector, action, args) {
 // migrations/0002_pending_summary.sql adds pending.summary, and nothing runs it on deploy. A worker deployed before that migration
 // is applied must still take writes and spends, so a missing summary column stores the row without the approval line.
 const NO_SUMMARY_COLUMN = /has no column named summary|no such column:? summary/i;
-async function insertPending(db, [id, login, app, connector, action, argsJson, argsHash, created], summary) {
+async function insertPending(db, [id, login, app, connector, action, argsJson, argsHash, created], summary, githubId) {
   try {
     await db
       .prepare(
-        'INSERT INTO pending (id, login, app, connector, action, args_json, args_hash, created, status, summary) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO pending (id, login, app, connector, action, args_json, args_hash, created, status, summary, github_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
-      .bind(id, login, app, connector, action, argsJson, argsHash, created, 'waiting', summary)
+      .bind(id, login, app, connector, action, argsJson, argsHash, created, 'waiting', summary, githubId)
       .run();
   } catch (err) {
     if (!NO_SUMMARY_COLUMN.test(String((err && err.message) || ''))) throw err;
     await db
-      .prepare('INSERT INTO pending (id, login, app, connector, action, args_json, args_hash, created, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(id, login, app, connector, action, argsJson, argsHash, created, 'waiting')
+      .prepare('INSERT INTO pending (id, login, app, connector, action, args_json, args_hash, created, status, github_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(id, login, app, connector, action, argsJson, argsHash, created, 'waiting', githubId)
       .run();
   }
+  await wroteRow(db, login, githubId);
 }
 
 // The reason an adapter's connector is not enabled (its env gate is closed), or null. The adapter decides; the gateway only asks.
@@ -663,7 +667,8 @@ export async function approvePending(ctx, claims, id) {
     return { status: 501, body: { error: 'not wired yet' } };
   }
   try {
-    const out = await execute(ctx, desc, cap, row.login, JSON.parse(row.args_json));
+    // The call runs for the person who parked it: a grant stored for another GitHub id is not used.
+    const out = await execute({ ...ctx, githubId: row.github_id }, desc, cap, row.login, JSON.parse(row.args_json));
     await db
       .prepare(`UPDATE pending SET status = '${out.status === 200 ? 'done' : 'failed'}' WHERE id = ?`)
       .bind(id)
@@ -722,7 +727,7 @@ const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: isValidRpcId(id) 
 async function toolCall(ctx, claims, name, args) {
   const { catalog } = ctx;
   if (name === 'list_connections') {
-    const all = await listConnections(ctx.db, claims.login, catalog, { anon: claims.anon, env: ctx.env });
+    const all = await listConnections(ctx.db, claims.login, catalog, { anon: claims.anon, env: ctx.env, githubId: claims.githubId });
     return { status: 200, body: { connections: claims.agent ? all.filter((c) => claims.connectors.includes(c.name)) : all } };
   }
   if (name === 'describe') {
