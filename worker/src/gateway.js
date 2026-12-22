@@ -568,7 +568,10 @@ export async function runCall(ctx, claims, connector, action, args) {
   const argsJson = canonicalJson(stored);
   const argsHash = await sha256Hex(argsJson);
   await insertPending(db, [id, claims.login, claims.app, connector, action, argsJson, argsHash, deps.now()], summary);
-  return { status: 202, body: { pending: { id, connector, action, args: stored, summary } } };
+  const body = { pending: { id, connector, action, args: stored, summary } };
+  // An outside agent tells its person where to approve. Nothing runs until they do, and it expires after 10 minutes.
+  if (claims.agent) body.approve_at = 'https://account.flisk.si/waiting';
+  return { status: 202, body };
 }
 
 // migrations/0002_pending_summary.sql adds pending.summary, and nothing runs it on deploy. A worker deployed before that migration
@@ -620,7 +623,9 @@ function normalizedArgsOf(connector, action, input) {
 export async function approvePending(ctx, claims, id) {
   const { db, catalog, deps } = ctx;
   // A row belongs to the app that parked it: another app's approve token (same login) finds nothing.
-  const row = await db.prepare('SELECT * FROM pending WHERE id = ? AND login = ? AND app = ?').bind(id, claims.login, claims.app).first();
+  // The account page may also approve what an outside agent waits with (ADR 0128).
+  const owner = claims.app === 'account' ? 'agent' : claims.app;
+  const row = await db.prepare('SELECT * FROM pending WHERE id = ? AND login = ? AND app IN (?, ?)').bind(id, claims.login, claims.app, owner).first();
   if (!row) return { status: 404, body: { error: 'not_found' } };
   const now = deps.now();
   if (row.status !== 'waiting' || now - row.created > PENDING_TTL_SECONDS) {
@@ -632,7 +637,7 @@ export async function approvePending(ctx, claims, id) {
   // Single use: only the caller that flips waiting -> running runs the call.
   const claimed = await db
     .prepare("UPDATE pending SET status = 'running' WHERE id = ? AND login = ? AND app = ? AND status = 'waiting'")
-    .bind(id, claims.login, claims.app)
+    .bind(id, claims.login, row.app)
     .run();
   const changed = claimed && claimed.meta ? claimed.meta.changes : (claimed && claimed.changes) || 0;
   if (changed !== 1) return { status: 410, body: { error: 'expired_or_used' } };
