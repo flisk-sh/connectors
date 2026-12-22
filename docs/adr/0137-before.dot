@@ -1,0 +1,21 @@
+// Drawn for 0137-a-flisk-user.md. Redraw: dot -Tsvg docs/adr/0137-before.dot -o docs/adr/0137-before.svg
+digraph before {
+  rankdir=LR; nodesep=0.45; ranksep=1.2; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>Before: a Flisk user is a GitHub account, and every service knows it in its own way</b><br/><font point-size="13">red = the problems these ADRs fix</font><br/> >;
+  node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
+
+  person [label=<<b>A person</b>>];
+  login [label=<<b>login.flisk.si</b><br/><font point-size="12">stores nothing</font>>];
+  github [label=<<b>GitHub</b>>];
+  a [label=<<b>platform, ship, account,<br/>jobs, founder, voto, traces</b><br/><font point-size="12">own cookie code in each</font>>, color="#c0392b", penwidth=2];
+  b [label=<<b>host, fleet, analytics,<br/>learn, grow, inference, chat</b><br/><font point-size="12">own GitHub code too</font>>, color="#c0392b", penwidth=2];
+  t [label=<<b>Name to GitHub id</b><br/><font point-size="12">built five times: chat, host, fleet,<br/>analytics, connectors</font>>, color="#c0392b", penwidth=2];
+
+  person -> a; person -> b;
+  a -> login [label="sign in"];
+  login -> github;
+  b -> github [label="sign in", color="#c0392b", fontcolor="#c0392b", penwidth=2];
+  b -> t;
+  t -> github [label="who has this name now?", color="#c0392b", fontcolor="#c0392b", penwidth=2];
+}
