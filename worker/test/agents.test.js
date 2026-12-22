@@ -1,6 +1,8 @@
 // ADR 0128: outside agents sign in with OAuth on connectors.flisk.si (flag AGENTS_ENABLED).
 import { describe, expect, test } from 'bun:test';
 import { ENV, NOW, URL_BASE, harness } from './support.js';
+import { createCatalog } from '../src/catalog.js';
+import { CATALOG } from '../src/catalog.generated.js';
 import { ACCESS_SECONDS, GRACE_SECONDS, clientNameFor, issueCode, pendingRequest, sha256b64 } from '../src/agents.js';
 import { bytesToB64url, encodeUtf8 } from '../src/base64url.js';
 
@@ -368,5 +370,39 @@ describe('GitHub id', () => {
     expect(res.status).toBe(200);
     expect((await mcp(h, t.access_token)).status).toBe(401);
     expect((await h.db.prepare("SELECT revoked_at FROM agent_connections WHERE id = 'bob-1'").first()).revoked_at).toBeNull();
+  });
+});
+
+describe("other people's data has its own tick (ADR 0134)", () => {
+  const env = { ...ON, FS1_KEY_202612220000: 'x' };
+  const withAnalytics = async (h, fields) => {
+    const { body } = await registered(h);
+    const auth = await h.get(authorizeUrl(body.client_id), { env });
+    const first = auth.headers.get('set-cookie').split(';')[0];
+    const page = await h.send(form('/agent/return', { flisk_token: await loginToken() }, { cookie: first }), env);
+    const html = await page.text();
+    const c = { cookie: page.headers.get('set-cookie').split(';')[0] };
+    const nonce = /name="nonce" value="([^"]+)"/.exec(html)[1];
+    const post = new URLSearchParams([['nonce', nonce], ['decision', 'allow'], ...fields]);
+    await h.send(new Request(URL_BASE + '/agent/consent', { method: 'POST', headers: { cookie: c.cookie, 'content-type': 'application/x-www-form-urlencoded' }, body: post }), env);
+    return { html };
+  };
+
+  test('the page offers a second box that ticking the connector does not tick', async () => {
+    const h = setup({ catalog: createCatalog(CATALOG) });
+    const { html } = await withAnalytics(h, [['c', 'analytics']]);
+    expect(html).toContain('name="o" value="analytics"');
+    expect(html).toContain('Find visitors who may be stuck');
+    expect(html).not.toMatch(/checked/i);
+  });
+
+  test('the gateway refuses visitor data without it', async () => {
+    const h = setup({ catalog: createCatalog(CATALOG) });
+    const { runCall } = await import('../src/gateway.js');
+    const claims = { login: 'alice', app: 'agent', agent: 'a1', scopes: ['read'], connectors: ['analytics'] };
+    const ctx = { env, db: h.db, deps: h.deps, catalog: h.deps.catalog };
+    expect((await runCall(ctx, claims, 'analytics', 'stuck_visitors', {})).body.error).toBe('not_ticked');
+    const ticked = { ...claims, connectors: ['analytics', 'analytics:others'] };
+    expect((await runCall(ctx, ticked, 'analytics', 'stuck_visitors', {})).body.error).not.toBe('not_ticked');
   });
 });

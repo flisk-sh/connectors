@@ -9,6 +9,7 @@ The Actions column counts callable actions as reported by `/api/connections`, ex
 
 | Connector | Kind | Auth | Actions | Status |
 | --- | --- | --- | --- | --- |
+| [analytics](connectors/analytics.json) | platform | signed service JWT | 6 | adapter built (ADR 0134); visitor data needs its own tick |
 | [fleet-computers](connectors/fleet-computers.json) | platform | fleet API key | 9 | adapter built (PR #27 merged as `fleet-computers`, ADR 0110); approval line and `pending.summary` merged (PR #34) |
 | [host](connectors/host.json) | user-key | the user's own host key (host.flisk.si/console) | 4 (`host_get` returns a credential and is not callable) | adapter built; nobody can connect yet (no paste-key connect screen) |
 | [github](connectors/github.json) | oauth | github-oauth on connectors.flisk.si (ADR 0102); login.flisk.si, `connect=github-read` today | 4 (read only; `git_credential` returns a secret and is not callable) | live through login today; the connectors OAuth app is not registered yet |

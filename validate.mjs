@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const AUTH = ['none', 'login.flisk.si', 'fleet-key', 'host-key', 'github-oauth', 'linear-oauth', 'google-oauth', 'google-api-key', 'notion-oauth', 'github-app', 'slack-oauth', 'thor-oauth', 'local-pairing'];
+export const AUTH = ['none', 'login.flisk.si', 'fleet-key', 'host-key', 'github-oauth', 'linear-oauth', 'google-oauth', 'google-api-key', 'notion-oauth', 'github-app', 'slack-oauth', 'thor-oauth', 'local-pairing', 'service-jwt'];
 export const ACCESS = ['read', 'write', 'spend'];
 // oauth: the user approves once on the provider page. user-key: the user pastes a key once (sealed in the vault).
 // platform: Flisk's own key, held by that service's vault. none: no auth.
@@ -113,6 +113,8 @@ export function problems(file, m) {
     if (!c.adapterOnly && c.access === 'read' && !/^GET /.test(c.http || '') && !(c.graphql === true && /^POST /.test(c.http || '')) && !(c.postRead === true && /^POST \//.test(c.http || ''))) out.push(`${c.id}: a read action must use GET (a GraphQL read may POST when it says graphql: true; a provider search that is a POST says postRead: true and has an adapter)`);
     // public: true lets a guest (no sign-in) run the read. Only a platform read may be public (the catalog says it needs no account).
     if (c.public !== undefined && (c.public !== true || c.access !== 'read' || m.kind !== 'platform')) out.push(`${c.id}: public is only true on a read of a kind platform connector`);
+    // othersData: true marks a read of other people's data: an outside agent needs its own tick for it (ADR 0134).
+    if (c.othersData !== undefined && (c.othersData !== true || c.access !== 'read' || typeof m.othersData !== 'string')) out.push(`${c.id}: othersData is only true on a read of a connector with an othersData note`);
     if (c.postRead !== undefined && (c.postRead !== true || c.access !== 'read' || m.kind !== 'oauth' || !/^POST \//.test(c.http || ''))) out.push(`${c.id}: postRead is only true on a read POST path of a kind oauth connector`);
     if (c.graphql === true && !/^POST /.test(c.http || '')) out.push(`${c.id}: graphql: true needs a POST`);
     if (c.access === 'read' && c.graphql === true) {

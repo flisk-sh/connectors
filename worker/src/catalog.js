@@ -3,11 +3,11 @@
 import { fleetReady } from './fleet-proof.js';
 
 export const KINDS = ['oauth', 'user-key', 'platform', 'none'];
-const PLATFORM_AUTH = ['fleet-key', 'host-key', 'google-api-key'];
+const PLATFORM_AUTH = ['fleet-key', 'host-key', 'google-api-key', 'service-jwt'];
 const NAME = /^[a-z0-9-]+$/;
 
 // Kind of a connector. An explicit valid "kind" wins; otherwise it is derived:
-// auth none -> none; oauth block -> oauth; fleet-key|host-key|google-api-key -> platform; else user-key.
+// auth none -> none; oauth block -> oauth; fleet-key|host-key|google-api-key|service-jwt -> platform; else user-key.
 export function kindOf(desc) {
   if (desc && KINDS.includes(desc.kind)) return desc.kind;
   if (!desc || typeof desc !== 'object') return 'user-key';
