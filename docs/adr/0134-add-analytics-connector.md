@@ -1,6 +1,6 @@
 # 0134. Add the analytics connector
 
-Status: Proposed. Draft for the owner's review: nothing is built until it is Accepted.
+Status: Accepted (2026-12-22).
 
 ## Context
 
