@@ -9,7 +9,14 @@ export const BATCH = 5; // GitHub allows 60 calls an hour without a key
 const HOUR_MS = 3_600_000;
 const TIMEOUT_MS = 5000;
 const LOGIN = /^(?!anon-)[A-Za-z0-9-]{1,39}$/i;
-const TABLES = ['grants', 'pending', 'fleet_pods', 'auto_repos'];
+// Each table with a login, and when a row was made (unix seconds).
+const ROW_TIME = {
+  grants: "CAST(strftime('%s', updated) AS INTEGER)",
+  pending: 'created',
+  fleet_pods: "CAST(strftime('%s', created) AS INTEGER)",
+  auto_repos: "CAST(strftime('%s', updated) AS INTEGER)",
+};
+const TABLES = Object.keys(ROW_TIME);
 
 // True when a row belongs to another person than the caller: both ids are known and differ. Unknown on either side: false.
 export const notTheirs = (stored, known) => stored != null && known != null && stored !== known;
@@ -51,6 +58,18 @@ async function lookUp(fetchImpl, login) {
   const created = Math.floor(Date.parse(user?.created_at) / 1000);
   if (!user || !Number.isSafeInteger(user.id) || user.id <= 0 || !Number.isFinite(created)) return { retry: true };
   return user.type === 'User' ? { id: user.id, created } : null;
+}
+
+// The rows of one person who is signed in now, before they download or delete them (person.js). Old rows under the login get the id.
+// When GitHub does not say they are this person's, it throws: "that is all" would not be true.
+export async function claimLogin(db, fetchImpl, { login, githubId }) {
+  const olds = await Promise.all(Object.entries(ROW_TIME).map(([table, at]) =>
+    db.prepare(`SELECT COUNT(*) AS n, MIN(${at}) AS oldest FROM ${table} WHERE login = ? AND github_id IS NULL`).bind(login).first()));
+  if (!olds.some((o) => o.n)) return;
+  const user = await lookUp(fetchImpl, login);
+  const theirs = user?.id === githubId && olds.every((o) => !o.n || user.created <= o.oldest);
+  if (!theirs) throw new Error('some rows have no GitHub id yet');
+  await db.batch(TABLES.map((table) => db.prepare(`UPDATE ${table} SET github_id = ? WHERE login = ? AND github_id IS NULL`).bind(githubId, login)));
 }
 
 // One batch. Safe to run again, or twice at once: it only sets ids that are missing.
