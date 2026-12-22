@@ -33,7 +33,7 @@ It has cost us already. The copy in chat asked its database a question that is t
 
 ### 1. One file
 
-`flisk-session.js` contains: start a sign-in, finish it, read the session, ask login when it is time, ask for a fresh sign-in, switch, sign out, and refuse a change that comes from another site. The best version we have is the kit in flisk-sh/platform, so that is the start.
+`flisk-session.js` contains: start a sign-in, finish it, read the session, ask login when it is time, ask for a fresh sign-in, switch, sign out, and refuse a change that comes from another site. The best version we have is the portal kit, so that is the start. Its source is flisk-sh/portal-template; platform has a copy that nobody edits.
 
 A site gives it a name, a secret and login's address. It uses only what a Worker, bun and node all have. It has no database.
 
@@ -67,7 +67,7 @@ Each step is useful alone and can be the last one. One pull request for each rep
 
 | Step | What | What a person sees |
 | --- | --- | --- |
-| 1 | `flisk-session.js` in GEL, from the platform kit, with today's token. platform and account use it | Nothing |
+| 1 | `flisk-session.js` in GEL, from the portal kit, with today's token. portal-template, platform and account use it | Nothing |
 | 2 | host, fleet and analytics drop their own GitHub sign-in and use it. Then learn, grow, inference, ship, traces, jobs, founder, voto, chat | One more sign-in on each site |
 | 3 | The Thor and GitHub-read flows leave login | Nothing |
 | 4 | login gets its database: users and identities, then sessions, with OpenID Connect | One sign-in for all sites |

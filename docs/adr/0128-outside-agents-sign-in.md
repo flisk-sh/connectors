@@ -82,3 +82,10 @@ Asked when to turn outside agents on, the owner chose: now, without `mcp-front`.
 - Revisit when the Worker's daily requests show it: then run `mcp-front` with `MCP_SIGNED_IN_HOSTS` ([flisk-sh/mcp-front#1](https://github.com/flisk-sh/mcp-front/pull/1)).
 - `AGENTS_ENABLED` is `1` on the live Worker, stored as a secret so a deploy keeps it. To turn outside agents off, delete it or set any other value.
 - Checked live the same day: discovery, registration, the refusal of another redirect address, `/agent/authorize` sending the person to `login.flisk.si`, `/mcp` refusing a missing or unknown token. Later the same day a full sign-in from Claude Code (consent, token) and a read call with its token were checked live: the call ran and left one record row. Not yet checked live: sign-in from claude.ai, a refresh, approving a change on `account.flisk.si`, and disconnect.
+
+## Checked live: renewal and disconnect (2026-12-22)
+
+- Renewal: after the one hour access token ran out, Claude Code called `list_connections` again with no new sign-in.
+- Disconnect on account.flisk.si: the connection was marked ended, its tokens were deleted, and the agent's next call needed authentication.
+- Not checked: approving a change. No connector with a change action could be connected that day (Linear and GitHub have no app registered for connectors.flisk.si, host has no screen for its key).
+- Not checked: signing in from claude.ai.
