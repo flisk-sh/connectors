@@ -1,0 +1,23 @@
+// Drawn for 0133-switch-accounts.md. Redraw: dot -Tsvg docs/adr/0133-after.dot -o docs/adr/0133-after.svg
+digraph after {
+  rankdir=LR; nodesep=0.5; ranksep=1.3; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>After: Switch account opens GitHub's own picker</b><br/><font point-size="13">green = new, grey = as today</font><br/> >;
+  node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
+
+  person [label=<<b>A person</b><br/><font point-size="12">accounts A and B</font>>];
+  platform [label=<<b>platform.flisk.si</b><br/><font point-size="12">A, then B</font>>];
+  old [label=<<b>Old tab, opened as A</b>>];
+  login [label=<<b>login.flisk.si</b><br/><font point-size="12">stores nothing</font>>];
+  github [label=<<b>GitHub's account picker</b>>, color="#2e8b57", penwidth=2];
+  stop [label=<<b>Refused (409)</b><br/><font point-size="12">"You switched to B. Reload."</font>>, color="#2e8b57", penwidth=2];
+  ship [label=<<b>ship.flisk.si</b><br/><font point-size="12">asks "Continue as B?"</font>>, color="#2e8b57", penwidth=2];
+
+  person -> platform [label=<1  Switch account<br/><font point-size="6"> </font>>, color="#2e8b57", fontcolor="#1f6b40", penwidth=2];
+  platform -> login [label=<2  prompt=select_account<br/><font point-size="6"> </font>>, color="#2e8b57", fontcolor="#1f6b40", penwidth=2];
+  login -> github;
+  github -> platform [label=<3  the person picked B<br/><font point-size="6"> </font>>, constraint=false];
+  platform -> ship [label=<link with #account=B<br/><font point-size="6"> </font>>, color="#2e8b57", fontcolor="#1f6b40", penwidth=2];
+  person -> old;
+  old -> stop [label=<any change<br/><font point-size="6"> </font>>, color="#2e8b57", fontcolor="#1f6b40", penwidth=2];
+}

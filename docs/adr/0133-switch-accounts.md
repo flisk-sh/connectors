@@ -4,6 +4,14 @@ Status: Accepted (2026-12-22). Applies rule 1 of [0126](0126-who-signs-in-where.
 
 ## In short
 
+### Before
+
+![Before: a person with accounts A and B signs out, and GitHub signs them in as A again without asking; a press in an old tab opened as A runs as B](0133-before.svg)
+
+### After
+
+![After: Switch account goes through login to GitHub's account picker and back as B; a change from an old tab of A is refused with 409; a link to ship names B, and ship asks before it switches](0133-after.svg)
+
 - Every Flisk site that signs in at `login.flisk.si` gets **Switch account** next to **Sign out**.
 - It opens GitHub's own account picker. Flisk keeps no list of your accounts.
 - Most people switch on `platform.flisk.si`. What they do from there, such as a deploy in ship, then runs as the new account, with nothing to build in ship for it.
@@ -59,10 +67,12 @@ A hint is never proof. Who the person is still comes only from GitHub's answer. 
 
 ## Options
 
-- **A. GitHub's picker, one account per site (chosen).** About ten lines in login. No stored data, no new secret.
-- **B. Our own list of accounts, in a cookie at login.** Faster to switch. But if a pick there counts as a sign-in, anyone at that computer can become any account on the list. If it does not, GitHub is asked anyway and the list adds little. It can be added later without changing the sites.
-- **C. One Flisk session for all sites.** One switch would change every site at once. But every site would ask login on each visit, out of the shared 100,000 requests a day, and one stolen cookie would open every site.
-- **D. Several accounts open in one site**, with an account number in the address, as Google does. Every route of every site would have to know about it.
+| Option | Pros | Cons |
+| --- | --- | --- |
+| **A. GitHub's picker, one account per site (chosen)** | About ten lines in login. No stored data, no new secret. GitHub checks every switch | Each site switches on its own. Two more presses at GitHub |
+| **B. Our own list of accounts, in a cookie at login** | Faster to pick. Can be added later without changing the sites | If a pick counts as a sign-in, anyone at that computer can become any account on the list. If it does not, GitHub is asked anyway |
+| **C. One Flisk session for all sites** | One switch changes every site | Every site asks login on each visit, out of the shared 100,000 requests a day. One stolen cookie opens every site |
+| **D. Several accounts open in one site**, with a number in the address, as Google does | Work as A and B side by side | Every route of every site has to know about it |
 
 ## Consequences
 

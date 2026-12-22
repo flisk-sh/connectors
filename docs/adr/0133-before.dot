@@ -1,0 +1,20 @@
+// Drawn for 0133-switch-accounts.md. Redraw: dot -Tsvg docs/adr/0133-before.dot -o docs/adr/0133-before.svg
+digraph before {
+  rankdir=LR; nodesep=0.5; ranksep=1.3; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>Before: sign out, and hope GitHub offers the other account</b><br/><font point-size="13">red = the problems this ADR fixes</font><br/> >;
+  node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
+
+  person [label=<<b>A person</b><br/><font point-size="12">accounts A and B</font>>];
+  site [label=<<b>platform, ship, ...</b><br/><font point-size="12">signed in as A</font>>];
+  old [label=<<b>Old tab, opened as A</b>>, fillcolor="#fbe3e3", color="#c0392b"];
+  login [label=<<b>login.flisk.si</b>>];
+  github [label=<<b>GitHub</b><br/><font point-size="12">A was approved before</font>>];
+  b [label=<<b>Things of B</b><br/><font point-size="12">projects, deploys</font>>];
+
+  person -> site [label=<sign out, sign in<br/><font point-size="6"> </font>>];
+  site -> login -> github;
+  github -> site [label=<A again, without asking<br/><font point-size="6"> </font>>, color="#c0392b", fontcolor="#c0392b", constraint=false];
+  person -> old;
+  old -> b [label=<after a switch, Delete here<br/>ran as B<br/><font point-size="6"> </font>>, color="#c0392b", fontcolor="#c0392b"];
+}
