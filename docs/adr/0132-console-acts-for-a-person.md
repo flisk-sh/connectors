@@ -1,10 +1,10 @@
-# 0132. platform.flisk.si may act for a person, in a short list of actions
+# 0132. console.flisk.si may act for a person, in a short list of actions
 
 Status: Accepted (2026-12-22). Uses [0126](0126-who-signs-in-where.md) rule 3 and the token of [0129](0129-service-tokens-are-jwt.md).
 
 ## In short
 
-- [platform.flisk.si](https://github.com/flisk-sh/console) is the console over all Flisk services. Today its buttons open the service's own page.
+- [console.flisk.si](https://github.com/flisk-sh/console) is the console over all Flisk services. Today its buttons open the service's own page.
 - We want the button to do the step: press Deploy, and the app deploys.
 - For that, five services must believe the console when it says "Ana pressed this". This page lists **exactly** what they believe it about, and nothing else is allowed.
 
