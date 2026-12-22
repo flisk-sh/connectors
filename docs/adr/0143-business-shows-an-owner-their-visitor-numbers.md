@@ -124,7 +124,7 @@ All Workers share 100,000 requests a day. This design adds requests only when an
 
 Each step is its own pull request and useful alone.
 
-1. flisk-sh/secrets: key pair for `business`, test call at `/fs1/check` (analytics ADR via secrets ADR 0033).
+1. flisk-sh/secrets: key pair for `business`, test call at `/fs1/check` (flisk-sh/secrets ADR 0033).
 2. Analytics: `business` in `CALLERS` with `list_sites` and `site_stats`, `why: ['person']`, parts and range limits, and tests for each refusal in the table above.
 3. Business: sign and read `list_sites` through the binding, the Visitors tab, the "not invited" text, the 30-minute cache. No features beyond it, and not before three owners have used version one for a week ([.github ADR 0003](https://github.com/flisk-sh/.github/blob/main/docs/adr/0003-product-names.md), step 4).
 4. Measure the requests and write the number here.
