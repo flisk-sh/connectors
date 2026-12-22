@@ -1,6 +1,6 @@
 # 0135. Model calls to inference keep their own key
 
-Status: Proposed. Settles the exception that [0115](0115-inference-connector-auth.md) and [0127](0127-service-tokens-fs1.md) leave open. [0129](0129-service-tokens-are-jwt.md) does not apply to it.
+Status: Accepted (2026-12-22). Settles the exception that [0115](0115-inference-connector-auth.md) and [0127](0127-service-tokens-fs1.md) leave open. [0129](0129-service-tokens-are-jwt.md) does not apply to it.
 
 ## In short
 
