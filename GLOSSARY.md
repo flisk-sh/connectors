@@ -2,6 +2,31 @@
 
 Words used in this repo and its ADRs. One meaning each.
 
+## People and sites
+
+**Person**
+: Someone who uses Flisk. Flisk knows a person by one GitHub account, so someone with two GitHub accounts is two people to Flisk. _Avoid_: user, member
+
+**Flisk Login**
+: `login.flisk.si`: the door. It proves who a person is, with GitHub, and sends them back to the site they came from. People pass through it for a moment, with every Flisk sign-in that uses it; nobody has a reason to visit it. It stores nothing. Not for one service calling another: that is a service token. _Avoid_: Flisk Account, auth service
+
+**Flisk Account**
+: `account.flisk.si`: the page about you. It shows who you are at Flisk and your connections. It is itself a site that signs people in through Flisk Login. _Avoid_: login, profile
+
+**Flisk Platform**
+: `platform.flisk.si`: the page about your work. It shows your projects and the services they use. _Avoid_: console, dashboard
+
+**Session**
+: What one site remembers after a sign-in, so it does not ask again. Each site has its own; signing out of one does not sign out of the others.
+
+**Switch account**
+: To replace a site's session with that of another GitHub account ([ADR 0133](docs/adr/0133-switch-accounts.md)). It joins nothing and moves nothing. _Avoid_: link accounts, merge accounts
+
+**Connection**
+: A person's permission for Flisk to use another service, such as Linear, for them. Kept in the vault, shown on Flisk Account. _Avoid_: integration, login
+
+## Service calls
+
 **fs1**
 : The old Flisk service token format, removed. Flisk services now call each other with standard JWTs ([ADR 0129](docs/adr/0129-service-tokens-are-jwt.md)); the code is `worker/src/service-jwt.js`. `fs1` survives only in names: the signing key `FS1_KEY_<time>` and the public keys `FS1_PUB_<CALLER>_<time>`. History: [ADR 0127](docs/adr/0127-service-tokens-fs1.md). Not the same as `fa1`, which a Flisk app sends to the gateway ([ADR 0006](docs/adr/0006-app-tokens-fa1.md)).
 
