@@ -86,6 +86,21 @@ Ship deploys from GitHub and pages lives at `@<GitHub name>`. Each site lists wh
 - Rows of people who never come back keep only the GitHub id, and still work for deletion (0136).
 - After that the name tables and the code that asks GitHub are **deleted**, in all five services.
 
+### 6. Everything has an end date
+
+| Stored at login | Ends |
+| --- | --- |
+| Session and device name | 30 days after sign-in. An ended one is deleted 30 days later (0138) |
+| Record of changes | 90 days (0141) |
+| Access to a closed site | With the user, or after 12 months in which the person did not open that site (proposed) |
+| User and identities | When the person deletes the account, or after 24 months without a sign-in |
+
+A user who is deleted for not coming back is deleted in the same way as one who asks for it (0136): every service first, login last. So no service keeps rows under an id that nobody can sign in to. We have no email address, so we cannot warn the person first. The privacy page and the account page say the date.
+
+### 7. A new table cannot be forgotten
+
+login has one list of the tables that hold a user id, and deletes by that list. A test reads the database schema and fails when a table with a user id is not on it. chat does this today with `PERSONAL_TABLES`. Each service gets the same test in the pull request that adds a user id to its tables (0142, step 8).
+
 ## Options
 
 | Option | Pros | Cons |
@@ -118,3 +133,4 @@ Bad:
 
 1. One GitHub and one Google for each user (2026-12-22). Someone with a work and a private GitHub has two users, and switches (0139).
 2. No email is stored, until there is something to send.
+3. A user who has not signed in for 24 months is deleted, without a warning email (2026-12-22).
