@@ -1,6 +1,6 @@
 # 0132. platform.flisk.si may act for a person, in a short list of actions
 
-Status: Proposed (2026-12-22). Uses [0126](0126-who-signs-in-where.md) rule 3 and the token of [0129](0129-service-tokens-are-jwt.md). Nothing is built until the owner accepts this.
+Status: Accepted (2026-12-22). Uses [0126](0126-who-signs-in-where.md) rule 3 and the token of [0129](0129-service-tokens-are-jwt.md).
 
 ## In short
 
@@ -41,8 +41,8 @@ The first row is the real cost of this decision. It is why the "Never" column ex
 
 ## Options
 
-- **A. Signed calls with a fixed list (recommended).** Real one-click, and the damage has a limit.
-- **B. Keep links.** No new trust. Every action takes a second page, and the console cannot show your apps or your visitors. This is what is live now, and it stays if the answer is no.
+- **A. Signed calls with a fixed list (chosen).** Real one-click, and the damage has a limit.
+- **B. Keep links.** No new trust. Every action takes a second page, and the console cannot show your apps or your visitors. This is what was live on 2026-12-22, and it stays for each service until its step is done.
 - **C. The person pastes an API key of each service into the console.** Rejected: the console would hold many long-lived keys, the thing 0127 removed.
 - **D. Everything through the gateway, with an approval each time.** Safe, but the person who just pressed Deploy would have to approve it again. Right for models, wrong for a button.
 
@@ -57,7 +57,6 @@ Each step is its own pull request and useful alone.
 5. fleet: list and stop.
 6. traces: it needs keys for each owner first, which it does not have.
 
-## For the owner to decide
+## Decided by the owner
 
-1. Accept option A with this list?
-2. If only a part: steps 1 and 2 already give one-click deploy.
+Option A with this list, starting with ship (2026-12-22).
