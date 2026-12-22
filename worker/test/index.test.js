@@ -198,6 +198,16 @@ describe('browser refusal and routing', () => {
     expect((await call('/mcp', { method: 'POST', auth, db, headers })).status).toBe(403);
   });
 
+  test('a person who opens the site gets a page, and /health answers ok', async () => {
+    const db = createFakeD1();
+    const home = await call('/', { db });
+    expect(home.status).toBe(200);
+    expect(home.headers.get('content-type')).toMatch(/text\/html/);
+    expect(await home.text()).toContain('/mcp');
+    expect(await (await call('/health', { db })).json()).toEqual({ status: 'ok' });
+    expect((await call('/', { method: 'POST', db })).status).toBe(405);
+  });
+
   test('unknown paths are 404 and wrong methods are 405', async () => {
     const db = createFakeD1();
     expect((await call('/nope', { db })).status).toBe(404);

@@ -33,6 +33,7 @@ import { agentsOn, authenticateAgent, authorize, discovery, issuerOf, loginRetur
 import { consent, consentSubmit } from './agents-consent.js';
 import { disconnectAgents, listAgents, listWaiting } from './agents-api.js';
 import { endConnection } from './agents.js';
+import { landing } from './landing.js';
 
 export { json, appSecrets };
 
@@ -48,6 +49,8 @@ export async function handle(req, env, deps = {}) {
   const d = { ...defaultDeps(), ...deps };
   const { pathname } = new URL(req.url);
   if (isBrowserCall(req, pathname)) return json(403, { error: 'browser_refused' });
+  const home = landing(req, pathname);
+  if (home) return home;
 
   const ctx = { env, db: env && env.DB, deps: d, catalog: d.catalog, ip: req.headers.get('cf-connecting-ip') };
   try {
