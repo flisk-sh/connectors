@@ -41,15 +41,15 @@
 <!-- chat -->
 <g id="node3" class="node">
 <title>chat</title>
-<path fill="white" stroke="#4a74c9" d="M495.95,-260.4C495.95,-260.4 413.66,-260.4 413.66,-260.4 407.66,-260.4 401.66,-254.4 401.66,-248.4 401.66,-248.4 401.66,-231 401.66,-231 401.66,-225 407.66,-219 413.66,-219 413.66,-219 495.95,-219 495.95,-219 501.95,-219 507.95,-225 507.95,-231 507.95,-231 507.95,-248.4 507.95,-248.4 507.95,-254.4 501.95,-260.4 495.95,-260.4"/>
+<path fill="white" stroke="#4a74c9" d="M492.58,-260.4C492.58,-260.4 417.04,-260.4 417.04,-260.4 411.04,-260.4 405.04,-254.4 405.04,-248.4 405.04,-248.4 405.04,-231 405.04,-231 405.04,-225 411.04,-219 417.04,-219 417.04,-219 492.58,-219 492.58,-219 498.58,-219 504.58,-225 504.58,-231 504.58,-231 504.58,-248.4 504.58,-248.4 504.58,-254.4 498.58,-260.4 492.58,-260.4"/>
 <text xml:space="preserve" text-anchor="start" x="439.43" y="-239.95" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="15.00">chat</text>
-<text xml:space="preserve" text-anchor="start" x="413.18" y="-227.8" font-family="Helvetica,sans-Serif" font-size="12.00">cookie, 30 days</text>
+<text xml:space="preserve" text-anchor="start" x="416.56" y="-227.8" font-family="Helvetica,sans-Serif" font-size="12.00">cookie, 7 days</text>
 </g>
 <!-- thief&#45;&gt;chat -->
 <g id="edge2" class="edge">
 <title>thief&#45;&gt;chat</title>
-<path fill="none" stroke="#c0392b" stroke-width="2" d="M146.85,-179.64C166.52,-183.53 188.16,-187.79 208.04,-191.7 269.33,-203.74 339.22,-217.38 388.77,-227.04"/>
-<polygon fill="#c0392b" stroke="#c0392b" stroke-width="2" points="388.09,-230.47 398.57,-228.95 389.43,-223.6 388.09,-230.47"/>
+<path fill="none" stroke="#c0392b" stroke-width="2" d="M146.85,-179.64C166.52,-183.53 188.16,-187.79 208.04,-191.7 270.7,-204.01 342.36,-217.99 392.06,-227.68"/>
+<polygon fill="#c0392b" stroke="#c0392b" stroke-width="2" points="391.39,-231.11 401.87,-229.59 392.72,-224.24 391.39,-231.11"/>
 <text xml:space="preserve" text-anchor="middle" x="268.79" y="-216.52" font-family="Helvetica,sans-Serif" font-size="13.00" fill="#c0392b">works until it expires</text>
 </g>
 <!-- ship -->

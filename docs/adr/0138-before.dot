@@ -7,7 +7,7 @@ digraph before {
 
   person [label=<<b>A person</b><br/><font point-size="12">"Sign me out everywhere"</font>>];
   thief [label=<<b>A stolen laptop</b>>, color="#c0392b", penwidth=2];
-  chat [label=<<b>chat</b><br/><font point-size="12">cookie, 30 days</font>>];
+  chat [label=<<b>chat</b><br/><font point-size="12">cookie, 7 days</font>>];
   ship [label=<<b>ship</b><br/><font point-size="12">cookie, 7 days</font>>];
   platform [label=<<b>platform</b><br/><font point-size="12">cookie, 30 days</font>>];
   none [label=<<b>No list of sessions</b><br/><font point-size="12">nobody to ask</font>>, color="#c0392b", penwidth=2, style="rounded,filled,dashed"];
