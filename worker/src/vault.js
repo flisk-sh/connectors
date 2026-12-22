@@ -6,6 +6,7 @@
 // A missing or empty VAULT_KEY throws VaultUnavailable (the handler answers 503). Never an empty key.
 
 import { b64urlToBytes, bytesToB64url, encodeUtf8 } from './base64url.js';
+import { notTheirs, wroteRow } from './github-id.js';
 
 const SALT = 'flisk-connectors-v1';
 const VERSION = 'v1';
@@ -83,35 +84,38 @@ export async function openGrant(env, login, connector, sealed) {
 const isoOf = (now) => new Date(now * 1000).toISOString();
 const changesOf = (res) => (res && res.meta ? res.meta.changes : (res && res.changes) || 0);
 
-// Row for one (login, connector), with the grant opened when it exists and is not revoked.
-export async function loadGrant(db, env, login, connector) {
+// Row for one (login, connector), with the grant opened when it exists and is not revoked. githubId is the caller's GitHub id
+// when known: a row stored for another id is not theirs.
+export async function loadGrant(db, env, login, connector, githubId) {
   const row = await db
     .prepare('SELECT * FROM grants WHERE login = ? AND connector = ?')
     .bind(login, connector)
     .first();
-  if (!row) return null;
+  if (!row || notTheirs(row.github_id, githubId)) return null;
   if (!row.grant_enc || row.revoked_at) return { row, grant: null };
   return { row, grant: await openGrant(env, login, connector, row.grant_enc) };
 }
 
-// Store (or replace) the sealed grant and mark the row ok.
-export async function saveGrant(db, env, login, connector, grant, now) {
+// Store (or replace) the sealed grant and mark the row ok. githubId: the writer's GitHub id when known.
+export async function saveGrant(db, env, login, connector, grant, now, githubId = null) {
   const sealed = await sealGrant(env, login, connector, grant);
   const expires = typeof grant.expires === 'number' ? Math.floor(grant.expires) : null;
   await db
     .prepare(
-      `INSERT INTO grants (login, connector, grant_enc, key_version, access_expires_at, refresh_version, status, last_error, updated, revoked_at)
-       VALUES (?, ?, ?, 1, ?, 0, 'ok', NULL, ?, NULL)
+      `INSERT INTO grants (login, connector, grant_enc, key_version, access_expires_at, refresh_version, status, last_error, updated, revoked_at, github_id)
+       VALUES (?, ?, ?, 1, ?, 0, 'ok', NULL, ?, NULL, ?)
        ON CONFLICT(login, connector) DO UPDATE SET
          grant_enc = excluded.grant_enc,
          access_expires_at = excluded.access_expires_at,
          status = 'ok',
          last_error = NULL,
          updated = excluded.updated,
-         revoked_at = NULL`,
+         revoked_at = NULL,
+         github_id = excluded.github_id`,
     )
-    .bind(login, connector, sealed, expires, isoOf(now))
+    .bind(login, connector, sealed, expires, isoOf(now), githubId)
     .run();
+  await wroteRow(db, login, githubId);
 }
 
 // Compare-and-set used before a refresh: bumps refresh_version only if it still equals `expected`.

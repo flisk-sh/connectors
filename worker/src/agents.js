@@ -287,7 +287,7 @@ export async function authenticateAgent(ctx, header) {
   if (!row) return null;
   // "Last used" is for the person; a write a minute is plenty.
   if (row.last_used === null || now - row.last_used >= 60) await ctx.db.prepare('UPDATE agent_connections SET last_used = ? WHERE id = ?').bind(now, row.id).run();
-  return { app: 'agent', login: row.login, exp: now + ACCESS_SECONDS, scopes: [...AGENT_SCOPES], agent: row.id, connectors: JSON.parse(row.connectors) };
+  return { app: 'agent', login: row.login, githubId: row.github_id, exp: now + ACCESS_SECONDS, scopes: [...AGENT_SCOPES], agent: row.id, connectors: JSON.parse(row.connectors) };
 }
 
 export const DEFAULT_DAILY_CALLS = 500;

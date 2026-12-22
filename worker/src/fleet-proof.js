@@ -5,9 +5,9 @@ import { newestKey, signServiceJwt } from './service-jwt.js';
 export const fleetReady = (env) => Boolean(env && newestKey(env));
 
 // why: 'approved' for a read or an action a person approved in the gateway, 'cleanup' when connectors stops a computer by itself.
-export async function fleetProof(env, base, { login, action, why }) {
+export async function fleetProof(env, base, { login, githubId, action, why }) {
   const key = newestKey(env);
   if (!key) throw Object.assign(new Error('fleet is not configured'), { status: 503 });
-  const token = await signServiceJwt({ iss: 'connectors', kid: key.kid, aud: new URL(base).origin, login, action, why }, key.privateKey, Date.now() / 1000);
+  const token = await signServiceJwt({ iss: 'connectors', kid: key.kid, aud: new URL(base).origin, login, githubId, action, why }, key.privateKey, Date.now() / 1000);
   return { authorization: `Bearer ${token}` };
 }

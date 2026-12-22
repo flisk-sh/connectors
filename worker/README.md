@@ -89,6 +89,18 @@ Set in the Worker's environment, not in code. `wrangler.toml` `[vars]` holds onl
 
 The maps, ranker, weather and thor-storefront limits are per isolate: each Worker isolate counts its own calls, and the Cloudflare rate-limiting rule in front of the Worker is the backstop (`src/rate-limit.js`).
 
+## GitHub ids (ADR 0136)
+
+A login can pass to someone else, so `grants`, `pending`, `fleet_pods` and `auto_repos` keep the numeric GitHub id next to it
+(`agent_connections` had it already). A row stored for another id than the caller's is not theirs; when either id is unknown,
+the login decides.
+
+- An outside agent and a GitHub App webhook know the id, so their rows get it. An app token does not name one.
+- The first request of each hour fills the rows without an id (`src/github-id.js`): at most 5 logins, each asked at
+  `GET https://api.github.com/users/<login>`. A login whose account is newer than its oldest row was taken by someone else and
+  stays empty, and so does a 404. `github_id_checked` keeps who was asked. A rate limit ends the batch until the next hour.
+- A row written without an id clears the login's mark, so it is asked again.
+
 ## Fleet cleanup (ADR 0110, step 2)
 
 The first request of each hour starts `cleanFleetPods` (`src/fleet-cleanup.js`) after its answer is sent, only when
