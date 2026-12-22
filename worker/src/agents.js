@@ -279,3 +279,32 @@ export async function authenticateAgent(ctx, header) {
   if (row.last_used === null || now - row.last_used >= 60) await ctx.db.prepare('UPDATE agent_connections SET last_used = ? WHERE id = ?').bind(now, row.id).run();
   return { app: 'agent', login: row.login, exp: now + ACCESS_SECONDS, scopes: [...AGENT_SCOPES], agent: row.id, connectors: JSON.parse(row.connectors) };
 }
+
+export const DEFAULT_DAILY_CALLS = 500;
+export const KEEP_DAYS = 30;
+const DAY = 86400;
+
+const dailyLimit = (env) => {
+  const n = Number(env && env.AGENT_DAILY_CALLS);
+  return Number.isInteger(n) && n > 0 ? n : DEFAULT_DAILY_CALLS;
+};
+
+/** True when this connection has used its calls for today (the UTC day). Counts the record, so nothing else is stored. */
+export async function overDailyLimit(ctx, connId) {
+  const now = ctx.deps.now();
+  const row = await ctx.db.prepare('SELECT count(*) AS n FROM agent_calls WHERE conn_id = ? AND at >= ?').bind(connId, now - (now % DAY)).first();
+  return (row ? row.n : 0) >= dailyLimit(ctx.env);
+}
+
+/** One row for a call: time, connection, connector, action, result code. No arguments, no answer. Old rows are swept now and then. */
+export async function recordCall(ctx, connId, connector, action, code) {
+  const now = ctx.deps.now();
+  await ctx.db.prepare('INSERT INTO agent_calls (at, conn_id, connector, action, code) VALUES (?, ?, ?, ?, ?)')
+    .bind(now, connId, String(connector).slice(0, 64), String(action).slice(0, 64), code).run();
+  if (Math.random() < 0.01) {
+    await ctx.db.batch([
+      ctx.db.prepare('DELETE FROM agent_calls WHERE at < ?').bind(now - KEEP_DAYS * DAY),
+      ctx.db.prepare('DELETE FROM agent_tokens WHERE expires < ? AND kind != ?').bind(now - DAY, 'refresh'),
+    ]);
+  }
+}
