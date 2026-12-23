@@ -1,0 +1,24 @@
+// Drawn for 0146-reading-a-page.md. Redraw: dot -Tsvg docs/adr/0146-after.dot -o docs/adr/0146-after.svg
+digraph after {
+  rankdir=LR; nodesep=0.4; ranksep=0.95; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>Proposed: one reader in the page decides, and every step has to earn its place with a number</b><br/><font point-size="13">green = new, grey = as today, dashed = only when the person asks</font><br/> >;
+  node [fontname="Helvetica", fontsize=14, shape=box, style="rounded,filled", fillcolor="white", color="#7a7f87", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=12, color="#7a7f87", fontcolor="#444444"];
+  photo [label=<<b>Photo or PDF</b><br/><font point-size="12">in chat, code or build</font>>];
+  subgraph cluster_pkg { label="flisk-connectors package, runs in the page"; style="rounded,filled"; fillcolor="#ecf8f0"; color="#2e8b57"; fontsize=14;
+    reader [label=<<b>client/read-page.js</b><br/><font point-size="12">picks the reader for this person</font>>, color="#2e8b57", penwidth=2];
+    rules [label=<<b>rules/read-page.json</b><br/><font point-size="12">order, what counts as failed,<br/>limits, who pays</font>>, shape=note, style=filled, color="#2e8b57", penwidth=2];
+  }
+  pdf [label=<<b>PDF text</b><br/><font point-size="12">connectors Worker, as today</font>>];
+  dev [label=<<b>On the device</b><br/><font point-size="12">Tesseract in a studio.flisk.si frame<br/>printed text; tables with lines</font>>, color="#2e8b57", penwidth=2];
+  vis [label=<<b>A vision model</b><br/><font point-size="12">one order instead of three<br/>the photo leaves the device</font>>, color="#2e8b57", penwidth=2];
+  fleet [label=<<b>The person's computer</b><br/><font point-size="12">a button, never by itself</font>>, style="rounded,filled,dashed"];
+  page [label=<<b>Page</b><br/><font point-size="12">text, tables, formulas, figures;<br/>who read each part</font>>, color="#2e8b57", penwidth=2, fillcolor="#d9f2e2"];
+  use [label=<<b>The app</b><br/><font point-size="12">shows it, or gives it to an AI</font>>];
+  photo -> reader; rules -> reader [style=dashed];
+  reader -> pdf [label="PDF"]; reader -> dev [label="photo"];
+  dev -> vis [label="failed, or a whole page\nis in doubt", color="#2e8b57", fontcolor="#1f6b40", penwidth=2, constraint=false];
+  reader -> vis [label="homework, until\nmeasured"]; reader -> fleet [style=dashed, label="the person asks"];
+  pdf -> page; dev -> page; vis -> page; fleet -> page [style=dashed];
+  page -> use;
+}
