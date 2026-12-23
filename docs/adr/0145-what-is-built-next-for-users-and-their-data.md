@@ -1,6 +1,6 @@
 # 0145. What is built next: the rest of download and delete, then sessions
 
-Status: **Proposed (2026-12-23). The owner has not decided. Nothing here is built.**
+Status: Accepted (2026-12-23). Nothing here is built yet.
 
 It adds to [0136](0136-download-and-delete-my-data.md) and [0137](0137-a-flisk-user.md) to [0144](0144-login-keeps-users-in-a-durable-object.md). It does not repeat them. It changes one thing in them: the order in [0142](0142-session-code-has-one-source.md).
 
@@ -83,9 +83,11 @@ When the access table is built, look at [OpenID AuthZEN](https://openid.net/spec
 
 ## Options for the order
 
+A is chosen.
+
 | Option | Pros | Cons |
 | --- | --- | --- |
-| **A. Download and delete first (proposed)** | Closes a legal duty that is manual today. Each step is small and works alone | "Sign out everywhere" comes later. A stolen site cookie cannot be ended until then |
+| **A. Download and delete first (chosen)** | Closes a legal duty that is manual today. Each step is small and works alone | "Sign out everywhere" comes later. A stolen site cookie cannot be ended until then |
 | **B. Sessions first** | A stolen cookie can be ended sooner | Changes every site's sign-in while nine services still need work by hand |
 | **C. The order of 0142 as it is** | Already decided | Builds switching and the access table, which help nobody yet, before the user id that Google needs |
 | **D. Both at once, by different agents** | Fastest on paper | Both change the same services. 0142 records what parallel copies cost |
@@ -96,9 +98,11 @@ When the access table is built, look at [OpenID AuthZEN](https://openid.net/spec
 - host, inference, voto and fleet share one database. A mistake in a delete there can reach a neighbour's table, so each service deletes only its own tables and has a test for that.
 - Until sessions are built, the only way to end a stolen cookie is still to change a site's secret.
 
-## The owner decides
+## Decided by the owner
 
-1. **The order:** A (proposed), B, C or D.
-2. **RFC 7662** for the session check: yes (proposed), or our own small answer.
-3. **The access table last**, until a second person needs a closed site: yes (proposed), or keep its place in 0142.
-4. **learn and business** join download and delete: yes (proposed). Each already has a delete button, so the other choice is to only name them on the page.
+All four as proposed (2026-12-23).
+
+1. The order is A.
+2. A site asks whether a session is open with RFC 7662.
+3. The access table comes last, until a second person needs a closed site. This changes the order in 0142.
+4. learn and business join download and delete.
