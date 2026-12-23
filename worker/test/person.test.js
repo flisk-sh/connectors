@@ -157,6 +157,8 @@ test('only account gets in, with the right action, for one use, and at most 20 p
   const before = dump(db);
   const other = await pair();
   expect((await handle(new Request(`${ORIGIN}/person-data`), { ...ENV, DB: db }, deps)).status).toBe(401);
+  const many = async () => (await handle(new Request(`${ORIGIN}/person-data?check=limit`), { ...ENV, DB: db }, deps)).json();
+  expect(await many()).toEqual({ service: 'connectors', many: false });
   for (const bad of [{ key: other.priv }, { iss: 'chat' }, { action: 'person_read' }, { why: 'approved' }]) expect((await ask('DELETE', bad)).status).toBe(401);
   expect((await ask('DELETE', { who: { login: 'alice' } })).status).toBe(403);
   expect(dump(db)).toEqual(before);
@@ -166,6 +168,7 @@ test('only account gets in, with the right action, for one use, and at most 20 p
   expect((await ask('DELETE', { token })).status).toBe(401);
   for (let i = 1; i < 20; i++) expect((await ask('DELETE', { who: { login: `u${i}`, githubId: 1000 + i } })).status).toBe(200);
   expect((await ask('DELETE')).status).toBe(429);
+  expect(await many()).toEqual({ service: 'connectors', many: true }); // what GEL asks, to tell the owner
   expect(dump(db)).toEqual(before);
 });
 
