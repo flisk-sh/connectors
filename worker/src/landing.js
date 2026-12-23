@@ -11,7 +11,7 @@ const PAGE = `<!doctype html>
 <meta name="description" content="The gateway where Flisk sites and AI agents reach other services. Every write waits for a person's yes.">
 ${FLISK_SANS_LINK}
 <style>body{font:400 16px/1.5 "Flisk Sans",system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;color:#111}h1{font-weight:450;letter-spacing:-.016em}a{color:#0a5}code{font-family:ui-monospace,Menlo,monospace;background:#f2f2f2;padding:.1rem .3rem}.note{font-size:14px;color:#555;margin-top:2rem}</style>
-</head>
+<script src="https://flisk.si/assets/bar.js" defer></script><script src="https://flisk.si/assets/footer.js" defer></script></head>
 <body>
 <h1>Flisk Connectors</h1>
 <p>This is the gateway where Flisk sites and AI agents reach other services, such as maps, GitHub or Linear. A model can read through it. Every write waits for a person's yes.</p>
