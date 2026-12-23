@@ -1,0 +1,11 @@
+digraph order {
+  rankdir=TB; bgcolor="white";
+  node [shape=box, style="rounded,filled", fillcolor="#f4f4f5", fontname="Helvetica", fontsize=12];
+  edge [color="#555555"];
+  a [label="1. Download and delete in nine more services"];
+  b [label="2. Sessions and OpenID Connect, then Sign out everywhere"];
+  c [label="3. The user id in every service"];
+  d [label="4. Google, with user switching"];
+  e [label="5. The access table"];
+  a -> b -> c -> d -> e;
+}
