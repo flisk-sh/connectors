@@ -1,0 +1,20 @@
+// Drawn for 0146-reading-a-page.md. Redraw: dot -Tsvg docs/adr/0146-before.dot -o docs/adr/0146-before.svg
+digraph before {
+  rankdir=LR; nodesep=0.35; ranksep=1.0; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>Today: only a vision model reads a photo, and three lists say which one</b><br/><font point-size="13">dashed = exists, but no photo reaches it</font><br/> >;
+  node [fontname="Helvetica", fontsize=14, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=12, color="#7a7f87", fontcolor="#444444"];
+  photo [label=<<b>Photo or PDF</b>>, color="#7a7f87"];
+  chat [label=<<b>chat</b><br/><font point-size="12">decides in its own code</font>>];
+  pdf [label=<<b>connectors: ocr.read_text</b><br/><font point-size="12">text layer of a PDF only<br/>a scan comes back empty</font>>];
+  v1 [label=<<b>chat: see.js</b><br/><font point-size="12">Llama 3.2 Vision, then LLaVA<br/>plain text, no tables</font>>];
+  v2 [label=<<b>chat: homework (off)</b><br/><font point-size="12">three OpenRouter models,<br/>then Gemma on Workers AI</font>>];
+  v3 [label=<<b>inference: vision</b><br/><font point-size="12">Llama 3.2 Vision, then Gemma</font>>, style="rounded,filled,dashed"];
+  studio [label=<<b>studio</b><br/><font point-size="12">crop and rotate by hand</font>>, style="rounded,filled,dashed"];
+  tab [label=<<b>Linux in the tab</b><br/><font point-size="12">no OCR tool</font>>, style="rounded,filled,dashed"];
+  fleet [label=<<b>fleet computer</b><br/><font point-size="12">no OCR tool</font>>, style="rounded,filled,dashed"];
+  out [label=<<b>Plain text</b><br/><font point-size="12">no structure</font>>, color="#7a7f87"];
+  photo -> chat; chat -> pdf [label="PDF, signed in"]; chat -> v1 [label="“read the text”"]; chat -> v2 [label="homework"];
+  pdf -> out; v1 -> out; v2 -> out;
+  chat -> v3 [style=invis]; chat -> studio [style=invis]; chat -> tab [style=invis]; chat -> fleet [style=invis];
+}
