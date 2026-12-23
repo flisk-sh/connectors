@@ -45,7 +45,7 @@ function pageHtml({ who, client, nonce, list, problem }) {
         `<label style="display:block;margin:.6rem 0"><input type="checkbox" name="c" value="${esc(c.name)}"> <b>${esc(c.title)}</b>${c.othersData ? `<br><small style="color:#8a4b00">${esc(c.othersData)}</small>` : ''}</label>${c.separate.length ? `<label style="display:block;margin:-.3rem 0 .6rem 1.6rem"><input type="checkbox" name="o" value="${esc(c.name)}"> Also: ${esc(c.separate.join(', '))}</label>` : ''}`,
     )
     .join('');
-  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect ${esc(client.name)} to Flisk</title>
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect ${esc(client.name)} to Flisk</title><script src="https://flisk.si/assets/bar.js" defer></script><script src="https://flisk.si/assets/footer.js" defer></script>
 ${FLISK_SANS_LINK}
 <body style="font:400 16px/1.45 'Flisk Sans',system-ui,sans-serif;max-width:34rem;margin:3rem auto;padding:0 1rem">
 <h1 style="font-size:1.4rem;font-weight:450;letter-spacing:-.016em">${esc(client.name)} wants to use Flisk for you</h1>
@@ -70,7 +70,7 @@ export async function consent(req, ctx, { who, client, pending }, problem = '') 
 }
 
 const gone = () =>
-  new Response('<!doctype html><meta charset="utf-8"><title>Cannot connect</title>' + FLISK_SANS_LINK + '<body style="font:400 16px \'Flisk Sans\',system-ui,sans-serif;max-width:34rem;margin:3rem auto;padding:0 1rem"><p>This took too long or was not started here. Start again from the agent.', { status: 400, headers: HEAD });
+  new Response('<!doctype html><meta charset="utf-8"><title>Cannot connect</title><script src="https://flisk.si/assets/bar.js" defer></script><script src="https://flisk.si/assets/footer.js" defer></script>' + FLISK_SANS_LINK + '<body style="font:400 16px \'Flisk Sans\',system-ui,sans-serif;max-width:34rem;margin:3rem auto;padding:0 1rem"><p>This took too long or was not started here. Start again from the agent.', { status: 400, headers: HEAD });
 
 // POST /agent/consent
 export async function consentSubmit(req, ctx) {
