@@ -1,0 +1,16 @@
+// Drawn for 0148-hands-on-a-persons-computer.md. Redraw: dot -Tsvg docs/adr/0148-hands.dot -o docs/adr/0148-hands.svg
+digraph hands {
+  rankdir=LR; nodesep=0.4; ranksep=0.9; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>Proposed: an app reaches a program on the person's computer through the page, never from a server</b><br/><font point-size="13">green = new, grey = as today, dashed = only if the program's API cannot do the step</font><br/> >;
+  node [fontname="Helvetica", fontsize=14, shape=box, style="rounded,filled", fillcolor="white", color="#7a7f87", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=12, color="#7a7f87", fontcolor="#444444"];
+  job [label=<<b>The task</b><br/><font point-size="12">on a server</font>>];
+  page [label=<<b>The app's page</b><br/><font point-size="12">open on that computer;<br/>relays each call, as for the Linux in the tab</font>>];
+  subgraph cluster_mac { label="The person's computer, 127.0.0.1 only"; style="rounded,filled"; fillcolor="#fff7e6"; color="#c98a1b"; fontsize=14;
+    bridge [label=<<b>Local bridge</b><br/><font point-size="12">paired with a code shown on this screen;<br/>a list of allowed programs for this task</font>>, color="#2e8b57", penwidth=2];
+    api [label=<<b>The program's own API</b><br/><font point-size="12">first choice</font>>, color="#2e8b57", penwidth=2];
+    ctl [label=<<b>Flisk Control</b><br/><font point-size="12">buttons and menus</font>>, style="rounded,filled,dashed"];
+    log [label=<<b>Log on this computer</b><br/><font point-size="12">every step, readable</font>>, shape=note, style=filled, color="#2e8b57", penwidth=2];
+  }
+  job -> page -> bridge; bridge -> api; bridge -> ctl [style=dashed]; bridge -> log [style=dashed];
+}

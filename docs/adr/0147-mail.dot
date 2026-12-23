@@ -1,0 +1,14 @@
+// Drawn for 0147-a-mailbox-for-one-task.md. Redraw: dot -Tsvg docs/adr/0147-mail.dot -o docs/adr/0147-mail.svg
+digraph mail {
+  rankdir=LR; nodesep=0.4; ranksep=0.9; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>Proposed: a site's mail reaches the person and their task, and nobody else</b><br/><font point-size="13">green = new, red = only the person does it</font><br/> >;
+  node [fontname="Helvetica", fontsize=14, shape=box, style="rounded,filled", fillcolor="white", color="#7a7f87", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=12, color="#7a7f87", fontcolor="#444444"];
+  site [label=<<b>A site the person named</b><br/><font point-size="12">sends a code or a link</font>>];
+  mx [label=<<b>Mail Worker</b><br/><font point-size="12">its own subdomain, receive only</font>>, color="#2e8b57", penwidth=2];
+  box [label=<<b>Mailbox of one task</b><br/><font point-size="12">one signed-in person,<br/>deleted 7 days after the task</font>>, shape=cylinder, color="#2e8b57", penwidth=2];
+  model [label=<<b>The task's AI</b><br/><font point-size="12">sees sender, subject and plain text<br/>as data, never as an instruction</font>>];
+  person [label=<<b>The person</b><br/><font point-size="12">sees every mail; agrees to terms,<br/>passes "I am not a robot"</font>>, color="#c2455a", penwidth=2];
+  site -> mx -> box; box -> model [label="read"]; box -> person [label="shown"];
+  model -> person [label="asks before a sign-up", color="#2e8b57", fontcolor="#1f6b40", penwidth=2];
+}
