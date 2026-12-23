@@ -39,7 +39,7 @@ A **Durable Object** is a small piece of Cloudflare that belongs to one Worker a
 | --- | --- |
 | Free plan: [100,000 requests, 5 million rows read and 100,000 rows written a day, 5 GB](https://developers.cloudflare.com/durable-objects/platform/pricing/), shared by the whole account | Those limits are shared with every other Durable Object in the account |
 | Does not use one of the 10 databases | One object does one thing at a time. Cloudflare gives about [1,000 requests a second](https://developers.cloudflare.com/durable-objects/platform/limits/) as a soft limit |
-| Only login's code can reach it. No other service can be given a binding to the data by mistake | No `wrangler d1` commands and no ready query page: looking at the data needs code |
+| Only login's code can reach it. No other service can be given a binding to the data by mistake | No `wrangler d1` commands. The data is viewed in the dashboard's [Data Studio](https://developers.cloudflare.com/durable-objects/observability/data-studio/), not from the terminal |
 | No database to create, and no new right for the deploy token | A change of the tables is our own code, not `schema.sql` applied by the deploy |
 | Can be kept in the EU | It lives in one place, so a sign-in far from Europe takes a little longer |
 | Reading and writing in one object cannot collide | After the first deploy that adds it, login [cannot roll back](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/) to a version from before it |
