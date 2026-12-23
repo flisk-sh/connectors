@@ -3,7 +3,7 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { ENV, NAME, NOW, createUpstream, harness } from './support.js';
 import { createFakeD1 } from './fake-d1.js';
 import { FLEET_KEY_ENV, fleetClaims } from './fleet-key.js';
-import { BATCH, fillGithubIds, startGithubIdFill } from '../src/github-id.js';
+import { BATCH, claimLogin, fillGithubIds, startGithubIdFill } from '../src/github-id.js';
 import { loadGrant, saveGrant } from '../src/vault.js';
 import { getAutoRepo, setAutoRepo } from '../src/auto-repos.js';
 import { cleanFleetPods } from '../src/fleet-cleanup.js';
@@ -217,4 +217,12 @@ describe('the other writers', () => {
     expect(db.raw.query('SELECT github_id FROM auto_repos').get().github_id).toBeNull();
     expect((await getAutoRepo(db, 'o/r')).login).toBe('bob');
   });
+});
+
+test('a login stays one path segment in the question to GitHub', async () => {
+  const db = createFakeD1();
+  seed(db, 'a/b?c');
+  const gh = github({});
+  await expect(claimLogin(db, gh.fetch, { login: 'a/b?c', githubId: 1 })).rejects.toThrow('no GitHub id yet');
+  expect(gh.asked).toEqual(['a%2Fb%3Fc']);
 });
