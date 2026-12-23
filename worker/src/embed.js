@@ -10,7 +10,7 @@ import { limitClaims } from './app-policy.js';
 import { verifyAppToken, AppTokenError } from './app-token.js';
 import { VaultUnavailable, vaultKey } from './vault.js';
 import { listConnections } from './connections.js';
-import { appSecrets, json } from './http.js';
+import { FLISK_SANS_CSP, FLISK_SANS_LINK, appSecrets, json } from './http.js';
 
 export const EMBED_PARENT_ORIGINS = [
   'https://chat.flisk.si',
@@ -23,7 +23,7 @@ export const EMBED_PARENT_ORIGINS = [
 export const EMBED_SELF_ORIGIN = 'https://connectors.flisk.si';
 
 export const EMBED_CSP =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; " +
+  `default-src 'none'; script-src 'unsafe-inline'; ${FLISK_SANS_CSP}; connect-src 'self'; ` +
   `frame-ancestors ${EMBED_PARENT_ORIGINS.join(' ')}`;
 
 // Headers for the widget page: no cookies, nothing cached, framed only by the four apps.
@@ -130,12 +130,13 @@ export function embedPage() {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>My connections</title>
+${FLISK_SANS_LINK}
 <style>
   :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7; --accent: #0066cc; --bg: #ffffff; }
   @media (prefers-color-scheme: dark) { :root { --fg: #f5f5f7; --muted: #a1a1a6; --line: #3a3a3c; --accent: #4da3ff; --bg: #1c1c1e; } }
-  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); font: 14px/1.4 -apple-system, system-ui, sans-serif; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); font: 400 14px/1.4 "Flisk Sans", -apple-system, system-ui, sans-serif; }
   .wrap { padding: 12px 16px; }
-  h1 { font-size: 15px; margin: 0 0 8px; font-weight: 600; }
+  h1 { font-size: 15px; margin: 0 0 8px; font-weight: 450; letter-spacing: -0.016em; }
   ul { list-style: none; margin: 0; padding: 0; }
   .row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

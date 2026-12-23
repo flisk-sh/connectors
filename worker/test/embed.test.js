@@ -29,7 +29,7 @@ describe('GET /embed: the page and its headers', () => {
     expect(res.headers.get('content-type')).toContain('text/html');
     expect(res.headers.get('content-security-policy')).toBe(EMBED_CSP);
     expect(res.headers.get('content-security-policy')).toBe(
-      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors https://chat.flisk.si https://account.flisk.si https://build.flisk.si https://code.flisk.si",
+      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://flisk.si; font-src https://raw.githubusercontent.com; connect-src 'self'; frame-ancestors https://chat.flisk.si https://account.flisk.si https://build.flisk.si https://code.flisk.si",
     );
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(res.headers.get('set-cookie')).toBeNull();
@@ -42,11 +42,12 @@ describe('GET /embed: the page and its headers', () => {
     expect(html).not.toContain('document.cookie');
   });
 
-  test('the page has no external scripts or stylesheets', async () => {
+  test('the page has no external scripts, and its only stylesheet is the Flisk Sans one', async () => {
     const html = await (await get('/embed')).text();
     expect(html).not.toMatch(/<script[^>]*\ssrc=/i);
-    expect(html).not.toMatch(/<link[^>]*stylesheet/i);
-    expect(html).not.toMatch(/(src|href|action)\s*=\s*["']?https?:/i);
+    const rest = html.replace('<link rel="stylesheet" href="https://flisk.si/assets/fonts/flisk-sans.css?v=1">', '');
+    expect(rest).not.toMatch(/<link[^>]*stylesheet/i);
+    expect(rest).not.toMatch(/(src|href|action)\s*=\s*["']?https?:/i);
     expect(html).not.toMatch(/fetch\(\s*['"]https?:/);
   });
 
@@ -189,5 +190,28 @@ describe('the widget labels every status the server can send', () => {
     const html = embedPage();
     for (const status of statuses) expect(html).toContain(`status === '${status}'`);
     expect(html).toContain('.status-not_available {');
+  });
+});
+
+describe('Flisk Sans on every HTML page of this Worker', () => {
+  const LINK = '<link rel="stylesheet" href="https://flisk.si/assets/fonts/flisk-sans.css?v=1">';
+  const check = (res, html) => {
+    const csp = res.headers.get('content-security-policy');
+    expect(html).toContain(LINK);
+    expect(html).toContain('Flisk Sans');
+    expect(csp).toMatch(/style-src [^;]*https:\/\/flisk\.si/);
+    expect(csp).toMatch(/font-src https:\/\/raw\.githubusercontent\.com/);
+    expect(html).toMatch(/font:\s*400 \d+px(\/[\d.]+)? "Flisk Sans"/);
+    expect(html).not.toMatch(/font:\s*\d+px(\/[\d.]+)? (system-ui|-apple-system)/);
+  };
+  test('the landing page', async () => {
+    const res = await get('/');
+    const html = await res.text();
+    check(res, html);
+    expect(html).toMatch(/Flisk Sans loads from GitHub[^<]*IP address/);
+  });
+  test('the embed widget', async () => {
+    const res = await get('/embed');
+    check(res, await res.text());
   });
 });

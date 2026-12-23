@@ -1,6 +1,6 @@
 // The public face of connectors.flisk.si for a person who opens it in a browser: one static page and a health answer.
 // Nothing here reads the database or a secret, so it costs one Worker request and nothing else.
-import { json } from './http.js';
+import { FLISK_SANS_CSP, FLISK_SANS_LINK, json } from './http.js';
 
 const PAGE = `<!doctype html>
 <html lang="en">
@@ -9,7 +9,8 @@ const PAGE = `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Flisk Connectors</title>
 <meta name="description" content="The gateway where Flisk sites and AI agents reach other services. Every write waits for a person's yes.">
-<style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;color:#111}a{color:#0a5}code{background:#f2f2f2;padding:.1rem .3rem}</style>
+${FLISK_SANS_LINK}
+<style>body{font:400 16px/1.5 "Flisk Sans",system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;color:#111}h1{font-weight:450;letter-spacing:-.016em}a{color:#0a5}code{font-family:ui-monospace,Menlo,monospace;background:#f2f2f2;padding:.1rem .3rem}.note{font-size:14px;color:#555;margin-top:2rem}</style>
 </head>
 <body>
 <h1>Flisk Connectors</h1>
@@ -20,12 +21,13 @@ const PAGE = `<!doctype html>
 <li><a href="https://account.flisk.si">Your Flisk account: see and end connections</a></li>
 <li><a href="/health">Status</a></li>
 </ul>
+<p class="note">The typeface Flisk Sans loads from GitHub (raw.githubusercontent.com, with its stylesheet from flisk.si), so GitHub receives your IP address.</p>
 </body>
 </html>`;
 
 const HEADERS = {
   'content-type': 'text/html; charset=utf-8',
-  'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'content-security-policy': `default-src 'none'; ${FLISK_SANS_CSP}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   'cache-control': 'public, max-age=300',
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',

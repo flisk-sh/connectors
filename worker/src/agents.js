@@ -12,7 +12,7 @@
 
 import { b64urlToBytes, bytesToB64url, encodeUtf8 } from './base64url.js';
 import { timingSafeEqual } from './app-token.js';
-import { NO_STORE, json } from './http.js';
+import { FLISK_SANS_CSP, FLISK_SANS_LINK, NO_STORE, json } from './http.js';
 import { cookieValue } from './oauth.js';
 import { openAt, sealAt } from './vault.js';
 
@@ -112,9 +112,9 @@ export async function openClientFor(env, clientId, redirectUri) {
 }
 
 const page = (status, title, text) =>
-  new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title><body style="font:16px system-ui;max-width:32rem;margin:4rem auto;padding:0 1rem"><h1>${title}</h1><p>${text}</p>`, {
+  new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title>${FLISK_SANS_LINK}<body style="font:400 16px 'Flisk Sans',system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem"><h1 style="font-weight:450;letter-spacing:-.016em">${title}</h1><p>${text}</p>`, {
     status,
-    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': NO_STORE, 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'" },
+    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': NO_STORE, 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex', 'content-security-policy': `default-src 'none'; ${FLISK_SANS_CSP}; base-uri 'none'; frame-ancestors 'none'` },
   });
 
 const redirectWith = (uri, params, extra = {}) => {

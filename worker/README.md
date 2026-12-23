@@ -225,11 +225,11 @@ Tests for an adapter stub `fetch` and call `call()` directly, as `test/adapters/
 
 ## Widget: My connections (`GET /embed`)
 
-An app can show the user's connections in an iframe. The frame is a small page with inline CSS and JS. It sends
+An app can show the user's connections in an iframe. The frame is a small page with inline CSS and JS, plus the Flisk Sans stylesheet from flisk.si (its fonts come from raw.githubusercontent.com). It sends
 no cookies and reads none, and it never navigates.
 
 - `GET /embed` answers the page with `Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline';
-  style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors https://chat.flisk.si https://account.flisk.si
+  style-src 'unsafe-inline' https://flisk.si; font-src https://raw.githubusercontent.com; connect-src 'self'; frame-ancestors https://chat.flisk.si https://account.flisk.si
   https://build.flisk.si https://code.flisk.si`, `cache-control: no-store` and no `Set-Cookie`.
 - The page accepts `postMessage({type: "flisk-connections-token", token})` only from `https://chat.flisk.si`,
   `https://account.flisk.si`, `https://build.flisk.si` and `https://code.flisk.si`. It then calls

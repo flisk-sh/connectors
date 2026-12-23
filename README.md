@@ -133,6 +133,8 @@ The design is recorded in the ADRs:
 - [0007](docs/adr/0007-vault-and-refresh.md) vault schema, key per user and connector, refresh, revoke on sign-out
 - [0008](docs/adr/0008-embed-widget.md) embed widget: no cookies in the frame, token by postMessage
 
+Privacy: the pages of this service (the landing page, the widget and the agent consent page) use the typeface Flisk Sans. It loads from GitHub (raw.githubusercontent.com, with its stylesheet from flisk.si), so GitHub receives the visitor's IP address.
+
 Not yet: ads, which has no API to describe. Also not yet: the login side of the commerce connect (see below). See [docs/plan.md](docs/plan.md).
 
 ## Where connections live

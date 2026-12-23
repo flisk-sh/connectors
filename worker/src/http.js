@@ -5,6 +5,11 @@ import { AppTokenError, verifyAppToken } from './app-token.js';
 
 export const NO_STORE = 'no-store';
 
+// Flisk Sans, the typeface of every Flisk page: one shared stylesheet on flisk.si, whose font files come from GitHub.
+// The pages here have a strict CSP, so these two parts say what they let through.
+export const FLISK_SANS_LINK = '<link rel="stylesheet" href="https://flisk.si/assets/fonts/flisk-sans.css?v=1">';
+export const FLISK_SANS_CSP = "style-src 'unsafe-inline' https://flisk.si; font-src https://raw.githubusercontent.com";
+
 export function json(status, body) {
   return new Response(JSON.stringify(body), {
     status,
