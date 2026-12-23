@@ -1,6 +1,6 @@
 # 0144. login keeps its users in a Durable Object
 
-Status: Proposed (2026-12-23). It changes where [0137](0137-a-flisk-user.md) and [0138](0138-one-session-table.md) keep their tables. The tables themselves do not change.
+Status: Accepted (2026-12-23). It changes where [0137](0137-a-flisk-user.md) and [0138](0138-one-session-table.md) keep their tables. The tables themselves do not change.
 
 ## In short
 
@@ -14,7 +14,7 @@ A **Durable Object** is a small piece of Cloudflare that belongs to one Worker a
 
 ![The deploy asks Cloudflare for an eleventh database, is refused, and the old login stays live](0144-blocked.svg)
 
-### What is proposed
+### What we do
 
 ![The login Worker keeps users in its own Durable Object in the EU; no other service can reach it](0144-after.svg)
 
@@ -25,7 +25,7 @@ A **Durable Object** is a small piece of Cloudflare that belongs to one Worker a
 - Until this is decided, login cannot deploy any change. Sign-in works on the version from before.
 - The privacy pages already say login keeps a user. That is not true until this is built.
 
-## Decision (proposed)
+## Decision
 
 1. One Durable Object class, `Users`, with SQLite storage. login uses **one** object of it.
 2. It is created in the [`eu` jurisdiction](https://developers.cloudflare.com/durable-objects/reference/data-location/), so the data is stored and processed in the EU.
@@ -48,7 +48,7 @@ A **Durable Object** is a small piece of Cloudflare that belongs to one Worker a
 
 | Option | Good | Bad |
 | --- | --- | --- |
-| **A. Durable Object (proposed)** | Free, private to login, can be built now | The cons above |
+| **A. Durable Object (chosen)** | Free, private to login, can be built now | The cons above |
 | **B. Tables in an existing D1 database**, for example the one of inference, fleet, host and voto | Smallest code change | Four other services could read and change every user. 0137 says only login writes them |
 | **C. Delete a database to make room** | Keeps the code as it is | Each of the ten is named by a repo. A deletion cannot be undone |
 | **D. Paid plan** | No limit of 10 | Flisk stays on the free plan |
