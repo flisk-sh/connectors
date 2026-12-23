@@ -132,9 +132,10 @@ async function firstUse(db, { jti, exp }, now) {
   const res = await db.prepare('INSERT OR IGNORE INTO connect_states (state, expires) VALUES (?, ?)').bind(`fs1:${jti}`, exp).run();
   return (res.meta?.changes ?? 0) === 1;
 }
+const recent = async (db, now) => (await db.prepare("SELECT COUNT(*) AS n FROM connect_states WHERE state LIKE 'person:%' AND expires > ?").bind(now).first()).n;
 async function countDelete(db, { githubId }, now) {
   await db.prepare('INSERT INTO connect_states (state, expires) VALUES (?, ?) ON CONFLICT(state) DO UPDATE SET expires = excluded.expires').bind(`person:${githubId}`, now + HOUR).run();
-  return (await db.prepare("SELECT COUNT(*) AS n FROM connect_states WHERE state LIKE 'person:%' AND expires > ?").bind(now).first()).n;
+  return recent(db, now);
 }
 
 // GET /fs1/check, where flisk-sh/secrets tests a new key of account before account gets it.
@@ -161,5 +162,6 @@ export async function personRoutes(req, ctx) {
     remove: (person) => remove(ctx, person),
     firstUse: (used) => firstUse(db, used, deps.now()),
     countDelete: (person) => countDelete(db, person, deps.now()),
+    recent: () => recent(db, deps.now()),
   });
 }
