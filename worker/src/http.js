@@ -9,6 +9,8 @@ export const NO_STORE = 'no-store';
 // The pages here have a strict CSP, so these two parts say what they let through.
 export const FLISK_SANS_LINK = '<link rel="stylesheet" href="https://flisk.si/assets/fonts/flisk-sans.css?v=1">';
 export const FLISK_SANS_CSP = "style-src 'unsafe-inline' https://flisk.si; font-src https://raw.githubusercontent.com";
+// a page with the shared Flisk bar and footer (flisk-sh/gel ADR 0030): what they need on top of the typeface
+export const FLISK_BAR_CSP = `script-src https://flisk.si https://flisk.sh; ${FLISK_SANS_CSP}; img-src https://flisk.si https://github.com; connect-src https://analytics.flisk.si`;
 
 export function json(status, body) {
   return new Response(JSON.stringify(body), {

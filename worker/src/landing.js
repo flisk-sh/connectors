@@ -1,6 +1,6 @@
 // The public face of connectors.flisk.si for a person who opens it in a browser: one static page and a health answer.
 // Nothing here reads the database or a secret, so it costs one Worker request and nothing else.
-import { FLISK_SANS_CSP, FLISK_SANS_LINK, json } from './http.js';
+import { FLISK_BAR_CSP, FLISK_SANS_LINK, json } from './http.js';
 
 const PAGE = `<!doctype html>
 <html lang="en">
@@ -27,7 +27,7 @@ ${FLISK_SANS_LINK}
 
 const HEADERS = {
   'content-type': 'text/html; charset=utf-8',
-  'content-security-policy': `default-src 'none'; ${FLISK_SANS_CSP}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+  'content-security-policy': `default-src 'none'; ${FLISK_BAR_CSP}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   'cache-control': 'public, max-age=300',
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
