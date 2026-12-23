@@ -8,7 +8,7 @@
 
 import { timingSafeEqual } from './app-token.js';
 import { encodeUtf8 } from './base64url.js';
-import { NO_STORE } from './http.js';
+import { FLISK_SANS_CSP, FLISK_SANS_LINK, NO_STORE } from './http.js';
 import { connectorEnabled, platformConfigured, publicCapabilities } from './catalog.js';
 import { STATE_SECONDS, issueCode, openClientFor, pendingRequest } from './agents.js';
 import { sealAt } from './vault.js';
@@ -21,7 +21,7 @@ const HEAD = {
   'referrer-policy': 'no-referrer',
   'x-robots-tag': 'noindex',
   // No form-action: after Allow we redirect to the agent, and a browser that applies form-action to redirects would block it.
-  'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+  'content-security-policy': `default-src 'none'; ${FLISK_SANS_CSP}; base-uri 'none'; frame-ancestors 'none'`,
 };
 
 /** The connectors a person may tick, from the catalog: enabled, configured and with something an agent may call. */
@@ -46,8 +46,9 @@ function pageHtml({ who, client, nonce, list, problem }) {
     )
     .join('');
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect ${esc(client.name)} to Flisk</title>
-<body style="font:16px/1.45 system-ui;max-width:34rem;margin:3rem auto;padding:0 1rem">
-<h1 style="font-size:1.4rem">${esc(client.name)} wants to use Flisk for you</h1>
+${FLISK_SANS_LINK}
+<body style="font:400 16px/1.45 'Flisk Sans',system-ui,sans-serif;max-width:34rem;margin:3rem auto;padding:0 1rem">
+<h1 style="font-size:1.4rem;font-weight:450;letter-spacing:-.016em">${esc(client.name)} wants to use Flisk for you</h1>
 <p>Signed in as <b>${esc(who.login)}</b> by login.flisk.si.</p>
 ${problem ? `<p role="alert" style="color:#b00020"><b>${esc(problem)}</b></p>` : ''}
 <form method="post" action="/agent/consent"><input type="hidden" name="nonce" value="${esc(nonce)}">
@@ -69,7 +70,7 @@ export async function consent(req, ctx, { who, client, pending }, problem = '') 
 }
 
 const gone = () =>
-  new Response('<!doctype html><meta charset="utf-8"><title>Cannot connect</title><p>This took too long or was not started here. Start again from the agent.', { status: 400, headers: HEAD });
+  new Response('<!doctype html><meta charset="utf-8"><title>Cannot connect</title>' + FLISK_SANS_LINK + '<body style="font:400 16px \'Flisk Sans\',system-ui,sans-serif;max-width:34rem;margin:3rem auto;padding:0 1rem"><p>This took too long or was not started here. Start again from the agent.', { status: 400, headers: HEAD });
 
 // POST /agent/consent
 export async function consentSubmit(req, ctx) {
