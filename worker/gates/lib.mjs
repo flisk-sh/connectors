@@ -8,7 +8,25 @@ import { createCatalog } from '../src/catalog.js';
 import { appAuth, harness } from '../test/support.js';
 
 export const results = [];
-export const realFetch = (url, init) => fetch(url, init);
+
+// The only hosts a gate may reach through the real network. The gateway code under test picks the URL, so it is checked here: a gate
+// that needs a new upstream adds its host.
+const LIVE_HOSTS = [
+  'api.github.com',
+  'citable.flisk.si',
+  'cloudflare-dns.com',
+  'example.com',
+  'link-preview.flisk.si',
+  'ranker.flisk.si',
+  'search.flisk.si',
+  'speech.platform.bing.com',
+  'studio.flisk.si',
+];
+export const realFetch = (url, init) => {
+  const target = new URL(url);
+  if (target.protocol !== 'https:' || !LIVE_HOSTS.includes(target.hostname)) throw new Error(`a gate may not reach ${target.origin}`);
+  return fetch(target.href, init);
+};
 
 export const ok = (cond, msg) => {
   if (!cond) throw new Error(msg);
