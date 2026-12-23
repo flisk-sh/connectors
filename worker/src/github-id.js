@@ -44,7 +44,7 @@ ORDER BY COALESCE(MAX(c.tried), 0), r.login LIMIT ?`;
 async function lookUp(fetchImpl, login) {
   let res;
   try {
-    res = await fetchImpl(`https://api.github.com/users/${login}`, {
+    res = await fetchImpl(`https://api.github.com/users/${encodeURIComponent(login)}`, {
       headers: { accept: 'application/vnd.github+json', 'user-agent': 'flisk-connectors' },
       redirect: 'manual',
       signal: AbortSignal.timeout(TIMEOUT_MS),
