@@ -1,0 +1,9 @@
+digraph before {
+  bgcolor="white"; pad=0.2; nodesep=0.45; ranksep=0.9; rankdir=LR; fontname="Helvetica"; fontsize=17; labelloc=t;
+  node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
+  label=<<b>Before: what is live today</b><br/><font point-size="13">login proves who you are and forgets you</font><br/> >;
+  person [label=<<b>A person</b>>]; site [label=<<b>A Flisk site</b><br/><font point-size="12">keeps its own cookie</font>>];
+  login [label=<<b>login.flisk.si</b><br/><font point-size="12">stores nothing</font>>]; gh [label=<<b>GitHub</b>>];
+  person -> site; site -> login [label="who is this?"]; login -> gh [label="sign in"]; login -> site [label="signed note,\n60 seconds"];
+}
