@@ -1,0 +1,11 @@
+digraph blocked {
+  bgcolor="white"; pad=0.2; nodesep=0.45; ranksep=0.9; rankdir=LR; fontname="Helvetica"; fontsize=17; labelloc=t;
+  node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
+  label=<<b>Planned (0137): a new D1 database. It cannot be made</b><br/><font point-size="13">the free plan allows 10, and 10 are in use</font><br/> >;
+  deploy [label=<<b>Deploy of login</b><br/><font point-size="12">asks for database number 11</font>>];
+  cf [label=<<b>Cloudflare</b><br/><font point-size="12">maximum number reached</font>>, color="#c0392b", penwidth=2];
+  d1 [label=<<b>flisk-login database</b><br/><font point-size="12">never created</font>>, shape=cylinder, style="dashed", color="#c0392b"];
+  old [label=<<b>The old login stays live</b><br/><font point-size="12">no later change can deploy</font>>];
+  deploy -> cf [label="create"]; cf -> d1 [label="refused", color="#c0392b", style=dashed]; cf -> old [label="deploy stops"];
+}

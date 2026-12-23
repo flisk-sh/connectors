@@ -1,0 +1,14 @@
+digraph after {
+  bgcolor="white"; pad=0.2; nodesep=0.45; ranksep=0.9; rankdir=LR; fontname="Helvetica"; fontsize=17; labelloc=t;
+  node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
+  label=<<b>Proposed: login keeps users in a Durable Object</b><br/><font point-size="13">green = new</font><br/> >;
+  site [label=<<b>A Flisk site</b>>]; account [label=<<b>account.flisk.si</b><br/><font point-size="12">copy and delete</font>>];
+  subgraph cluster_login { label=<<b>login.flisk.si (one Worker)</b>>; color="#4a74c9"; style=rounded; fontsize=14;
+    worker [label=<<b>Sign-in code</b>>];
+    obj [label=<<b>Users object</b><br/><font point-size="12">its own SQLite, in the EU<br/>users, identities, later sessions</font>>, shape=cylinder, color="#2e8b57", penwidth=2];
+    worker -> obj [label="only this Worker\ncan reach it", color="#2e8b57", penwidth=2];
+  }
+  other [label=<<b>Other services</b><br/><font point-size="12">no way in</font>>, style="rounded,dashed", color="#999999"];
+  site -> worker [label="sign in"]; account -> worker [label="signed request"]; other -> obj [style=invis];
+}
