@@ -1,6 +1,6 @@
 # 0150. The GEL job that reads error groups proves itself to Traces with GitHub's own token
 
-Status: Proposed (2026-12-24). Waits for the owner. Part of [.github ADR 0006](https://github.com/flisk-sh/.github/blob/main/docs/adr/0006-the-platform-course-finds-our-bugs.md), decision 5 (Trace watch). Next to [0149](0149-an-app-reports-errors-without-a-key.md), which is about writing errors; this one is about reading them. It does not change [0129](0129-service-tokens-are-jwt.md) or [0132](0132-platform-acts-for-a-person.md).
+Status: Accepted (2026-12-24, by the owner). Part of [.github ADR 0006](https://github.com/flisk-sh/.github/blob/main/docs/adr/0006-the-platform-course-finds-our-bugs.md), decision 5 (Trace watch). Next to [0149](0149-an-app-reports-errors-without-a-key.md), which is about writing errors; this one is about reading them. It does not change [0129](0129-service-tokens-are-jwt.md) or [0132](0132-platform-acts-for-a-person.md).
 
 ## In short
 
@@ -88,7 +88,7 @@ Checked on 2026-12-24.
 
 ## Order of work
 
-1. This ADR, reviewed and accepted by the owner. Nothing below starts before that.
+1. This ADR, reviewed and accepted by the owner (done, 2026-12-24).
 2. traces: the check and `READERS`, with tests that make their own throw-away key pair in memory (no real key, no network). Each row of the table has a test that refuses a token with that claim wrong, and one that accepts a good token. The tests also cover an unknown `kid`, `alg: none`, and a down JWKS.
 3. gel: Trace watch adds `permissions: id-token: write` to its job and asks for the token. **Until step 2 is live, the job reads nothing and says so in its log** ("Traces does not accept a job token yet; nothing read"). The same line is written if `ACTIONS_ID_TOKEN_REQUEST_URL` or the request token is missing, as happens when `id-token: write` is not granted.
 4. Prove it: one run of `workflow_dispatch` on `main` reads groups; the same workflow on another branch, and a call with no token, get 404.
@@ -96,8 +96,6 @@ Checked on 2026-12-24.
 
 ## Decided by the owner
 
-Not decided yet. The owner decides:
+Accepted on 2026-12-24 as written: option 1, with this one-route list (`GET /api/groups` only). Trace watch may not change a group's state.
 
-- Option 1, with this one-route list (`GET /api/groups` only).
-- Whether a change to `trace-watch.yml` on gel `main` needs a review (see the first risk).
-- Whether Trace watch may later change a group's state (it may not, under this ADR).
+Still open: whether a change to `trace-watch.yml` on gel `main` needs a review (the first risk). This page recommended nothing, so nothing changes until the owner says so: today it needs green checks and no review.
