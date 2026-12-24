@@ -1,6 +1,6 @@
 # 0151. One project for all products, a practice account, and switching
 
-Status: Proposed (2026-12-24). Nothing here is built. It adds to [0132](0132-platform-acts-for-a-person.md) and [0129](0129-service-tokens-are-jwt.md). It does not change [0139](0139-switch-between-users.md). It answers decisions 6 and 7 of [.github ADR 0006](https://github.com/flisk-sh/.github/blob/main/docs/adr/0006-the-platform-course-finds-our-bugs.md).
+Status: Accepted (2026-12-24, by the owner). Nothing here is built yet. It adds to [0132](0132-platform-acts-for-a-person.md) and [0129](0129-service-tokens-are-jwt.md). It does not change [0139](0139-switch-between-users.md). It answers decisions 6 and 7 of [.github ADR 0006](https://github.com/flisk-sh/.github/blob/main/docs/adr/0006-the-platform-course-finds-our-bugs.md).
 
 ## In short
 
@@ -187,8 +187,10 @@ Each step is its own pull request. A, B and C do not depend on each other and ca
 
 **C. Switching.** Only 0145 steps 3 and 4. No work is added by this page.
 
-## The owner decides
+## Decided by the owner
 
-1. **Which two services first?** Recommended: Ship, then Analytics. Alternative: Ship and Grow, which would start the Business side early against 0003.
-2. **May an agent with no person get a practice session from Learn?** Recommended: yes, 24 hours, practice only, with limits. The alternative, a person always connecting it, means the course cannot test itself overnight.
-3. **Does a person need to sign in to practice?** Recommended: yes. It keeps abuse and deletion simple. The alternative, anonymous practice, would be the first guest with access to a private service (`anon-` is refused today).
+Accepted on 2026-12-24, as recommended:
+
+1. **Which two services first?** Ship, then Analytics.
+2. **May an agent with no person get a practice session from Learn?** Yes: 24 hours, practice only, with limits. Without it the course cannot be tested overnight.
+3. **Does a person need to sign in to practice?** Yes. It keeps abuse and deletion simple.
