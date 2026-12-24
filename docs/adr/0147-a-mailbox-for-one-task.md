@@ -1,6 +1,6 @@
 # 0147. A mailbox for one task, and signing up for a person
 
-Status: Proposed (2026-12-24). Nothing here is built. Sign-in and accounts are decided here before any code, as for every flow of this kind.
+Status: Proposed (2026-12-24). The first version of the code is built behind a switch that is off (see "Built so far"). Sign-in and accounts are decided here before any code, as for every flow of this kind.
 
 ## In short
 
@@ -49,6 +49,10 @@ The owner asked for a Flisk mail address with which chat can sign up anywhere an
 
 A sign-up on a site the person did not name. Sign-ups for guests. Many sign-ups in a row. Sending or forwarding mail. An account "for Flisk" that a person then uses.
 
+## Built so far
+
+The first version is code only, behind `MAILBOX_ENABLED` (off). It lives in the existing Worker of this repository (`worker/src/mailbox.js`): one database, one deploy, and the app tokens and the GitHub id of ADR 0136 are already there. Open points that no ADR decides, and that the code leaves closed or plain: the app token has no *task* claim, so "only this task" is kept by the task id that chat sends; a person is known by the login of the token with the GitHub id filled in later, as for every table here, until the users of ADR 0137 exist; a mailbox that nobody closes is deleted after 30 days; mails over 256 KiB are noted with their size only.
+
 ## Considered options
 
 - **One Flisk address that signs up anywhere** (what was asked). Rejected: an address whose operator reads the mail is a disposable mailbox. Sites block such domains, and then it stops working for everyone. A program's licence also belongs to a person, not to Flisk.
@@ -60,5 +64,5 @@ A sign-up on a site the person did not name. Sign-ups for guests. Many sign-ups 
 
 - The maintainer becomes responsible for mail of real people, also from senders who are not users. The privacy notice has to say what is kept, for how long, that an AI reads it, and how to delete it.
 - Some sites will refuse the address. Then the person uses their own.
-- Before this is accepted: read the terms of the first sites it is meant for (Graphisoft ID is the first) and write down what they say about sign-ups made with a tool. That has not been done.
-- Cloudflare's limits as read on 2026-12-24: a mail up to 25 MiB, 200 rules a domain. A catch-all on a subdomain is not in that list and has to be tried.
+- Before this is accepted: read the terms of the first sites it is meant for (Graphisoft ID is the first) and write down what they say about sign-ups made with a tool. Read on 2026-12-24 for Graphisoft ID, through a page reader and not word for word, so the owner should read it too: the [Terms of Use of Graphisoft ID](https://www.graphisoft.com/legal/terms-of-use-graphisoft-id/eng) say nothing about accounts made with a tool; they say each user may have only one Graphisoft ID (2.9), that Graphisoft may refuse to set up an account (2.8), and that a robot may not be used to get at the content of the sites (3.5). The main [Terms of Use](https://www.graphisoft.com/en-nl/company/legal/terms-of-use) only name the Graphisoft ID as a need for the forums. A page about managing the ID, which a search showed, says some email domains are blocked; that page could not be opened here, so that is not checked. Other sites have not been read.
+- Cloudflare's limits as read on 2026-12-24: a mail up to 25 MiB, 200 rules a domain. **A catch-all on a subdomain is not possible, according to the docs.** The page [Email Routing subdomains](https://developers.cloudflare.com/email-routing/setup/subdomains/) says "Catch-all rules are only available for the apex domain" and that, on a subdomain, you create rules for single addresses. This was only read, in the docs, on 2026-12-24. It was **not tried** on the account. It breaks the plan of one address for each task on `mail.flisk.si` with no rule for each, and leaves two ways, for the owner to choose: (a) one rule for each mailbox, made by the Cloudflare API when a mailbox is made, with the 200 rules a domain as the ceiling, which also needs a token that can write routing rules; (b) a domain of its own whose apex has the catch-all, so that the address is `<random>@<that domain>`. The code in the pull request that builds this accepts any address and looks it up, so it works with both. It does not make rules.

@@ -17,6 +17,7 @@
 //   POST /embed/api/connections              widget's list call; fa1 token in the JSON body, Origin must be this site
 //   GET|DELETE /person-data                  service JWT of account: a person's own data (ADR 0136, src/person.js)
 //   GET  /fs1/check                          where flisk-sh/secrets tests a new key of account
+//   POST|GET|DELETE /api/mailbox...          a mailbox for one task (ADR 0147, src/mailbox.js); off unless MAILBOX_ENABLED=1
 //   POST /webhooks/github-app                GitHub App webhook (off unless GITHUB_APP_ENABLED=1); signed, then the github-app adapter
 
 import { CATALOG } from './catalog.generated.js';
@@ -38,6 +39,7 @@ import { disconnectAgents, listAgents, listWaiting } from './agents-api.js';
 import { endConnection } from './agents.js';
 import { landing } from './landing.js';
 import { personRoutes } from './person.js';
+import { mailboxRoutes, receiveMail, startMailCleanup } from './mailbox.js';
 
 export { json, appSecrets };
 
@@ -61,6 +63,10 @@ export async function handle(req, env, deps = {}) {
     // A person downloads or deletes their data on account.flisk.si (ADR 0136).
     const person = await personRoutes(req, ctx);
     if (person) return person;
+
+    // A mailbox for one task of one signed-in person (ADR 0147). Off: null, so the path is a 404 like any other.
+    const mailbox = await mailboxRoutes(req, ctx);
+    if (mailbox) return mailbox;
 
     if (pathname === '/api/connections') {
       if (req.method !== 'GET') return methodNotAllowed();
@@ -260,6 +266,13 @@ export default {
     startFleetCleanup(env, ctx, deps.fetch);
     // GitHub ids for rows that have only a login (ADR 0136).
     startGithubIdFill(env, ctx, deps.fetch);
+    startMailCleanup(env, ctx, deps.now());
     return handle(req, env, deps);
+  },
+  // Mail for mail.flisk.si (ADR 0147). Receive only: it never sends, replies or forwards. Off unless MAILBOX_ENABLED is "1".
+  async email(message, env, ctx) {
+    const deps = defaultDeps();
+    startMailCleanup(env, ctx, deps.now());
+    await receiveMail(message, env, deps);
   },
 };

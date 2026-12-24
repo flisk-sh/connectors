@@ -14,6 +14,9 @@ keep_vars = true
 #
 # AGENTS_ENABLED = "1" (set on the live Worker, not here) turns on sign-in for outside agents (ADR 0128, src/agents.js). Off: none of it exists.
 #
+# MAILBOX_ENABLED = "1" (set on the live Worker, not here) turns on the task mailbox (ADR 0147, src/mailbox.js): its routes and the email() handler. Off: every mail is refused.
+# Email Routing sends the mail to this Worker; no rule exists yet and none is made from code.
+#
 # Variables for the hourly cleanup (src/fleet-cleanup.js). Off by default; set FLEET_CLEANUP_ENABLED = "1" to stop due fleet computers.
 
 [vars]

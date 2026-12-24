@@ -32,6 +32,7 @@
     "gates": "bun run build && for g in gates/*.gate.mjs; do bun $g; done"
   },
   "dependencies": {
-    "jose": "6.3.1"
+    "jose": "6.3.1",
+    "postal-mime": "4.3.0"
   }
 }
