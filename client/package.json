@@ -2,6 +2,7 @@
   "name": "@flisk-sh/connectors-client",
   "version": "0.1.0",
   "description": "Phrase parsers for connectors.flisk.si: plain-text commands that apps turn into gateway calls.",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "exports": {
