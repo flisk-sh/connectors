@@ -36,6 +36,13 @@ export function plan(rules, rows, { stock = STOCK, max = MAX_RULES } = {}) {
 export const DATABASE = '50c2766b-df65-4cb8-b6c6-8f9c8957b0b9';
 const ZONE = 'flisk.si';
 
+// An id of Cloudflare goes into the address of a request, also of one that deletes: anything else than an id ends the job.
+const idOf = (value) => {
+  const id = /^[0-9a-f]{32}$/.exec(value ?? '')?.[0];
+  if (!id) throw new Error('Cloudflare answered with something that is not an id');
+  return id;
+};
+
 export async function run({ token, on, f = fetch, address = newAddress, say = console.log }) {
   const api = async (method, path, body) => {
     const res = await f(`https://api.cloudflare.com/client/v4${path}`, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
@@ -43,10 +50,10 @@ export async function run({ token, on, f = fetch, address = newAddress, say = co
     if (!res.ok || data.success === false) throw new Error(`${method} ${path.split('?')[0]}: ${res.status} ${(data.errors ?? []).map((e) => e.message).join('; ')}`);
     return data;
   };
-  const sql = async (text, params = []) => (await api('POST', `/accounts/${encodeURIComponent(zone.account.id)}/d1/database/${DATABASE}/query`, { sql: text, params })).result[0].results;
+  const sql = async (text, params = []) => (await api('POST', `/accounts/${idOf(zone.account.id)}/d1/database/${DATABASE}/query`, { sql: text, params })).result[0].results;
   const zone = (await api('GET', `/zones?name=${ZONE}`)).result[0];
   if (!zone) throw new Error(`the token does not see ${ZONE}`);
-  const rulesPath = `/zones/${encodeURIComponent(zone.id)}/email/routing/rules`;
+  const rulesPath = `/zones/${idOf(zone.id)}/email/routing/rules`;
   const rules = [];
   for (let page = 1; ; page++) {
     const got = (await api('GET', `${rulesPath}?per_page=50&page=${page}`)).result;
@@ -59,7 +66,7 @@ export async function run({ token, on, f = fetch, address = newAddress, say = co
   const rule = async (a) => api('POST', rulesPath, {
     name: 'task mailbox (connectors ADR 0147)', enabled: true, matchers: [{ type: 'literal', field: 'to', value: `${a}@${MAIL_DOMAIN}` }], actions: [{ type: 'worker', value: [MAIL_WORKER] }],
   });
-  for (const r of todo.drop) await api('DELETE', `${rulesPath}/${encodeURIComponent(r.id)}`);
+  for (const r of todo.drop) await api('DELETE', `${rulesPath}/${idOf(r.id)}`);
   // A free address that somebody took a moment ago is not forgotten.
   for (const a of todo.forget) await sql('DELETE FROM mail_addresses WHERE address = ? AND (used = 0 OR NOT EXISTS (SELECT 1 FROM mailboxes b WHERE b.address = mail_addresses.address AND b.closed_at IS NULL))', [a]);
   for (const a of todo.lost) await rule(a);

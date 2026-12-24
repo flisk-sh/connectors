@@ -6,7 +6,8 @@ import { newAddress } from '../src/mailbox.js';
 import { DATABASE, ourAddress, plan, run } from '../scripts/mail-rules.mjs';
 
 const A = newAddress(), B = newAddress(), C = newAddress();
-const rule = (address, over = {}) => ({ id: `r-${address}`, matchers: [{ type: 'literal', field: 'to', value: `${address}@mail.flisk.si` }], actions: [{ type: 'worker', value: ['flisk-connectors'] }], ...over });
+const hex = (n) => n.toString(16).padStart(32, '0');
+const rule = (address, over = {}) => ({ id: hex(1), matchers: [{ type: 'literal', field: 'to', value: `${address}@mail.flisk.si` }], actions: [{ type: 'worker', value: ['flisk-connectors'] }], ...over });
 const OWNERS = [
   { id: 'hello', matchers: [{ type: 'literal', field: 'to', value: 'hello@flisk.si' }], actions: [{ type: 'forward', value: ['owner@example.com'] }] },
   { id: 'short', matchers: [{ type: 'literal', field: 'to', value: 'support@mail.flisk.si' }], actions: [{ type: 'worker', value: ['flisk-connectors'] }] },
@@ -34,16 +35,17 @@ test('an open mailbox keeps its rule, a closed one and an unknown address lose i
 
 function cloudflare(h, rules) {
   const calls = [];
+  let next = 1000;
   const f = async (url, { method, headers, body }) => {
     const { pathname, searchParams } = new URL(url);
     const data = body && JSON.parse(body);
     calls.push(`${method} ${pathname.split('/').slice(-1)}`);
     expect(headers.authorization).toBe('Bearer test');
     const ok = (result) => Response.json({ success: true, result });
-    if (pathname.endsWith('/zones')) return ok([{ id: 'z', account: { id: 'a' } }]);
+    if (pathname.endsWith('/zones')) return ok([{ id: hex(2), account: { id: hex(3) } }]);
     if (pathname.endsWith('/query')) return ok([{ results: h.db.raw.query(data.sql).all(...data.params) }]);
     if (method === 'GET') return ok(rules.slice((searchParams.get('page') - 1) * 50, searchParams.get('page') * 50));
-    if (method === 'POST') { rules.push({ id: `n${rules.length}`, ...data }); return ok({}); }
+    if (method === 'POST') { rules.push({ id: hex(++next), ...data }); return ok({}); }
     if (method === 'DELETE') { rules.splice(rules.findIndex((r) => r.id === pathname.split('/').at(-1)), 1); return ok({}); }
   };
   return { f, calls, rules };
@@ -76,4 +78,11 @@ test('a refusal of Cloudflare ends the job with an error, and no address is kept
 
 test('the job writes to the database of the Worker', () => {
   expect(readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8')).toContain(`database_id = "${DATABASE}"`);
+});
+
+test('an answer with something else than an id ends the job before it deletes anything', async () => {
+  const h = harness();
+  const cf = cloudflare(h, [rule(A, { id: '../../../zones/other' })]);
+  await expect(go(h, cf, false)).rejects.toThrow('not an id');
+  expect(cf.calls.some((c) => c.startsWith('DELETE'))).toBe(false);
 });
