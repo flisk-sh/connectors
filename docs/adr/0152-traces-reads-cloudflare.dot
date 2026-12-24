@@ -1,0 +1,6 @@
+digraph g { rankdir=LR; bgcolor=white; pad=0.3; nodesep=0.35; ranksep=0.8; fontname=Helvetica; fontsize=18; labelloc=t;
+ label="Three ways into Flisk Traces, one way out\ngreen = new\n ";
+ node [shape=box style="rounded,filled" fillcolor=white color="#4a74c9" fontname=Helvetica fontsize=13 margin="0.18,0.1"]; edge [color="#7a7f87" fontname=Helvetica fontsize=11];
+ a [label="Our products\nthat send themselves (13)"]; l [label="Learn course\nbutton and monthly run"]; c [label="Cloudflare logs\n42 Workers, kept 7 days" color="#2e8b57"];
+ t [label="Flisk Traces\ngroups, repository, state" penwidth=2]; w [label="Trace watch (GEL)\nevery 6 hours, no AI model"]; f [label="Revert, or a line on the fix list"];
+ a -> t [label="shared client"]; l -> t [label="product, lab, step"]; t -> c [label="asks, at most once an hour\nread-only key" color="#2e8b57" fontcolor="#2e8b57"]; w -> t [label="reads groups"]; w -> f; }
