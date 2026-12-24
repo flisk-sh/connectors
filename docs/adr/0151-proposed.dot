@@ -1,0 +1,24 @@
+// Drawn for 0151. Redraw: dot -Tsvg docs/adr/0151-proposed.dot -o docs/adr/0151-proposed.svg
+digraph proposed {
+  rankdir=LR; nodesep=0.35; ranksep=1.2; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>Proposed: Platform keeps the project, services read it, practice has its own side</b><br/><font point-size="13">green = new. A dashed line is optional: the service works without it.</font><br/> >;
+  node [fontname="Helvetica", fontsize=14, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=12, color="#2e8b57", fontcolor="#1f6b40", penwidth=2];
+
+  person [label=<<b>A person</b><br/><font point-size="12">types the site once</font>>];
+  platform [label=<<b>Platform: Projects</b><br/><font point-size="12">id, name, site, repo, links<br/>one edit, not a new project</font>>, color="#2e8b57", penwidth=2];
+  ship [label=<<b>Ship</b><br/>"pick a project" next to its own field>];
+  analytics [label=<<b>Analytics</b><br/>"pick a project" next to its own field>];
+  later [label=<<b>Grow, README Score,<br/>Business later</b>>, color="#999999"];
+  learn [label=<<b>Learn course</b><br/><font point-size="12">a learner, or an agent</font>>];
+  practice [label=<<b>Practice session</b><br/><font point-size="12">mode=practice, no GitHub id<br/>own data, ends in 24 h to 7 days</font>>, color="#2e8b57", penwidth=2];
+  demo [label=<<b>Demo provider</b><br/><font point-size="12">no machine, no key, no cost</font>>, color="#2e8b57", penwidth=2];
+
+  person -> platform [label="types once"];
+  ship -> platform [label="project_list, signed", style=dashed];
+  analytics -> platform [label="project_list, signed", style=dashed];
+  later -> platform [style=dotted, color="#999999", label=""];
+  learn -> practice [label="Practice button, or a signed call from Learn"];
+  practice -> platform [label="practice projects only"];
+  practice -> demo [label="pods and deploys"];
+}
