@@ -1,16 +1,19 @@
-// Drawn for 0148-hands-on-a-persons-computer.md. Redraw: dot -Tsvg docs/adr/0148-hands.dot -o docs/adr/0148-hands.svg
+// Drawn for 0148-hands-on-a-computer.md. Redraw: dot -Tsvg docs/adr/0148-hands.dot -o docs/adr/0148-hands.svg
 digraph hands {
   rankdir=LR; nodesep=0.4; ranksep=0.9; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
-  label=<<b>Proposed: an app reaches a program on the person's computer through the page, never from a server</b><br/><font point-size="13">green = new, grey = as today, dashed = only if the program's API cannot do the step</font><br/> >;
+  label=<<b>Proposed: a task drives programs on a Linux computer with no monitor</b><br/><font point-size="13">green = new, grey = as today, dashed = later, only for a program that cannot run on Linux</font><br/> >;
   node [fontname="Helvetica", fontsize=14, shape=box, style="rounded,filled", fillcolor="white", color="#7a7f87", margin="0.16,0.1"];
   edge [fontname="Helvetica", fontsize=12, color="#7a7f87", fontcolor="#444444"];
-  job [label=<<b>The task</b><br/><font point-size="12">on a server</font>>];
-  page [label=<<b>The app's page</b><br/><font point-size="12">open on that computer;<br/>relays each call, as for the Linux in the tab</font>>];
-  subgraph cluster_mac { label="The person's computer, 127.0.0.1 only"; style="rounded,filled"; fillcolor="#fff7e6"; color="#c98a1b"; fontsize=14;
-    bridge [label=<<b>Local bridge</b><br/><font point-size="12">paired with a code shown on this screen;<br/>a list of allowed programs for this task</font>>, color="#2e8b57", penwidth=2];
-    api [label=<<b>The program's own API</b><br/><font point-size="12">first choice</font>>, color="#2e8b57", penwidth=2];
-    ctl [label=<<b>Flisk Control</b><br/><font point-size="12">buttons and menus</font>>, style="rounded,filled,dashed"];
-    log [label=<<b>Log on this computer</b><br/><font point-size="12">every step, readable</font>>, shape=note, style=filled, color="#2e8b57", penwidth=2];
+  job [label=<<b>The task and its AI</b><br/><font point-size="12">decides each step</font>>];
+  fleet [label=<<b>fleet</b><br/><font point-size="12">run a command, move a file:<br/>as today, nothing new</font>>];
+  subgraph cluster_pod { label="A Linux computer from fleet, with a screen in memory"; style="rounded,filled"; fillcolor="#eef7fa"; color="#2b8ca3"; fontsize=14;
+    ctl [label=<<b>Flisk Control for Linux</b><br/><font point-size="12">screen, click, type, key, shot<br/>one command a step</font>>, color="#2e8b57", penwidth=2];
+    api [label=<<b>1. The program's own API or script</b>>];
+    names [label=<<b>2. Buttons and menus by name</b>>, color="#2e8b57", penwidth=2];
+    pic [label=<<b>3. A picture of the screen</b><br/><font point-size="12">for a program that draws itself</font>>, color="#2e8b57", penwidth=2];
+    log [label=<<b>Allowed programs, a log, a stop</b>>, shape=note, style=filled, color="#2e8b57", penwidth=2];
   }
-  job -> page -> bridge; bridge -> api; bridge -> ctl [style=dashed]; bridge -> log [style=dashed];
+  own [label=<<b>The person's own computer</b><br/><font point-size="12">paired on the device, through the page</font>>, style="rounded,filled,dashed"];
+  job -> fleet -> ctl; fleet -> api; ctl -> names; ctl -> pic; ctl -> log [style=dashed];
+  job -> own [style=dashed, label="no Linux way"];
 }
