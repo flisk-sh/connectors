@@ -61,9 +61,15 @@ Later, and only when a program has no way to run on Linux. It follows the `local
 
 | | Pass |
 | --- | --- |
-| A real design program for Linux (FreeCAD) opens an IFC file, and its plan and views are saved, driven by its script and by names | the files exist and open again |
+| A real design program for Linux (FreeCAD) opens an IFC file, and its plan and views are saved, driven by its script and by names | the files exist and open again  **Passed on 2026-12-24**, see below |
 | Archicad through a Windows layer on that Linux computer | it starts and saves a `.pln`; if not, this is written down and not tried again |
 | The Swift core on Linux, with the three fixes | it builds, and the script is replaced by it |
+
+FreeCAD on Debian, with no monitor (flisk-sh/control, `scripts/linux/design`): its script opened a house of 118 elements and saved a plan, four views, an exploded view and a project that opened again. By names, Flisk Control pressed File, "Save a Copy", typed a name and pressed Save. Three things were learned:
+
+- **A name is not enough.** The toolbar and the dialog both had a "Save", and the wrong one was pressed. A control is now known by its window too.
+- **The role of a button has two names**, `push button` and `button`, by the age of the system.
+- **A program started after another one had ended** sometimes published no names. The tool now reads the screen before it starts a program.
 
 ## Considered options
 
