@@ -1,11 +1,15 @@
 // The mailbox of one task (ADR 0147): who may use it, what it keeps, how it ends. Every rule has a test that fails without it.
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { ENV, NOW, SECRETS, URL_BASE, appAuth, harness, token } from './support.js';
+import { ENV, NOW, SECRETS, URL_BASE, appAuth, harness as bare, token } from './support.js';
 import { pair } from './signing-key.js';
 import { signServiceJwt } from '../src/service-jwt.js';
 import { cleanMailboxes, forModel, newAddress, receiveMail, startMailCleanup } from '../src/mailbox.js';
 import { DAY, MAIL_DOMAIN, MAX_MAILS_PER_MAILBOX, MAX_OPEN_PER_PERSON, MAX_RAW_BYTES, NEW_PER_DAY_PER_PERSON, NEW_PER_DAY_TOTAL } from '../src/mailbox-limits.js';
+
+// A harness with ready addresses, as scripts/mail-rules.mjs leaves them.
+const stock = (h, n = 60) => { for (let i = 0; i < n; i++) h.db.raw.query('INSERT INTO mail_addresses (address) VALUES (?)').run(newAddress()); return h; };
+const harness = (...a) => stock(bare(...a));
 
 const ON = { ...ENV, MAILBOX_ENABLED: '1' };
 const enc = new TextEncoder();
@@ -304,4 +308,15 @@ test('nothing in the mailbox code can send, reply, forward or fetch', () => {
     expect(code).not.toMatch(/\bfetch\s*\(|globalThis|\.reply\(|\.forward\(|EmailMessage|cloudflare:email|send_email|sendEmail|XMLHttpRequest|WebSocket/);
   }
   expect(read('../wrangler.toml')).not.toMatch(/send_email/);
+});
+
+test('an address comes from the stock, is given once, and an empty stock says "busy today" and takes nothing from the person', async () => {
+  const h = stock(bare(), 1);
+  const [{ address }] = h.db.raw.query('SELECT address FROM mail_addresses').all();
+  const box = await make(h, 't1');
+  expect(local(box)).toBe(address);
+  await call(h, 'DELETE', '/api/mailbox/t1');
+  const res = await call(h, 'POST', '/api/mailbox', { task: 't2' });
+  expect([res.status, await res.json()]).toEqual([429, { error: 'busy_today' }]);
+  expect(h.db.raw.query("SELECT n FROM mail_quota WHERE who = 'alice'").get().n).toBe(1);
 });

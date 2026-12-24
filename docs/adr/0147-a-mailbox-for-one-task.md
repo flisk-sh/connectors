@@ -49,12 +49,23 @@ The owner asked for a Flisk mail address with which chat can sign up anywhere an
 
 A sign-up on a site the person did not name. Sign-ups for guests. Many sign-ups in a row. Sending or forwarding mail. An account "for Flisk" that a person then uses.
 
+### 5. Where the addresses come from
+
+The owner chose `mail.flisk.si` on 2026-12-24, over a domain of its own.
+
+- **A stock of ready addresses.** Each has its own mail rule at Cloudflare. A new mailbox takes one from the stock; an address is given once and never again.
+- **A job on GitHub makes and removes the rules** (`mail-rules.yml`, every six hours), with a token that may do only that and read the database. **The Worker has no such token.** It reads mail from strangers, and with a token for the rules of flisk.si whoever broke into it could send the owner's own mail elsewhere.
+- **The job removes only its own rules**: exactly one address of 26 letters on `mail.flisk.si`, going to this Worker. Any other rule of the domain is not touched.
+- **At most 150 rules** of the 200 a domain may have, 40 of them ready. When the stock is empty a person hears "busy today".
+
 ## Built so far
 
 The first version is code only, behind `MAILBOX_ENABLED` (off). It lives in the existing Worker of this repository (`worker/src/mailbox.js`): one database, one deploy, and the app tokens and the GitHub id of ADR 0136 are already there. Open points that no ADR decides, and that the code leaves closed or plain: the app token has no *task* claim, so "only this task" is kept by the task id that chat sends; a person is known by the login of the token with the GitHub id filled in later, as for every table here, until the users of ADR 0137 exist; a mailbox that nobody closes is deleted after 30 days; mails over 256 KiB are noted with their size only.
 
 ## Considered options
 
+- **A domain of its own with a catch-all.** No rules and no limit, and it keeps blocklists even further away. Not chosen: it costs money each year. It is the way out if 150 rules are not enough.
+- **The Worker makes a rule when it makes a mailbox.** Rejected: see part 5.
 - **One Flisk address that signs up anywhere** (what was asked). Rejected: an address whose operator reads the mail is a disposable mailbox. Sites block such domains, and then it stops working for everyone. A program's licence also belongs to a person, not to Flisk.
 - **Forward the person's own mail to chat.** Rejected: chat would read mail that has nothing to do with the task.
 - **The person pastes the code into chat.** Kept as the way that always works, and the only way for a guest.
@@ -65,4 +76,4 @@ The first version is code only, behind `MAILBOX_ENABLED` (off). It lives in the 
 - The maintainer becomes responsible for mail of real people, also from senders who are not users. The privacy notice has to say what is kept, for how long, that an AI reads it, and how to delete it.
 - Some sites will refuse the address. Then the person uses their own.
 - Before this is accepted: read the terms of the first sites it is meant for (Graphisoft ID is the first) and write down what they say about sign-ups made with a tool. Read on 2026-12-24 for Graphisoft ID, through a page reader and not word for word, so the owner should read it too: the [Terms of Use of Graphisoft ID](https://www.graphisoft.com/legal/terms-of-use-graphisoft-id/eng) say nothing about accounts made with a tool; they say each user may have only one Graphisoft ID (2.9), that Graphisoft may refuse to set up an account (2.8), and that a robot may not be used to get at the content of the sites (3.5). The main [Terms of Use](https://www.graphisoft.com/en-nl/company/legal/terms-of-use) only name the Graphisoft ID as a need for the forums. A page about managing the ID, which a search showed, says some email domains are blocked; that page could not be opened here, so that is not checked. Other sites have not been read.
-- Cloudflare's limits as read on 2026-12-24: a mail up to 25 MiB, 200 rules a domain. **A catch-all on a subdomain is not possible, according to the docs.** The page [Email Routing subdomains](https://developers.cloudflare.com/email-routing/setup/subdomains/) says "Catch-all rules are only available for the apex domain" and that, on a subdomain, you create rules for single addresses. This was only read, in the docs, on 2026-12-24. It was **not tried** on the account. It breaks the plan of one address for each task on `mail.flisk.si` with no rule for each, and leaves two ways, for the owner to choose: (a) one rule for each mailbox, made by the Cloudflare API when a mailbox is made, with the 200 rules a domain as the ceiling, which also needs a token that can write routing rules; (b) a domain of its own whose apex has the catch-all, so that the address is `<random>@<that domain>`. The code in the pull request that builds this accepts any address and looks it up, so it works with both. It does not make rules.
+- Cloudflare's limits as read on 2026-12-24: a mail up to 25 MiB, 200 rules a domain. **A catch-all on a subdomain is not possible**: [the docs](https://developers.cloudflare.com/email-routing/setup/subdomains/) say "Catch-all rules are only available for the apex domain". This was read, not tried. So each address has a rule of its own (part 5).

@@ -21,7 +21,7 @@ const ALPHABET = 'abcdefghijklmnopqrstuvwxyz234567';
 const notFound = () => json(404, { error: 'not_found' });
 const dayOf = (now) => new Date(now * 1000).toISOString().slice(0, 10);
 
-// 16 random bytes as 26 letters and digits. 128 bits cannot be guessed.
+// Used by scripts/mail-rules.mjs, which fills the stock of addresses. 16 random bytes as 26 letters and digits. 128 bits cannot be guessed.
 export function newAddress(random = crypto.getRandomValues(new Uint8Array(ADDRESS_BYTES))) {
   let bits = 0; let value = 0; let out = '';
   for (const byte of random) {
@@ -62,17 +62,26 @@ async function create(ctx, login, task) {
   if (!(await take(db, day, login, NEW_PER_DAY_PER_PERSON))) return json(429, { error: 'too_many_today' });
   if (!(await take(db, day, '*', NEW_PER_DAY_TOTAL))) { await give(db, day, login); return json(429, { error: 'busy_today' }); }
   const undo = () => Promise.all([give(db, day, login), give(db, day, '*')]);
-  const address = newAddress();
+  let res;
   try {
     await purge(db, 'login = ? AND task = ? AND delete_after <= ?', login, task, now);
-    // One statement, so two calls at once cannot pass the limit together.
-    const res = await db.prepare(`INSERT INTO mailboxes (address, login, task, created, delete_after)
-      SELECT ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM mailboxes WHERE login = ? AND closed_at IS NULL AND delete_after > ?) < ?`)
-      .bind(address, login, task, now, now + OPEN_MAX_DAYS * DAY, login, now, MAX_OPEN_PER_PERSON).run();
-    if (res.meta.changes !== 1) { await undo(); return json(429, { error: 'too_many_open' }); }
+    // One statement, so two calls at once cannot pass the limit or take the same address. A batch is one transaction: an address is
+    // never seen as taken by nobody, or the rules job would take its rule away.
+    [res] = await db.batch([
+      db.prepare(`INSERT INTO mailboxes (address, login, task, created, delete_after)
+        SELECT a.address, ?, ?, ?, ? FROM mail_addresses a WHERE a.used = 0
+          AND (SELECT COUNT(*) FROM mailboxes WHERE login = ? AND closed_at IS NULL AND delete_after > ?) < ? LIMIT 1`)
+        .bind(login, task, now, now + OPEN_MAX_DAYS * DAY, login, now, MAX_OPEN_PER_PERSON),
+      db.prepare('UPDATE mail_addresses SET used = 1 WHERE used = 0 AND address IN (SELECT address FROM mailboxes WHERE login = ? AND task = ?)').bind(login, task),
+    ]);
   } catch {
     await undo();
     return json(409, { error: 'busy' });
+  }
+  if (res.meta.changes !== 1) {
+    await undo();
+    const left = await db.prepare('SELECT 1 AS some FROM mail_addresses WHERE used = 0 LIMIT 1').first();
+    return json(429, { error: left ? 'too_many_open' : 'busy_today' });
   }
   await wroteRow(db, login, null);
   return json(201, boxView(await live(db, login, task, now)));

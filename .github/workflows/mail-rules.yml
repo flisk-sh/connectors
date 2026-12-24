@@ -1,0 +1,30 @@
+# Keeps one mail rule for each address of the task mailbox (ADR 0147, worker/scripts/mail-rules.mjs).
+# The token is its own: Email Routing rules of flisk.si and the database, nothing else. flisk-sh/secrets makes and replaces it.
+# With the repository variable MAILBOX_RULES not "1" it makes no address and only removes what is left.
+name: Mail rules
+on:
+  schedule:
+    - cron: '41 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mail-rules
+  cancel-in-progress: false
+jobs:
+  rules:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: mail-rules
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - run: cd worker && bun install --frozen-lockfile --ignore-scripts && bun scripts/mail-rules.mjs
+        env:
+          MAIL_RULES_TOKEN: ${{ secrets.MAIL_RULES_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MAILBOX_RULES: ${{ vars.MAILBOX_RULES }}
+          D1_DATABASE_ID: 50c2766b-df65-4cb8-b6c6-8f9c8957b0b9

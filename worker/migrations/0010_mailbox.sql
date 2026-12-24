@@ -29,3 +29,9 @@ CREATE TABLE IF NOT EXISTS mail_quota (
   n INTEGER NOT NULL,
   PRIMARY KEY (day, who)
 );
+-- The stock of ready addresses. Cloudflare needs one mail rule for each address on a subdomain, and this Worker may not make rules:
+-- worker/scripts/mail-rules.mjs makes the rule first and then the row. used = 1: given to a mailbox once, never given again.
+CREATE TABLE IF NOT EXISTS mail_addresses (
+  address TEXT PRIMARY KEY,
+  used INTEGER NOT NULL DEFAULT 0
+);
