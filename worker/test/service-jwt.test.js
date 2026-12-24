@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { importPKCS8, SignJWT } from 'jose';
-import { callersWithKeys, newestKey, ServiceJwtError, serviceJwtOf, signServiceJwt, verifyServiceJwt } from '../src/service-jwt.js';
+import { importJWK, importPKCS8, jwtVerify, SignJWT } from 'jose';
+import { callersWithKeys, newestKey, PRACTICE_TOKEN_TYPE, ServiceJwtError, serviceJwtOf, signServiceJwt, verifyServiceJwt } from '../src/service-jwt.js';
 import { pair } from './signing-key.js';
 
 const NOW = 1_800_000_000;
@@ -190,5 +190,104 @@ describe('service tokens', () => {
     const imports = readFileSync(new URL('../src/service-jwt.js', import.meta.url), 'utf8').match(/^\s*import\b.*$/gm);
     expect(imports).toHaveLength(1);
     expect(imports[0]).toEndWith("from 'jose';");
+  });
+});
+
+// ADR 0151, lane B1: a practice session's token. Mode only narrows.
+describe('practice tokens', () => {
+  const PRACTICE = 'practice-0123456789ab';
+  let practiceCallers;
+  beforeAll(() => {
+    practiceCallers = {
+      ship: { keys: { k1: ship.pub }, actions: ['pod_run', 'pod_stop'], why: ['person', 'cleanup'], practice: ['pod_run'] },
+      bot: { keys: { b1: bot.pub }, actions: ['pod_run'], why: ['person'], practice: ['pod_run'] },
+      next: { keys: { k1: ship.pub }, actions: ['pod_run'], why: ['person'] },
+    };
+  });
+  const practice = (over, key = ship.priv) => sign({ login: PRACTICE, mode: 'practice', ...over }, key);
+  const ok = (token, over = {}) => check(token, { callers: practiceCallers, ...over });
+  const refused = (token, over = {}) => reason(ok(token, over));
+  const rawPractice = (claims, header = {}) => signRaw({ sub: PRACTICE, mode: 'practice', ...claims }, { typ: PRACTICE_TOKEN_TYPE, ...header });
+
+  test('a practice token says so, in the claim and in the header type, and has no GitHub id', async () => {
+    const token = await practice();
+    const [header, claims] = token.split('.').slice(0, 2).map((part) => JSON.parse(Buffer.from(part, 'base64url')));
+    expect(header).toEqual({ alg: 'EdDSA', typ: 'flisk-service-practice+jwt', kid: 'k1' });
+    expect(claims).toMatchObject({ sub: PRACTICE, mode: 'practice', scope: 'pod_run' });
+    expect(claims).not.toHaveProperty('sub_id');
+    expect(PRACTICE_TOKEN_TYPE).toBe(header.typ);
+  });
+
+  test('it passes when the caller list marks the action for practice, and the result names the practice owner', async () => {
+    expect(await ok(await practice())).toMatchObject({ iss: 'ship', login: PRACTICE, action: 'pod_run', mode: 'practice', owner: `practice:${PRACTICE}` });
+  });
+
+  test('it is refused when the caller list has no practice mark for that action, or no practice list at all', async () => {
+    expect(await refused(await practice({ action: 'pod_stop' }), { action: 'pod_stop' })).toBe('practice');
+    expect(await refused(await practice({ iss: 'next' }), {})).toBe('practice');
+    expect(await reason(check(await practice()))).toBe('practice'); // the caller lists of the other tests have no practice list
+  });
+
+  test('practice does not widen: an action outside the caller list stays refused, practice mark or not', async () => {
+    const wide = { ship: { ...practiceCallers.ship, practice: ['pod_run', 'connect_provider'] } };
+    expect(await reason(check(await practice({ action: 'connect_provider' }), { callers: wide, action: 'connect_provider' }))).toBe('scope');
+    expect(await refused(await practice({ why: 'approved' }))).toBe('why');
+    expect(await refused(await practice({ iss: 'bot', kid: 'b1' }, bot.priv), { callers: { bot: { ...practiceCallers.bot, logins: ['flisk-bot'] } } })).toBe('login_not_allowed');
+  });
+
+  test('an unknown mode value is refused, on any kind of token', async () => {
+    for (const mode of ['Practice', 'practice ', 'prod', 'full', '', null, false, true, 1, ['practice'], { mode: 'practice' }]) {
+      expect(await refused(await signRaw({ mode }))).toBe('mode');
+      expect(await refused(await rawPractice({ mode }))).toBe('mode');
+    }
+    expect(await reason(sign({ mode: 'full' }))).toBe('mode');
+    expect(await reason(sign({ mode: '' }))).toBe('mode');
+  });
+
+  test('the claim and the header type must agree', async () => {
+    expect(await refused(await signRaw({ sub: PRACTICE, mode: 'practice' }))).toBe('mode'); // practice claim, ordinary type
+    expect(await refused(await signRaw({}, { typ: PRACTICE_TOKEN_TYPE }))).toBe('mode'); // practice type, no claim
+    expect(await refused(await signRaw({ sub: PRACTICE }, { typ: PRACTICE_TOKEN_TYPE }))).toBe('mode');
+  });
+
+  test('a practice token is for a practice id only, and never carries a GitHub id', async () => {
+    for (const login of ['alice', 'practice-', 'practice-0123456789a', 'practice-0123456789abc', 'practice-0123456789AB', 'Practice-0123456789ab', 'practice-0123456789ag']) {
+      expect(await reason(sign({ login, mode: 'practice' }))).toBe('mode');
+      expect(await refused(await rawPractice({ sub: login }))).toBe('mode');
+    }
+    expect(await reason(sign({ login: PRACTICE, mode: 'practice', githubId: 583231 }))).toBe('mode');
+    const sub_id = { format: 'iss_sub', iss: 'https://github.com', sub: '583231' };
+    expect(await refused(await rawPractice({ sub_id }))).toBe('mode');
+  });
+
+  test('a token without mode behaves as before, also with a practice list and a practice-looking name', async () => {
+    expect(await ok(await sign())).toEqual({ iss: 'ship', login: 'alice', action: 'pod_run', why: 'person', jti: expect.any(String), exp: NOW + 60 });
+    const real = await ok(await sign({ login: PRACTICE }));
+    expect(real).not.toHaveProperty('mode');
+    expect(real).not.toHaveProperty('owner');
+  });
+
+  test('an old copy of the file refuses a practice token, so a service that has not synced cannot treat it as ordinary', async () => {
+    // What the old verifyServiceJwt and serviceJwtOf did: one accepted header type, and the token found by that type only.
+    const token = await practice();
+    const key = await importJWK({ kty: 'OKP', crv: 'Ed25519', x: ship.pub }, 'EdDSA');
+    const oldCheck = jwtVerify(token, key, { algorithms: ['EdDSA'], typ: 'flisk-service+jwt', audience: FLEET, currentDate: new Date(NOW * 1000) });
+    expect((await oldCheck.catch((e) => e)).claim).toBe('typ');
+    const old = new Request(`${FLEET}/v1/pods`, { headers: { authorization: `Bearer ${token}` } });
+    expect(serviceJwtOf(old)).toBe(token); // the new file finds it, to refuse it for the caller list
+    expect(JSON.parse(Buffer.from(token.split('.')[0], 'base64url')).typ).not.toBe('flisk-service+jwt');
+  });
+
+  test('a token of another type is still not a service token', async () => {
+    const other = await signRaw({}, { typ: 'flisk-service-practice' });
+    expect(serviceJwtOf(new Request(`${FLEET}/v1/pods`, { headers: { authorization: `Bearer ${other}` } }))).toBeNull();
+    expect(await reason(check(other))).toBe('typ');
+  });
+
+  test('a practice token still lasts 60 seconds, once checked for one service', async () => {
+    const token = await practice();
+    await ok(token, { now: NOW + 59 });
+    expect(await refused(token, { now: NOW + 60 })).toBe('expired');
+    expect(await refused(token, { aud: 'https://host.flisk.si' })).toBe('aud');
   });
 });
