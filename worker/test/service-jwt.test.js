@@ -186,6 +186,15 @@ describe('service tokens', () => {
     expect(got.evil).toBeUndefined();
   });
 
+  // TypeScript callers in other repos (flisk-inference) read the type above the function. Without it, a new optional field is required there.
+  test('the type of signServiceJwt names every field, and the two optional ones as optional', () => {
+    const source = readFileSync(new URL('../src/service-jwt.js', import.meta.url), 'utf8');
+    const type = /@param \{\{ (.+) \}\} call/.exec(source)[1].split(', ').map((field) => field.split(':')[0]);
+    const fields = /function signServiceJwt\(\{ (.+?) \}/.exec(source)[1].split(', ');
+    expect(type.map((name) => name.replace('?', '')).sort()).toEqual(fields.sort());
+    expect(type.filter((name) => name.endsWith('?'))).toEqual(['githubId?', 'mode?']);
+  });
+
   test('the file imports only jose, so another repo can copy it', () => {
     const imports = readFileSync(new URL('../src/service-jwt.js', import.meta.url), 'utf8').match(/^\s*import\b.*$/gm);
     expect(imports).toHaveLength(1);
