@@ -38,7 +38,7 @@ const realFetch = (url, init) => fetch(url, init);
 // ---- G0
 await level('G0', 'catalog', async () => {
   const desc = JSON.parse(readFileSync(new URL('../../connectors/weather.json', import.meta.url), 'utf8'));
-  const ids = desc.capabilities.map((c) => c.id).sort();
+  const ids = desc.capabilities.map((c) => c.id).sort((a, b) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0));
   ok(JSON.stringify(ids) === '["find_place","forecast"]', `catalog lists ${ids}`);
   ok(desc.capabilities.every((c) => c.access === 'read'), 'every weather capability must be read');
   const src = readFileSync(new URL('../src/adapters/weather.js', import.meta.url), 'utf8');

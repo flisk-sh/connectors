@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 const dir = new URL('../connectors/', import.meta.url);
 const all = readdirSync(dir)
   .filter((f) => f.endsWith('.json'))
-  .sort()
+  .sort((a, b) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0))
   .map((f) => JSON.parse(readFileSync(new URL(f, dir), 'utf8')));
 // A local connector is run by the app on the person's side, not by the gateway (ADR 0121): drawn apart, with no gateway edge.
 const connectors = all.filter((c) => c.kind !== 'local');

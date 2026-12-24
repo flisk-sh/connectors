@@ -9,7 +9,7 @@ const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), '..', 'migratio
 
 export function createFakeD1() {
   const db = new Database(':memory:');
-  for (const f of readdirSync(MIGRATIONS).filter((x) => x.endsWith('.sql')).sort()) db.exec(readFileSync(join(MIGRATIONS, f), 'utf8'));
+  for (const f of readdirSync(MIGRATIONS).filter((x) => x.endsWith('.sql')).sort((a, b) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0))) db.exec(readFileSync(join(MIGRATIONS, f), 'utf8'));
   const prepare = (sql) => {
     const make = (params) => ({
       bind: (...more) => make(more),
