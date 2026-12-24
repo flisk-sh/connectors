@@ -69,7 +69,7 @@ FreeCAD on Debian, with no monitor (flisk-sh/control, `scripts/linux/design`): i
 
 - **A name is not enough.** The toolbar and the dialog both had a "Save", and the wrong one was pressed. A control is now known by its window too.
 - **The role of a button has two names**, `push button` and `button`, by the age of the system.
-- **A program started after another one had ended** sometimes published no names. The tool now reads the screen before it starts a program.
+- **A program sometimes shows no names at all.** FreeCAD did so mostly on a busy computer, and the cause was not found. The tool tries three times and says how many names there are. This is why a program's own script comes first: it made the drawings in every run.
 
 ## Considered options
 
