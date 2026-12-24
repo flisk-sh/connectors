@@ -38,9 +38,8 @@ const ZONE = 'flisk.si';
 
 // An id of Cloudflare goes into the address of a request, also of one that deletes: anything else than an id ends the job.
 const idOf = (value) => {
-  const id = /^[0-9a-f]{32}$/.exec(value ?? '')?.[0];
-  if (!id) throw new Error('Cloudflare answered with something that is not an id');
-  return id;
+  if (!/^[0-9a-f]{32}$/.test(value ?? '')) throw new Error('Cloudflare answered with something that is not an id');
+  return BigInt(`0x${value}`).toString(16).padStart(32, '0'); // written again from the number, so nothing else can come along
 };
 
 export async function run({ token, on, f = fetch, address = newAddress, say = console.log }) {
