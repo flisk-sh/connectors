@@ -49,7 +49,7 @@ const live = async (fn) => {
 // ---- G0
 await level('G0', 'catalog', async () => {
   const desc = JSON.parse(readFileSync(new URL('../../connectors/maps.json', import.meta.url), 'utf8'));
-  const ids = desc.capabilities.map((c) => c.id).sort();
+  const ids = desc.capabilities.map((c) => c.id).sort((a, b) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0));
   ok(JSON.stringify(ids) === '["day_out","directions","find_place"]', `catalog lists ${ids}`);
   ok(desc.capabilities.every((c) => c.access === 'read'), 'every maps capability must be read');
   const src = readFileSync(new URL('../src/adapters/maps.js', import.meta.url), 'utf8');
