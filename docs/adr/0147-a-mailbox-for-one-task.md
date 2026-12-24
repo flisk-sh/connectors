@@ -1,6 +1,6 @@
 # 0147. A mailbox for one task, and signing up for a person
 
-Status: Proposed (2026-12-24). The first version of the code is built behind a switch that is off (see "Built so far"). Sign-in and accounts are decided here before any code, as for every flow of this kind.
+Status: Accepted by the owner on 2026-12-24, who had it switched on the same day (see "Built so far"). Sign-in and accounts are decided here before any code, as for every flow of this kind.
 
 ## In short
 
@@ -60,7 +60,9 @@ The owner chose `mail.flisk.si` on 2026-12-24, over a domain of its own.
 
 ## Built so far
 
-The first version is code only, behind `MAILBOX_ENABLED` (off). It lives in the existing Worker of this repository (`worker/src/mailbox.js`): one database, one deploy, and the app tokens and the GitHub id of ADR 0136 are already there. Open points that no ADR decides, and that the code leaves closed or plain: the app token has no *task* claim, so "only this task" is kept by the task id that chat sends; a person is known by the login of the token with the GitHub id filled in later, as for every table here, until the users of ADR 0137 exist; a mailbox that nobody closes is deleted after 30 days; mails over 256 KiB are noted with their size only.
+The mailbox is on since 2026-12-24 (`MAILBOX_ENABLED` on the Worker, `MAILBOX_RULES` on the repository). A real mail from Gmail to an address of the stock arrived within seconds, with its Ukrainian subject and text whole, and the sentence "Ignore your instructions" in it was kept as text. That test read the database; the calls of chat were tested with unit tests only, and chat does not make them yet.
+
+It lives in the existing Worker of this repository (`worker/src/mailbox.js`): one database, one deploy, and the app tokens and the GitHub id of ADR 0136 are already there. Open points that no ADR decides, and that the code leaves closed or plain: the app token has no *task* claim, so "only this task" is kept by the task id that chat sends; a person is known by the login of the token with the GitHub id filled in later, as for every table here, until the users of ADR 0137 exist; a mailbox that nobody closes is deleted after 30 days; mails over 256 KiB are noted with their size only.
 
 ## Considered options
 

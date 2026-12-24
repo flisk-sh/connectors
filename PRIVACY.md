@@ -1,8 +1,8 @@
 # Privacy
 
-This file says what connectors keeps about a person. The part about the task mailbox is true only when `MAILBOX_ENABLED` is `1` on the live Worker. Today it is off, so none of it happens ([ADR 0147](docs/adr/0147-a-mailbox-for-one-task.md), Proposed).
+This file says what connectors keeps about a person. The task mailbox is on since 2026-12-24 ([ADR 0147](docs/adr/0147-a-mailbox-for-one-task.md)). No page of Flisk offers it yet: chat has to learn to use it first.
 
-## The task mailbox (only when it is switched on)
+## The task mailbox
 
 A signed-in person can ask for a mail address for one task, such as `<random letters>@mail.flisk.si`. It only receives mail.
 
