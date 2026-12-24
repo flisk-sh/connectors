@@ -1,0 +1,24 @@
+// Drawn for 0151. Redraw: dot -Tsvg docs/adr/0151-now.dot -o docs/adr/0151-now.svg
+digraph now {
+  rankdir=LR; nodesep=0.35; ranksep=1.1; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>Now: the same site is typed again in every product</b><br/><font point-size="13">red = typed by hand again, grey = a list nobody else reads</font><br/> >;
+  node [fontname="Helvetica", fontsize=14, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=12, color="#c0392b", fontcolor="#c0392b", style=dashed];
+
+  person [label=<<b>A person</b><br/><font point-size="12">one website, one repo</font>>];
+  platform [label=<<b>Platform</b><br/><font point-size="12">projects, 50 at most<br/>adding a site makes a NEW project</font>>];
+  business [label=<<b>Business</b><br/><font point-size="12">sites, 20 at most</font>>];
+  ship [label=<<b>Ship</b><br/><font point-size="12">projects by repo and login</font>>];
+  analytics [label=<<b>Analytics</b><br/><font point-size="12">sites by owner name</font>>];
+  grow [label=<<b>Grow</b><br/><font point-size="12">sites by user</font>>];
+  founder [label=<<b>Founder</b><br/><font point-size="12">no site, no repo</font>>, color="#999999"];
+  practice [label=<<b>Practice</b><br/><font point-size="12">none: a learner needs a real<br/>GitHub account and a provider key</font>>, color="#999999"];
+
+  person -> platform [label="site, repo"];
+  person -> business [label="site"];
+  person -> ship [label="repo"];
+  person -> analytics [label="domain"];
+  person -> grow [label="site"];
+  person -> founder [label="idea", color="#999999", fontcolor="#999999"];
+  person -> practice [style=dotted, color="#999999", label=""];
+}

@@ -1,0 +1,9 @@
+// Drawn for 0151. Redraw: dot -Tsvg docs/adr/0151-order.dot -o docs/adr/0151-order.svg
+digraph order {
+  rankdir=LR; bgcolor="white"; pad=0.2; nodesep=0.3;
+  node [shape=box, style="rounded,filled", fillcolor="#f4f4f5", fontname="Helvetica", fontsize=12];
+  edge [color="#555555"];
+  subgraph cluster_p { label="A. Project"; fontname="Helvetica"; a1 [label="A1 platform: edit, links, caller list"]; a2 [label="A2 secrets: keys for ship, analytics"]; a3 [label="A3 ship: pick a project"]; a4 [label="A4 analytics: pick a project"]; a1 -> a3; a2 -> a3; a1 -> a4; a2 -> a4; }
+  subgraph cluster_q { label="B. Practice"; fontname="Helvetica"; b1 [label="B1 shared token file: mode claim"]; b2 [label="B2 platform: practice session"]; b3 [label="B3 ship, fleet: demo target"]; b4 [label="B4 learn: Practice button, agent id"]; b1 -> b2 -> b3 -> b4; }
+  subgraph cluster_s { label="C. Switching (0145 step 4)"; fontname="Helvetica"; c1 [label="C1 user id in services"]; c2 [label="C2 Google and switching at login"]; c1 -> c2; }
+}
