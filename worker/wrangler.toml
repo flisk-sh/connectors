@@ -51,3 +51,8 @@ custom_domain = true
 
 # No [triggers] crons: the free plan allows 5 cron triggers per account and they are used up (Cloudflare error 10072), which turns
 # the deploy red. The hourly fleet cleanup (ADR 0110, step 2) is started by a normal request instead (src/fleet-cleanup.js).
+
+# Stored logs: errors and console lines, not a record of every request (invocation_logs).
+[observability.logs]
+enabled = true
+invocation_logs = false
