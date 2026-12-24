@@ -15,7 +15,7 @@ const SLUG = /^[a-z0-9-]+$/;
 
 const catalog = {};
 const skipped = [];
-for (const file of readdirSync(connectorsDir).filter((f) => f.endsWith('.json')).sort()) {
+for (const file of readdirSync(connectorsDir).filter((f) => f.endsWith('.json')).sort((a, b) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0))) {
   const name = file.slice(0, -'.json'.length);
   if (!SLUG.test(name)) throw new Error(`connector file name is not a slug: ${file}`);
   const desc = JSON.parse(readFileSync(join(connectorsDir, file), 'utf8'));
@@ -25,7 +25,7 @@ for (const file of readdirSync(connectorsDir).filter((f) => f.endsWith('.json'))
 }
 
 const adapterNames = existsSync(adaptersDir)
-  ? readdirSync(adaptersDir).filter((f) => f.endsWith('.js')).sort().map((f) => f.slice(0, -'.js'.length))
+  ? readdirSync(adaptersDir).filter((f) => f.endsWith('.js')).sort((a, b) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0)).map((f) => f.slice(0, -'.js'.length))
   : [];
 for (const name of adapterNames) {
   if (!SLUG.test(name)) throw new Error(`adapter file name is not a slug: ${name}.js`);
