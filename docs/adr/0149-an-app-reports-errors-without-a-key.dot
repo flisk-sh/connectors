@@ -1,0 +1,10 @@
+digraph g { rankdir=LR; bgcolor=white; pad=0.3; nodesep=0.4; ranksep=0.9; fontname=Helvetica; fontsize=20; labelloc=t;
+ label="Errors reach Flisk Traces: today with a key in two places, proposed with none\n ";
+ node [shape=box style="rounded,filled" fillcolor=white color="#4a74c9" fontname=Helvetica fontsize=14 margin="0.18,0.1"]; edge [color="#7a7f87" fontname=Helvetica fontsize=12];
+ subgraph cluster_a { label="Today"; color="#d0d5dd"; fontsize=16;
+  k [label="A person makes a key" color="#c0392b"]; a1 [label="App\nTRACE_KEY"]; t1 [label="Traces\nTRACE_KEY_<APP>"];
+  k -> a1 [label="paste"]; k -> t1 [label="paste"]; a1 -> t1 [label="HTTP + key"]; }
+ subgraph cluster_b { label="Proposed"; color="#d0d5dd"; fontsize=16;
+  w [label="The app's wrangler.toml\nprops = { app = \"learn\" }" color="#2e8b57"]; a2 [label="App\nshared client from GEL" color="#2e8b57"]; t2 [label="Traces\nIntake.report()" color="#2e8b57"];
+  w -> a2 [label="reviewed in a\npull request"]; a2 -> t2 [label="binding; Cloudflare\nsays who calls"]; }
+}
