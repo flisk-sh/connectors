@@ -1,6 +1,6 @@
 # 0130. Add a ship connector
 
-Status: Proposed (2026-12-22). Follows [0119](0119-every-flisk-service-has-a-connector.md).
+Status: Accepted (2026-12-24, by the owner). Follows [0119](0119-every-flisk-service-has-a-connector.md).
 
 ## In short
 
@@ -10,7 +10,7 @@ Status: Proposed (2026-12-22). Follows [0119](0119-every-flisk-service-has-a-con
 
 ## Context
 
-Ship's project routes accept only its own session cookie (`src/session.js`), so no program can call them. `flisk ship` needs to ([flisk-cli ADR](https://github.com/flisk-sh/flisk-cli/tree/main/docs/design)).
+When this was written, ship's project routes accepted only its own session cookie (`src/session.js`), so no program could call them. `flisk ship` needs to ([flisk-cli ADR](https://github.com/flisk-sh/flisk-cli/tree/main/docs/design)).
 
 ## Decision
 
@@ -24,7 +24,8 @@ Ship's project routes accept only its own session cookie (`src/session.js`), so 
 
 - `deploy` is one action, so the person approves once. It returns the deployment id.
 - The approval line names the repository and says it will be public: "Put octo/shop online at a public address".
-- The gateway calls ship with a service JWT ([0129](0129-service-tokens-are-jwt.md)), through a service binding. Ship's side is in ship's ADR 0028.
+- The gateway calls ship with a service JWT ([0129](0129-service-tokens-are-jwt.md)), at its public address, as it calls fleet and analytics. Ship's side is in ship's ADR 0028 and is built.
+- Order: flisk-sh/secrets gives ship the gateway's public key first. Until then ship refuses every call, so `connectors/ship.json` is merged after it.
 - Left out: secrets, provider keys, short names, stop and delete. They stay on ship's page.
 
 ## Options

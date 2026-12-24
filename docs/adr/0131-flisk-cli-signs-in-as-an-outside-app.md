@@ -1,6 +1,6 @@
 # 0131. The Flisk CLI signs in like any outside agent
 
-Status: Proposed (2026-12-22). Applies rule 4 of [0126](0126-who-signs-in-where.md) and [0128](0128-outside-agents-sign-in.md) to the Flisk CLI.
+Status: Accepted (2026-12-24, by the owner). Not built yet. Applies rule 4 of [0126](0126-who-signs-in-where.md) and [0128](0128-outside-agents-sign-in.md) to the Flisk CLI.
 
 ## In short
 
