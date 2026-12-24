@@ -106,7 +106,7 @@ The caller list is a reviewed file in Platform, as `service-callers.js` is in Sh
 
 **Where the data goes.** Under an owner key `practice:<practice id>`. The colon cannot be in a GitHub name, and a service builds the key itself from the token. It never takes an owner from the request. So a practice session cannot name a real person's rows, and a real name `practice-x` cannot be mistaken for a practice id.
 
-**How a service knows.** The signed token (0129) gets one more claim, `mode: "practice"`, set only by Platform or Learn. A service reads it only to **narrow** what is allowed, never to widen it: its caller list marks each action `practice: true` or not. A token without `mode` acts as today.
+**How a service knows.** The signed token (0129) gets one more claim, `mode: "practice"`, set only by Platform or Learn. It also gets its own header type, `flisk-service-practice+jwt`: a service with an older copy of the token file ignores an unknown claim, but refuses an unknown type. So a service that has not taken the new file fails closed, and the order of the rollout does not matter. A service reads it only to **narrow** what is allowed, never to widen it: its caller list marks each action `practice: true` or not. A token without `mode` acts as today.
 
 **What is allowed in practice.**
 
@@ -182,7 +182,7 @@ Each step is its own pull request. A, B and C do not depend on each other and ca
 
 1. B1 the shared token file: the `mode` claim, and a refusal when a caller list has no `practice` for an action.
 2. B2 platform: the practice session, the practice object with its end time, "Reset practice".
-3. B3 ship and fleet: a practice caller, and the demo target. Whether Ship can deploy to Fleet's demo provider is **not checked here**; if it cannot, practice in Ship stops at "create a project".
+3. B3 ship and fleet: a practice caller, and the demo target. Checked on 2026-12-24: Ship cannot deploy to Fleet's demo provider. The demo pod only echoes, so a clone and a health check cannot work, and it has no public address. Practice in Ship stops at "create a project" until Ship has a practice target of its own that shows the steps of a deploy and starts nothing.
 4. B4 learn: the Practice button, and the agent's practice id.
 
 **C. Switching.** Only 0145 steps 3 and 4. No work is added by this page.
