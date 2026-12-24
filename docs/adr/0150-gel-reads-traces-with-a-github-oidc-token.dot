@@ -1,0 +1,10 @@
+digraph g { rankdir=LR; bgcolor=white; pad=0.3; nodesep=0.4; ranksep=0.9; fontname=Helvetica; fontsize=20; labelloc=t;
+ label="How Trace watch proves itself to Flisk Traces: no way today, proposed with no key\n ";
+ node [shape=box style="rounded,filled" fillcolor=white color="#4a74c9" fontname=Helvetica fontsize=14 margin="0.18,0.1"]; edge [color="#7a7f87" fontname=Helvetica fontsize=12];
+ subgraph cluster_a { label="Today"; color="#d0d5dd"; fontsize=16;
+  p [label="A person signed in\nas a login in ADMIN_LOGINS"]; k [label="Or ADMIN_KEY\n(a secret a person pastes)" color="#c0392b"]; t1 [label="Traces\n/api/events, /api/groups"];
+  p -> t1 [label="session cookie"]; k -> t1 [label="Bearer"]; }
+ subgraph cluster_b { label="Proposed"; color="#d0d5dd"; fontsize=16;
+  g [label="gel, trace-watch.yml\non main, id-token: write" color="#2e8b57"]; gh [label="GitHub\nOIDC provider" color="#2e8b57"]; t2 [label="Traces\nGET /api/groups only" color="#2e8b57"];
+  g -> gh [label="1. token for\naudience traces.flisk.si"]; g -> t2 [label="2. Bearer token"]; t2 -> gh [label="3. public keys\n(cached 1 hour)" style=dashed]; }
+}
