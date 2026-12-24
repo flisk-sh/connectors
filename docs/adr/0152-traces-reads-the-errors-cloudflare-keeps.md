@@ -1,6 +1,6 @@
 # 0152. Traces reads the errors that Cloudflare already keeps
 
-Status: Proposed (2026-12-24). Waits for the owner. Nothing is built. Part of [.github ADR 0006](https://github.com/flisk-sh/.github/blob/main/docs/adr/0006-the-platform-course-finds-our-bugs.md). Next to [0149](0149-an-app-reports-errors-without-a-key.md) (products send) and [0150](0150-gel-reads-traces-with-a-github-oidc-token.md) (Trace watch reads).
+Status: Accepted (2026-12-24, by the owner). Part of [.github ADR 0006](https://github.com/flisk-sh/.github/blob/main/docs/adr/0006-the-platform-course-finds-our-bugs.md). Next to [0149](0149-an-app-reports-errors-without-a-key.md) (products send) and [0150](0150-gel-reads-traces-with-a-github-oidc-token.md) (Trace watch reads).
 
 ## In short
 
