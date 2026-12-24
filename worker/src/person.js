@@ -4,6 +4,7 @@ import { stopPod } from './fleet-cleanup.js';
 import { fleetReady } from './fleet-proof.js';
 import { claimLogin } from './github-id.js';
 import { json } from './http.js';
+import { MAIL_DOMAIN } from './mailbox-limits.js';
 import { personData } from './person-data.js';
 import * as jwt from './service-jwt.js';
 import { openGrant } from './vault.js';
@@ -36,13 +37,15 @@ async function read({ db, deps }, person) {
   await claimLogin(db, deps.fetch, person);
   const id = person.githubId;
   const mine = (sql) => rows(db.prepare(sql).bind(id));
-  const [grants, asked, computers, reviews, agents, calls] = await Promise.all([
+  const [grants, asked, computers, reviews, agents, calls, boxes, mails] = await Promise.all([
     mine('SELECT connector, status, updated, revoked_at FROM grants WHERE github_id = ? ORDER BY connector'),
     mine('SELECT app, connector, action, summary, created, status FROM pending WHERE github_id = ? ORDER BY created'),
     mine('SELECT id, url, created, until FROM fleet_pods WHERE github_id = ? ORDER BY created'),
     mine('SELECT repo, updated FROM auto_repos WHERE github_id = ? ORDER BY repo'),
     mine('SELECT id, client_name, connectors, created, last_used, revoked_at FROM agent_connections WHERE github_id = ? ORDER BY created'),
     mine('SELECT c.conn_id, c.at, c.connector, c.action, c.code FROM agent_calls c JOIN agent_connections a ON a.id = c.conn_id WHERE a.github_id = ? ORDER BY c.at'),
+    mine('SELECT address, task, created, closed_at, delete_after FROM mailboxes WHERE github_id = ? ORDER BY created'),
+    mine('SELECT m.address, m.received, m.sender, m.subject, m.body, m.size, m.note FROM mails m JOIN mailboxes b ON b.address = m.address WHERE b.github_id = ? ORDER BY m.id'),
   ]);
   return {
     connections: grants.map(({ connector, ...g }) => ({ to: titleOf(connector), ...g })),
@@ -52,6 +55,10 @@ async function read({ db, deps }, person) {
     agents: agents.map((a) => ({
       name: a.client_name, connectors: JSON.parse(a.connectors), created: iso(a.created), last_used: iso(a.last_used), disconnected: iso(a.revoked_at),
       calls: calls.filter((c) => c.conn_id === a.id).map(({ conn_id: _, at, ...c }) => ({ at: iso(at), ...c })),
+    })),
+    mailboxes: boxes.map(({ address, ...b }) => ({
+      ...b, address: `${address}@${MAIL_DOMAIN}`, created: iso(b.created), closed_at: iso(b.closed_at), delete_after: iso(b.delete_after),
+      mails: mails.filter((m) => m.address === address).map(({ address: _, received, ...m }) => ({ received: iso(received), ...m })),
     })),
     not_in_this_file: ['The access and keys you gave to Flisk.', 'The full text of each change you were asked about, because it can hold a key. The summary says what it was.'],
   };
@@ -104,8 +111,9 @@ async function remove(ctx, person) {
   const reviews = await db.prepare('SELECT 1 AS some FROM auto_repos WHERE github_id = ? LIMIT 1').bind(id).first();
 
   // 3. The rows.
-  const tables = ['grants', 'pending', 'fleet_pods', 'auto_repos'];
+  const tables = ['grants', 'pending', 'fleet_pods', 'auto_repos', 'mailboxes'];
   await db.batch([
+    db.prepare('DELETE FROM mails WHERE address IN (SELECT address FROM mailboxes WHERE github_id = ?)').bind(id),
     ...tables.map((t) => db.prepare(`DELETE FROM github_id_checked WHERE login IN (SELECT login FROM ${t} WHERE github_id = ?)`).bind(id)),
     db.prepare('DELETE FROM github_id_checked WHERE login = ?').bind(person.login),
     ...tables.map((t) => db.prepare(`DELETE FROM ${t} WHERE github_id = ?`).bind(id)),

@@ -15,6 +15,7 @@ const ROW_TIME = {
   pending: 'created',
   fleet_pods: "CAST(strftime('%s', created) AS INTEGER)",
   auto_repos: "CAST(strftime('%s', updated) AS INTEGER)",
+  mailboxes: 'created',
 };
 const TABLES = Object.keys(ROW_TIME);
 
@@ -34,6 +35,7 @@ WITH r (login, github_id, at) AS (
   UNION ALL SELECT login, github_id, CAST(strftime('%s', created) AS INTEGER) FROM fleet_pods
   UNION ALL SELECT login, github_id, CAST(strftime('%s', updated) AS INTEGER) FROM auto_repos
   UNION ALL SELECT login, github_id, created FROM agent_connections
+  UNION ALL SELECT login, github_id, created FROM mailboxes
 )
 SELECT r.login, MIN(r.at) AS oldest FROM r LEFT JOIN github_id_checked c ON c.login = r.login
 WHERE COALESCE(c.done, 0) = 0
