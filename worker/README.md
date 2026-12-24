@@ -58,7 +58,7 @@ Set with `bunx wrangler@4 secret put <NAME>`. Never commit them.
 - `APP_SECRETS`: JSON object `{"chat": "...", "account": "...", "build": "...", "code": "..."}`, one HMAC
   secret per app. It verifies the `fa1` app tokens. What each app may then do is in `src/app-policy.js` (ADR 0123): a
   scope or connector not listed there is refused (403), whatever the token asks for, except the reads a guest may run. A new app needs a secret and a row.
-- `FS1_KEY_<time>`: signs the calls to fleet and analytics (ADR 0129, 0134). flisk-sh/secrets makes and replaces it, never by hand.
+- `FS1_KEY_<time>`: signs the calls to fleet, analytics and ship (ADR 0129, 0134, 0130). flisk-sh/secrets makes and replaces it, never by hand.
   Without it the `fleet-computers` adapter answers 503 and the hourly cleanup does nothing.
 - `GEL_PROBE_KEY`: set by flisk-sh/secrets (`mcpProbeKeys`), never by hand. It lets GEL check `/mcp` (`src/probe-key.js`). Missing: the probe gets
   401 like any other unknown caller.
