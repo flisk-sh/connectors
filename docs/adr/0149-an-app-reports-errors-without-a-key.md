@@ -1,15 +1,15 @@
 # 0149. An app reports its errors to Flisk Traces without a key
 
-Status: Proposed (2026-12-24). A draft for the owner. No code is written. Part of [.github ADR 0006](https://github.com/flisk-sh/.github/pull/110) (connect the products to Traces first). Adds to [0132](0132-platform-acts-for-a-person.md); it does not change how one service acts for a person.
+Status: Accepted (2026-12-24, by the owner). Part of [.github ADR 0006](https://github.com/flisk-sh/.github/pull/110) (connect the products to Traces first). Adds to [0132](0132-platform-acts-for-a-person.md); it does not change how one service acts for a person.
 
 ## In short
 
 - Today a new app needs a key that a person makes and pastes in two Workers. So most apps were never connected.
-- Proposal: the app is named in its own Cloudflare binding to Traces. Cloudflare passes that name on and a caller cannot change it. There is no key to make, paste, replace or leak.
+- The app is named in its own Cloudflare binding to Traces. Cloudflare passes that name on and a caller cannot change it. There is no key to make, paste, replace or leak.
 - It covers one thing: writing an error row. Reading Traces stays as it is.
 - First four apps: Learn, Platform, Business and Ship.
 
-![Today a person pastes a key into the app and into Traces. Proposed: the app's wrangler.toml names it, and Cloudflare tells Traces who calls](0149-an-app-reports-errors-without-a-key.svg)
+![Today a person pastes a key into the app and into Traces. New: the app's wrangler.toml names it, and Cloudflare tells Traces who calls](0149-an-app-reports-errors-without-a-key.svg)
 
 ## Context
 
@@ -61,7 +61,7 @@ Checked on 2026-12-24:
 - **More rows.** The database is shared with jobs and is on the free plan. The limit for each app and the merging of repeats stay. The table had 389 rows in 14 days, so there is room; the count is taken again a week after the four apps are connected.
 - **An error message can quote what a person typed.** The client cleans it and cuts it short, and Traces cleans it again. Nothing from Traces goes into a public pull request under this ADR.
 
-## Order of work, after this is accepted
+## Order of work
 
 1. traces: `Intake`, with tests.
 2. gel: the shared client, with tests.
@@ -69,6 +69,6 @@ Checked on 2026-12-24:
 4. Prove it: one deliberate failure in each app, on a developer's computer, and then a look at the live table for the first real rows.
 5. The other services that Platform shows, then the eight older senders.
 
-## The owner decides
+## Decided by the owner
 
-Accept this, or keep keys. Nothing else is open.
+Accepted on 2026-12-24: apps name themselves in the binding, and no new Traces keys are made.
