@@ -25,6 +25,4 @@ jobs:
       - run: cd worker && bun install --frozen-lockfile --ignore-scripts && bun scripts/mail-rules.mjs
         env:
           MAIL_RULES_TOKEN: ${{ secrets.MAIL_RULES_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           MAILBOX_RULES: ${{ vars.MAILBOX_RULES }}
-          D1_DATABASE_ID: 50c2766b-df65-4cb8-b6c6-8f9c8957b0b9

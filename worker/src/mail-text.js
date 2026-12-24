@@ -21,7 +21,7 @@ export const oneLine = (s, max) => cut(String(s ?? '').replace(UNSAFE_SUMMARY_CH
 
 const entities = (s) => s.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,6});/gi, (all, e) => {
   if (e[0] !== '#') return NAMED[e.toLowerCase()] ?? all;
-  const code = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1));
+  const code = e[1].toLowerCase() === 'x' ? Number.parseInt(e.slice(2), 16) : Number(e.slice(1));
   return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : all;
 });
 

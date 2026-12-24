@@ -1,8 +1,9 @@
 // The job that keeps the mail rules (ADR 0147). The domain also has rules of its owner: they must survive everything.
 import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { harness } from './support.js';
 import { newAddress } from '../src/mailbox.js';
-import { ourAddress, plan, run } from '../scripts/mail-rules.mjs';
+import { DATABASE, ourAddress, plan, run } from '../scripts/mail-rules.mjs';
 
 const A = newAddress(), B = newAddress(), C = newAddress();
 const rule = (address, over = {}) => ({ id: `r-${address}`, matchers: [{ type: 'literal', field: 'to', value: `${address}@mail.flisk.si` }], actions: [{ type: 'worker', value: ['flisk-connectors'] }], ...over });
@@ -39,7 +40,7 @@ function cloudflare(h, rules) {
     calls.push(`${method} ${pathname.split('/').slice(-1)}`);
     expect(headers.authorization).toBe('Bearer test');
     const ok = (result) => Response.json({ success: true, result });
-    if (pathname.endsWith('/zones')) return ok([{ id: 'z' }]);
+    if (pathname.endsWith('/zones')) return ok([{ id: 'z', account: { id: 'a' } }]);
     if (pathname.endsWith('/query')) return ok([{ results: h.db.raw.query(data.sql).all(...data.params) }]);
     if (method === 'GET') return ok(rules.slice((searchParams.get('page') - 1) * 50, searchParams.get('page') * 50));
     if (method === 'POST') { rules.push({ id: `n${rules.length}`, ...data }); return ok({}); }
@@ -47,7 +48,7 @@ function cloudflare(h, rules) {
   };
   return { f, calls, rules };
 }
-const go = (h, cf, on, say = () => {}) => run({ token: 'test', account: 'a', database: 'd', on, f: cf.f, say });
+const go = (h, cf, on, say = () => {}) => run({ token: 'test', on, f: cf.f, say });
 
 test('switched on it fills the stock, a second run changes nothing, switched off it takes only its own rules away', async () => {
   const h = harness();
@@ -69,6 +70,10 @@ test('a refusal of Cloudflare ends the job with an error, and no address is kept
   const h = harness();
   const cf = cloudflare(h, []);
   const f = (url, init) => (init.method === 'POST' && url.endsWith('/rules') ? Response.json({ success: false, errors: [{ message: 'no permission' }] }, { status: 403 }) : cf.f(url, init));
-  await expect(run({ token: 'test', account: 'a', database: 'd', on: true, f, say: () => {} })).rejects.toThrow('no permission');
+  await expect(run({ token: 'test', on: true, f, say: () => {} })).rejects.toThrow('no permission');
   expect(h.db.raw.query('SELECT COUNT(*) AS n FROM mail_addresses').get().n).toBe(0);
+});
+
+test('the job writes to the database of the Worker', () => {
+  expect(readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8')).toContain(`database_id = "${DATABASE}"`);
 });

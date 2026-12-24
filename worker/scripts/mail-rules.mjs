@@ -32,29 +32,34 @@ export function plan(rules, rows, { stock = STOCK, max = MAX_RULES } = {}) {
   };
 }
 
-export async function run({ token, account, database, zoneName = 'flisk.si', on, f = fetch, address = newAddress, say = console.log }) {
+// The database of worker/wrangler.toml; a test keeps the two the same.
+export const DATABASE = '50c2766b-df65-4cb8-b6c6-8f9c8957b0b9';
+const ZONE = 'flisk.si';
+
+export async function run({ token, on, f = fetch, address = newAddress, say = console.log }) {
   const api = async (method, path, body) => {
     const res = await f(`https://api.cloudflare.com/client/v4${path}`, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data.success === false) throw new Error(`${method} ${path.split('?')[0]}: ${res.status} ${(data.errors ?? []).map((e) => e.message).join('; ')}`);
     return data;
   };
-  const sql = async (text, params = []) => (await api('POST', `/accounts/${account}/d1/database/${database}/query`, { sql: text, params })).result[0].results;
-  const zone = (await api('GET', `/zones?name=${zoneName}`)).result[0]?.id;
-  if (!zone) throw new Error(`the token does not see ${zoneName}`);
+  const sql = async (text, params = []) => (await api('POST', `/accounts/${encodeURIComponent(zone.account.id)}/d1/database/${DATABASE}/query`, { sql: text, params })).result[0].results;
+  const zone = (await api('GET', `/zones?name=${ZONE}`)).result[0];
+  if (!zone) throw new Error(`the token does not see ${ZONE}`);
+  const rulesPath = `/zones/${encodeURIComponent(zone.id)}/email/routing/rules`;
   const rules = [];
   for (let page = 1; ; page++) {
-    const got = (await api('GET', `/zones/${zone}/email/routing/rules?per_page=50&page=${page}`)).result;
+    const got = (await api('GET', `${rulesPath}?per_page=50&page=${page}`)).result;
     rules.push(...got);
     if (got.length < 50) break;
   }
   // The rules are read first: an address made or taken in between is then still known below.
   const rows = await sql(`SELECT a.address, a.used, EXISTS (SELECT 1 FROM mailboxes b WHERE b.address = a.address AND b.closed_at IS NULL AND b.delete_after > ?) AS open FROM mail_addresses a`, [Math.floor(Date.now() / 1000)]);
   const todo = plan(rules, rows, on ? {} : { stock: 0 });
-  const rule = async (a) => api('POST', `/zones/${zone}/email/routing/rules`, {
+  const rule = async (a) => api('POST', rulesPath, {
     name: 'task mailbox (connectors ADR 0147)', enabled: true, matchers: [{ type: 'literal', field: 'to', value: `${a}@${MAIL_DOMAIN}` }], actions: [{ type: 'worker', value: [MAIL_WORKER] }],
   });
-  for (const r of todo.drop) await api('DELETE', `/zones/${zone}/email/routing/rules/${r.id}`);
+  for (const r of todo.drop) await api('DELETE', `${rulesPath}/${encodeURIComponent(r.id)}`);
   // A free address that somebody took a moment ago is not forgotten.
   for (const a of todo.forget) await sql('DELETE FROM mail_addresses WHERE address = ? AND (used = 0 OR NOT EXISTS (SELECT 1 FROM mailboxes b WHERE b.address = mail_addresses.address AND b.closed_at IS NULL))', [a]);
   for (const a of todo.lost) await rule(a);
@@ -66,7 +71,7 @@ export async function run({ token, account, database, zoneName = 'flisk.si', on,
 }
 
 if (import.meta.main) {
-  const { MAIL_RULES_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account, MAILBOX_RULES: rules, D1_DATABASE_ID: database } = process.env;
+  const { MAIL_RULES_TOKEN: token, MAILBOX_RULES: rules } = process.env;
   if (!token) console.log('::notice::MAIL_RULES_TOKEN is not there yet (flisk-sh/secrets makes it). Nothing done.');
-  else await run({ token, account, database, on: rules === '1' });
+  else await run({ token, on: rules === '1' });
 }
