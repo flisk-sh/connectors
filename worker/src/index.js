@@ -4,6 +4,7 @@
 //   GET  /api/connections                    read        list connectors with this user's status
 //   POST /api/call                           any scope   run an action (read now; write/spend -> 202 pending)
 //   POST /api/pending/<id>/approve           approve     run a pending call once
+//   POST /api/pending/<id>/refuse            approve     say no to a pending call: it never runs (ADR 0156)
 //   GET  /agent/pending/<id>                 agent       what happened to a change this person's agent asked for (ADR 0154)
 //   POST /api/revoke-all                     manage      revoke every grant of this user
 //   POST /api/revoke                         manage      revoke one connector's grant: {connector}
@@ -26,7 +27,7 @@ import { createCatalog } from './catalog.js';
 import { listConnections } from './connections.js';
 import { VaultUnavailable, revokeAll, revokeOne, vaultKey } from './vault.js';
 import { appSecrets, authenticate, isBrowserCall, json, readJsonBody } from './http.js';
-import { approvePending, handleMcp, pendingOutcome, runCall } from './gateway.js';
+import { approvePending, handleMcp, pendingOutcome, refusePending, runCall } from './gateway.js';
 import { callback, clientDocument, startConnect } from './oauth.js';
 import { embedConnections, embedResponse } from './embed.js';
 import { githubAppWebhook } from './webhooks.js';
@@ -121,12 +122,12 @@ export async function handle(req, env, deps = {}) {
       return disconnectAgents(req, ctx, auth.claims);
     }
 
-    const approve = pathname.match(/^\/api\/pending\/([A-Za-z0-9_-]{1,64})\/approve$/);
-    if (approve) {
+    const answered = pathname.match(/^\/api\/pending\/([A-Za-z0-9_-]{1,64})\/(approve|refuse)$/);
+    if (answered) {
       if (req.method !== 'POST') return methodNotAllowed();
       const auth = await authenticate(req, env, d, 'approve');
       if (auth.response) return auth.response;
-      const out = await approvePending(ctx, auth.claims, approve[1]);
+      const out = await (answered[2] === 'refuse' ? refusePending : approvePending)(ctx, auth.claims, answered[1]);
       return json(out.status, out.body);
     }
 

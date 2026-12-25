@@ -1,4 +1,4 @@
-// The gateway: POST /api/call, POST /api/pending/<id>/approve, and POST /mcp (four tools).
+// The gateway: POST /api/call, POST /api/pending/<id>/approve or /refuse, and POST /mcp (four tools).
 // Every answer is wrapped as {"untrusted": true, "source": "<connector>", "data": ...} when it carries upstream data.
 // Read actions run now. Write and spend actions only create a pending row; a human-approved call runs them once.
 //
@@ -587,7 +587,7 @@ export async function runCall(ctx, claims, connector, action, args) {
   // An outside agent tells its person where to approve. Nothing runs until they do, and it expires after 10 minutes.
   if (claims.agent) {
     body.approve_at = 'https://account.flisk.si/waiting';
-    body.next = 'Nothing has run yet. Give the person the approve_at link: they have 10 minutes to approve it there. You get no message when they do: ask request_status with the pending id. If it expired, ask for the change again.';
+    body.next = 'Nothing has run yet. Give the person the approve_at link: they have 10 minutes to approve it there. You get no message when they do: ask request_status with the pending id. If it expired, ask for the change again. If they refused it, do not ask again unless they tell you to.';
   }
   return { status: 202, body };
 }
@@ -652,7 +652,7 @@ async function failPending(db, id, { status, body }) {
 
 /**
  * GET /agent/pending/<id> and the MCP tool request_status (ADR 0155): what happened to a change that this person's agent asked for (ADR 0154): waiting, running, done, failed
- * with the reason, or expired. Never the answer of the call.
+ * with the reason, refused by the person (ADR 0156), or expired. Never the answer of the call.
  */
 export async function pendingOutcome(ctx, claims, id) {
   const row = await ctx.db
@@ -666,14 +666,39 @@ export async function pendingOutcome(ctx, claims, id) {
   return { status: 200, body: { status: row.status, ...(row.status === 'failed' ? { reason: row.error } : {}) } };
 }
 
-// POST /api/pending/<id>/approve: runs the stored call once. Expired (>10 min) or used: 410.
-export async function approvePending(ctx, claims, id) {
-  const { db, catalog, deps } = ctx;
+// The row this app and person may answer, for approve and refuse alike: {row}, or {answer} with a 404 when it is not theirs.
+async function answerableRow({ db }, claims, id) {
   // A row belongs to the app that parked it: another app's approve token (same login) finds nothing.
   // The account page may also approve what an outside agent waits with (ADR 0128).
   const owner = claims.app === 'account' ? 'agent' : claims.app;
   const row = await db.prepare('SELECT * FROM pending WHERE id = ? AND login = ? AND app IN (?, ?)').bind(id, claims.login, claims.app, owner).first();
-  if (!row) return { status: 404, body: { error: 'not_found' } };
+  return row ? { row } : { answer: { status: 404, body: { error: 'not_found' } } };
+}
+
+// Takes a row out of 'waiting'. True for one caller only, so a change is approved once or refused, never both.
+async function leaveWaiting(db, row, status) {
+  const done = await db.prepare("UPDATE pending SET status = ? WHERE id = ? AND login = ? AND app = ? AND status = 'waiting'").bind(status, row.id, row.login, row.app).run();
+  return (done && done.meta ? done.meta.changes : (done && done.changes) || 0) === 1;
+}
+
+/**
+ * POST /api/pending/<id>/refuse: the person says no (ADR 0156). Nothing runs, and the change can never be approved afterwards.
+ * Refusing again answers the same. Expired (>10 min), or approved already: 410.
+ */
+export async function refusePending(ctx, claims, id) {
+  const { row, answer } = await answerableRow(ctx, claims, id);
+  if (answer) return answer;
+  if (row.status === 'waiting' && ctx.deps.now() - row.created <= PENDING_TTL_SECONDS) await leaveWaiting(ctx.db, row, 'refused');
+  // Read again: the other half of a double click may have refused it first.
+  const { status } = (await ctx.db.prepare('SELECT status FROM pending WHERE id = ?').bind(id).first()) ?? {};
+  return status === 'refused' ? { status: 200, body: { refused: true } } : { status: 410, body: { error: 'expired_or_used' } };
+}
+
+// POST /api/pending/<id>/approve: runs the stored call once. Expired (>10 min), used or refused: 410.
+export async function approvePending(ctx, claims, id) {
+  const { db, catalog, deps } = ctx;
+  const { row, answer } = await answerableRow(ctx, claims, id);
+  if (answer) return answer;
   const now = deps.now();
   if (row.status !== 'waiting' || now - row.created > PENDING_TTL_SECONDS) {
     if (row.status === 'waiting') {
@@ -682,12 +707,7 @@ export async function approvePending(ctx, claims, id) {
     return { status: 410, body: { error: 'expired_or_used' } };
   }
   // Single use: only the caller that flips waiting -> running runs the call.
-  const claimed = await db
-    .prepare("UPDATE pending SET status = 'running' WHERE id = ? AND login = ? AND app = ? AND status = 'waiting'")
-    .bind(id, claims.login, row.app)
-    .run();
-  const changed = claimed && claimed.meta ? claimed.meta.changes : (claimed && claimed.changes) || 0;
-  if (changed !== 1) return { status: 410, body: { error: 'expired_or_used' } };
+  if (!(await leaveWaiting(db, row, 'running'))) return { status: 410, body: { error: 'expired_or_used' } };
   const refuse = async (answer) => {
     await failPending(db, id, answer);
     return answer;
@@ -764,7 +784,7 @@ export const MCP_TOOLS = [
     name: 'request_status',
     title: 'Check a Request',
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    description: 'Says what happened to a write or spend action that an outside agent asked for with call: waiting (the person has not approved it yet), running, done, expired (not approved in 10 minutes), or failed with the reason. It does not return the answer of the action and cannot approve it. Wait at least 10 seconds before asking again.',
+    description: 'Says what happened to a write or spend action that an outside agent asked for with call: waiting (the person has not approved it yet), running, done, expired (not approved in 10 minutes), refused (the person said no, nothing ran: do not ask again unless they tell you to), or failed with the reason. It does not return the answer of the action and cannot approve it. Wait at least 10 seconds before asking again.',
     inputSchema: {
       type: 'object',
       properties: { id: { type: 'string', description: 'the pending id that call answered with' } },
