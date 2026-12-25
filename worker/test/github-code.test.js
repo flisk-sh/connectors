@@ -5,6 +5,7 @@ import { ENV, NOW, harness, appAuth, token } from './support.js';
 import { CATALOG } from '../src/catalog.generated.js';
 import { createCatalog } from '../src/catalog.js';
 import { cleanGithub } from '../src/github-access.js';
+import { codeCall } from '../src/github-code.js';
 import { sha256b64 } from '../src/agents.js';
 import { saveGrant } from '../src/vault.js';
 
@@ -359,5 +360,100 @@ describe('the sign-in is a registered app', () => {
     h.deps.fetch = () => Promise.reject(new Error('down'));
     expect((await post('/api/revoke', { connector: 'github' }, ['manage'])).status).toBe(200);
     expect((await h.db.prepare("SELECT grant_enc FROM grants WHERE connector = 'github'").first()).grant_enc).toBe(null);
+  });
+});
+
+describe('a slow GitHub', () => {
+  const ctx = (fetch, limits) => ({ fetch, token: 'ghu_0', env: ON, limits });
+  const stall = (when) => (url, init) => (when(new URL(url).pathname, init.method)
+    ? new Promise((_, no) => init.signal.addEventListener('abort', () => no(init.signal.reason)))
+    : g.fetch(url, init));
+  test('one that stalls before the branch moves saves nothing, and says so in time', async () => {
+    const slow = ctx(stall((path, method) => path.endsWith('/git/commits') && method === 'POST'), { prepareMs: 60, allMs: 500 });
+    await expect(codeCall('save_change', slow, change())).rejects.toMatchObject({ status: 504 });
+    expect(Object.keys(g.branches)).toEqual(['main']);
+  });
+  test('one that stalls at the pull request has saved the change, and the person gets the page that opens it', async () => {
+    const slow = ctx(stall((path) => path.endsWith('/pulls')), { prepareMs: 1000, allMs: 80 });
+    expect(await codeCall('save_change', slow, change())).toMatchObject({ saved: true, pullRequest: null });
+    expect(g.branches['flisk/new-price']).toBeDefined();
+  });
+});
+
+describe('signing out of Chat ends what Chat may use', () => {
+  const AGENTS = { ...ON, AGENTS_ENABLED: '1' };
+  const out = (body = {}, scopes = ['manage']) => post('/api/revoke', { connector: 'github', only: 'app', ...body }, scopes, AGENTS);
+  const agent = async (connectors = ['github'], expires = NOW + 90 * DAY) => {
+    const t = `fat_${'d'.padEnd(43, 'x')}`;
+    await h.db.prepare("INSERT INTO agent_connections (id, login, github_id, client_name, connectors, created) VALUES ('c', 'alice', 1, 'Claude', ?, ?)").bind(JSON.stringify(connectors), NOW).run();
+    await h.db.prepare("INSERT INTO agent_tokens (hash, kind, conn_id, expires) VALUES (?, 'access', 'c', ?), ('r', 'refresh', 'c', ?)").bind(await sha256b64(t), NOW + 3600, expires).run();
+    return async (name, args) => (await h.post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, { auth: `Bearer ${t}`, env: AGENTS })).text();
+  };
+  const status = async () => {
+    const r = await h.send(new Request('https://connectors.flisk.si/api/connections', { headers: { authorization: await appAuth(['read'], { exp: now + 60 }) } }), AGENTS);
+    return (await r.json()).connections.find((c) => c.name === 'github').status;
+  };
+  const kept = async () => (await h.db.prepare("SELECT grant_enc FROM grants WHERE connector = 'github'").first()).grant_enc !== null;
+
+  test('with no outside agent it ends the connection, at GitHub too', async () => {
+    expect((await out()).body).toEqual({ revoked: 1 });
+    expect(g.ended).toHaveLength(1);
+    expect(await kept()).toBe(false);
+  });
+
+  test.each([['has not ticked GitHub', ['weather'], undefined], ['is signed out', ['github'], NOW - 1]])('an agent that %s keeps nothing', async (_, ticked, expires) => {
+    await agent(ticked, expires);
+    expect((await out()).body).toEqual({ revoked: 1 });
+  });
+
+  test('an outside agent goes on, and Chat cannot use the connection, nor approve what waited, until the person connects again', async () => {
+    const mcp = await agent();
+    const { id } = (await act('save_change', change(), AGENTS)).body.pending;
+    expect((await out()).body).toEqual({ revoked: 0, closed: true });
+    expect((await out()).body).toEqual({ revoked: 0, closed: true });
+    expect((await h.db.prepare("SELECT closed_to FROM grants WHERE connector = 'github'").first()).closed_to).toBe('["chat"]');
+    expect(g.ended).toEqual([]);
+
+    const asked = g.calls.length;
+    expect((await act('list_files', { repo: REPO }, AGENTS)).body.error).toBe('not_connected');
+    expect((await act('save_change', change(), AGENTS)).body.error).toBe('not_connected');
+    expect((await approve(id)).body.error).toBe('not_connected');
+    expect(g.calls).toHaveLength(asked);
+    expect(await status()).toBe('not_connected');
+
+    expect(await mcp('call', { connector: 'github', action: 'get_issue', args: { repo: REPO, number: 1 } })).not.toContain('not_connected');
+    expect(await mcp('list_connections', {})).toMatch(/github.{0,120}connected/s);
+    expect(g.calls.length).toBeGreaterThan(asked);
+
+    await connect();
+    expect(await status()).toBe('connected');
+    expect((await act('list_files', { repo: REPO }, AGENTS)).status).toBe(200);
+  });
+
+  test('a renewed key stays closed to Chat', async () => {
+    const mcp = await agent();
+    await connect({ expires: NOW - 1 });
+    await out();
+    await mcp('call', { connector: 'github', action: 'get_issue', args: { repo: REPO, number: 1 } });
+    expect(g.tokenCalls).toHaveLength(1);
+    expect(await status()).toBe('not_connected');
+  });
+
+  test('once the last agent is gone, the hourly cleanup ends it at GitHub', async () => {
+    await agent();
+    await out();
+    const clean = () => cleanGithub({ env: AGENTS, db: h.db, deps: h.deps, catalog: h.deps.catalog });
+    await clean();
+    expect(await kept()).toBe(true);
+    await h.db.prepare("UPDATE agent_connections SET revoked_at = ? WHERE id = 'c'").bind(NOW).run();
+    await clean();
+    expect([await kept(), g.ended.length]).toEqual([false, 1]);
+  });
+
+  test('without "only" it still ends for everybody, an unknown "only" is refused, and it needs the right to manage', async () => {
+    await agent();
+    expect((await out({ only: 'chat' })).status).toBe(400);
+    expect((await out({}, ['read'])).status).toBe(403);
+    expect((await out({ only: undefined })).body).toEqual({ revoked: 1 });
   });
 });

@@ -27,7 +27,7 @@ This part is built and switched off ([ADR 0160](docs/adr/0160-github-for-chosen-
 
 **What is kept:**
 
-- the key GitHub gives us for the repositories you chose, encrypted. It ends 30 days after you connected at the latest, or at once when you disconnect. We then delete it and end it at GitHub too;
+- the key GitHub gives us for the repositories you chose, encrypted. It ends 30 days after you connected at the latest, or at once when you disconnect or sign out of Chat. We then delete it and end it at GitHub too. If an outside agent that you connected reads GitHub for you, signing out of Chat ends it for Chat only, and the agent goes on until you disconnect it;
 - the new text of the files in a change, while it waits for your answer. It is deleted when you save it, when you say no, or within about 75 minutes when you do not answer;
 - one line about each change: the repository, the branch, the title, the names of the files and the time.
 

@@ -170,7 +170,7 @@ export function platformEnvOf(desc, env) {
 // read at (null for user-key). Throws ConnectionError.
 async function userToken(ctx, desc, login, opts = {}) {
   if (desc.kind === 'oauth') return readToken(ctx, desc, login, opts);
-  const loaded = await loadGrant(ctx.db, ctx.env, login, desc.name, ctx.githubId);
+  const loaded = await loadGrant(ctx.db, ctx.env, login, desc.name, ctx.githubId, ctx.app);
   if (!loaded || !loaded.grant) throw new ConnectionError('not_connected');
   if (loaded.row.status === 'needs_reconnect') throw new ConnectionError('needs_reconnect');
   return { access: loaded.grant.access, version: null };
@@ -180,7 +180,7 @@ async function userToken(ctx, desc, login, opts = {}) {
 // never refreshes a token: a write or spend asks for approval only when the approved run can get past this point.
 async function connectionRefusal(ctx, desc, cap, login) {
   if (!usesUserToken(desc) || cap.needsToken === false) return null;
-  const loaded = await loadGrant(ctx.db, ctx.env, login, desc.name, ctx.githubId);
+  const loaded = await loadGrant(ctx.db, ctx.env, login, desc.name, ctx.githubId, ctx.app);
   if (!loaded || !loaded.grant) return 'not_connected';
   if (loaded.row.status === 'needs_reconnect') return 'needs_reconnect';
   return null;
@@ -517,7 +517,7 @@ const notTicked = (desc, env) => ({
 // The one path for every action, used by /api/call and by the MCP "call" tool.
 // claims: {login, app, scopes, githubId?}. Returns {status, body}.
 export async function runCall(ctx, claims, connector, action, args) {
-  ctx = { ...ctx, githubId: claims.githubId };
+  ctx = { ...ctx, githubId: claims.githubId, app: claims.app };
   const { catalog, db, env, deps } = ctx;
   const desc = catalog.get(connector);
   if (!desc) return { status: 404, body: { error: 'unknown_connector' } };
@@ -739,8 +739,8 @@ export async function approvePending(ctx, claims, id) {
     return refuse({ status: 501, body: { error: 'not wired yet' } });
   }
   try {
-    // The call runs for the person who parked it: a grant stored for another GitHub id is not used.
-    const out = await execute({ ...ctx, githubId: row.github_id }, desc, cap, row.login, JSON.parse(row.args_json));
+    // The call runs for the person and the app that parked it: a grant of another GitHub id, or closed to that app since, is not used.
+    const out = await execute({ ...ctx, githubId: row.github_id, app: row.app }, desc, cap, row.login, JSON.parse(row.args_json));
     if (out.status !== 200) return refuse(out);
     await db.prepare("UPDATE pending SET status = 'done' WHERE id = ?").bind(id).run();
     return out;
@@ -810,7 +810,7 @@ const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: isValidRpcId(id) 
 async function toolCall(ctx, claims, name, args) {
   const { catalog } = ctx;
   if (name === 'list_connections') {
-    const all = await listConnections(ctx.db, claims.login, catalog, { anon: claims.anon, env: ctx.env, githubId: claims.githubId });
+    const all = await listConnections(ctx.db, claims.login, catalog, { anon: claims.anon, env: ctx.env, githubId: claims.githubId, app: claims.app });
     const about = (c) => ({ ...c, ...(typeof catalog.get(c.name).about === 'string' ? { about: catalog.get(c.name).about } : {}) });
     return { status: 200, body: { connections: (claims.agent ? all.filter((c) => claims.connectors.includes(c.name)) : all).map(about) } };
   }

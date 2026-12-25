@@ -9,6 +9,9 @@ import { UNSAFE_SUMMARY_CHARS } from './unsafe-chars.js';
 
 const API = 'https://api.github.com';
 const TIMEOUT_MS = 8000;
+// Chat waits 60 seconds for a save (its ADR 0028). Everything before the branch moves has to be done in the first of these, and the pull
+// request may take what is left of the second: a slow GitHub then ends in "nothing was saved", and not in a change nobody was told about.
+const SAVE_LIMITS = { prepareMs: 28_000, allMs: 42_000 };
 
 export const FILES_LISTED = 5000;
 export const READ_BYTES = 256 * 1024;
@@ -130,7 +133,7 @@ async function gh(ctx, path, { method = 'GET', body, raw = false } = {}) {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       redirect: 'manual',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: ctx.until ? AbortSignal.any([ctx.until, AbortSignal.timeout(TIMEOUT_MS)]) : AbortSignal.timeout(TIMEOUT_MS),
     });
     const data = !res.ok ? null : raw ? new Uint8Array(await res.arrayBuffer()) : await res.json();
     if (res.status === 401) throw fail(401, 'GitHub refused the sign-in');
@@ -319,7 +322,10 @@ async function openPull(ctx, change, into) {
   return made.ok ? { number: made.data.number, url: ghUrl(made.data.html_url), isNew: true } : null;
 }
 
-async function saveChange(ctx, args) {
+async function saveChange(given, args) {
+  const limits = given.limits ?? SAVE_LIMITS;
+  const all = AbortSignal.timeout(limits.allMs);
+  const ctx = { ...given, until: AbortSignal.timeout(limits.prepareMs) };
   const change = saveArgs(args);
   const { repo, branch, base } = change;
   const { info, head, tree, byPath } = await ready(ctx, change);
@@ -336,14 +342,15 @@ async function saveChange(ctx, args) {
   if (!c.ok) throw unexpected(c, 'the commit');
   const commit = c.data.sha;
   // Until here nothing is visible in the repository. force: false, so GitHub refuses when somebody saved in between.
+  // This one call has its own 8 seconds: cut short, nobody would know whether it happened.
   const moved = head
-    ? await gh(ctx, `/repos/${repo}/git/refs/heads/${branch}`, { method: 'PATCH', body: { sha: commit, force: false } })
-    : await gh(ctx, `/repos/${repo}/git/refs`, { method: 'POST', body: { ref: `refs/heads/${branch}`, sha: commit } });
+    ? await gh(given, `/repos/${repo}/git/refs/heads/${branch}`, { method: 'PATCH', body: { sha: commit, force: false } })
+    : await gh(given, `/repos/${repo}/git/refs`, { method: 'POST', body: { ref: `refs/heads/${branch}`, sha: commit } });
   if (moved.status === 422 || moved.status === 409) throw fail(409, `${branch} could not be saved: it changed in the meantime, or a rule of the repository refuses it. Nothing was saved`);
   if (moved.status === 403 || moved.status === 404) throw fail(403, `GitHub refused to save to ${repo}. Nothing was saved`);
   if (!moved.ok) throw unexpected(moved, 'the branch');
   // The change is saved. A pull request that cannot be opened now must not read as a failed save: the person gets the page that opens it.
-  const pull = await openPull(ctx, change, info.default_branch).catch(() => null);
+  const pull = await openPull({ ...given, until: all }, change, info.default_branch).catch(() => null);
   return {
     saved: true, repo, branch, commit, commitUrl: `https://github.com/${repo}/commit/${commit}`,
     pullRequest: pull,

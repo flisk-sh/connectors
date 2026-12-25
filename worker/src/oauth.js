@@ -297,7 +297,7 @@ export async function callback(req, ctx, desc) {
 // (or when force is set). `rejected` is the {access, version} an upstream just refused: the retry after a 401.
 export async function readToken(ctx, desc, login, { force = false, rejected = null } = {}) {
   const { db, env, deps } = ctx;
-  const loaded = await loadGrant(db, env, login, desc.name, ctx.githubId);
+  const loaded = await loadGrant(db, env, login, desc.name, ctx.githubId, ctx.app);
   if (!loaded || !loaded.grant) throw new ConnectionError('not_connected');
   if (loaded.row.status === 'needs_reconnect') throw new ConnectionError('needs_reconnect');
   const now = deps.now();
