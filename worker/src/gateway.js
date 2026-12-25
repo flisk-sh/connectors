@@ -1,4 +1,4 @@
-// The gateway: POST /api/call, POST /api/pending/<id>/approve, and POST /mcp (three tools).
+// The gateway: POST /api/call, POST /api/pending/<id>/approve, and POST /mcp (four tools).
 // Every answer is wrapped as {"untrusted": true, "source": "<connector>", "data": ...} when it carries upstream data.
 // Read actions run now. Write and spend actions only create a pending row; a human-approved call runs them once.
 //
@@ -15,7 +15,7 @@ import { ConnectionError, readToken } from './oauth.js';
 import { runTool, toolFailure, withDeadline } from './upstream.js';
 import { listConnections } from './connections.js';
 import { wroteRow } from './github-id.js';
-import { publicCapabilities } from './catalog.js';
+import { connectorEnabled, platformConfigured, publicCapabilities } from './catalog.js';
 import { json, MAX_REQUEST_BYTES, NO_STORE, SIGN_IN, readCappedText, readJsonBody } from './http.js';
 import { loadGrant, markNeedsReconnect, vaultKey } from './vault.js';
 import { ADAPTERS } from './adapters.generated.js';
@@ -502,6 +502,16 @@ function rateLimitFor(ctx, claims, connector) {
   return null;
 }
 
+// An outside agent asked for a connector its person did not tick (ADR 0128). The agent cannot change that, so it is told who can, and how.
+// One that is switched off is not on the consent page, so nobody is sent there for it.
+const notTicked = (desc, env) => ({
+  status: 403,
+  body: {
+    error: 'not_ticked',
+    message: !connectorEnabled(desc, env) || !platformConfigured(desc, env) ? `${desc.title || desc.name} is not available in Flisk now, and the person cannot turn it on` : `the person has not allowed this agent to use ${desc.title || desc.name}. Ask them to disconnect Flisk in the settings of the app this agent runs in, connect it again, and tick ${desc.title || desc.name} on the page that opens. They see what is allowed now at https://account.flisk.si`,
+  },
+});
+
 // The one path for every action, used by /api/call and by the MCP "call" tool.
 // claims: {login, app, scopes, githubId?}. Returns {status, body}.
 export async function runCall(ctx, claims, connector, action, args) {
@@ -513,7 +523,7 @@ export async function runCall(ctx, claims, connector, action, args) {
   if (!cap) return { status: 404, body: { error: 'unknown_action' } };
   if (claims.anon && !guestMayRun(desc, cap)) return { status: 403, body: SIGN_IN };
   // An outside agent gets only the connectors its person ticked (ADR 0128).
-  if (claims.agent && !claims.connectors.includes(connector)) return { status: 403, body: { error: 'not_ticked' } };
+  if (claims.agent && !claims.connectors.includes(connector)) return notTicked(desc, ctx.env);
   // Other people's data needs its own tick (ADR 0134).
   if (claims.agent && cap.othersData === true && !claims.connectors.includes(`${connector}:others`)) return { status: 403, body: { error: 'not_ticked', message: 'the person has not ticked this data for the agent' } };
   const openRead = isListedApp(deps, claims.app) && guestMayRun(desc, cap);
@@ -575,7 +585,10 @@ export async function runCall(ctx, claims, connector, action, args) {
   await insertPending(db, [id, claims.login, claims.app, connector, action, argsJson, argsHash, deps.now()], summary, claims.githubId ?? null);
   const body = { pending: { id, connector, action, args: stored, summary } };
   // An outside agent tells its person where to approve. Nothing runs until they do, and it expires after 10 minutes.
-  if (claims.agent) body.approve_at = 'https://account.flisk.si/waiting';
+  if (claims.agent) {
+    body.approve_at = 'https://account.flisk.si/waiting';
+    body.next = 'Nothing has run yet. Give the person the approve_at link: they have 10 minutes to approve it there. You get no message when they do: ask request_status with the pending id. If it expired, ask for the change again.';
+  }
   return { status: 202, body };
 }
 
@@ -638,7 +651,7 @@ async function failPending(db, id, { status, body }) {
 }
 
 /**
- * GET /agent/pending/<id>: what happened to a change that this person's agent asked for (ADR 0154): waiting, running, done, failed
+ * GET /agent/pending/<id> and the MCP tool request_status (ADR 0155): what happened to a change that this person's agent asked for (ADR 0154): waiting, running, done, failed
  * with the reason, or expired. Never the answer of the call.
  */
 export async function pendingOutcome(ctx, claims, id) {
@@ -709,14 +722,14 @@ export async function approvePending(ctx, claims, id) {
   }
 }
 
-// ---- MCP endpoint: exactly three tools ----
+// ---- MCP endpoint: exactly four tools ----
 
 export const MCP_TOOLS = [
   {
     name: 'list_connections',
     title: "List Connectors",
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-    description: 'Lists every connector with its kind, title, status and number of actions for this user.',
+    description: 'Lists every connector with its kind, title, status and number of actions for this user. An outside agent sees only the ones its person ticked: another one, such as ship (puts an app online), has to be ticked first, and describe says how.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -734,7 +747,7 @@ export const MCP_TOOLS = [
   {
     name: 'call',
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-    description: 'Runs one action of a connector. Read actions answer now; write and spend actions answer 202 with a pending id.',
+    description: 'Runs one action of a connector. Read actions answer now; write and spend actions answer 202 with a pending id and run only after the person approved them.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -743,6 +756,18 @@ export const MCP_TOOLS = [
         args: { type: 'object' },
       },
       required: ['connector', 'action'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'request_status',
+    title: 'Check a Request',
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description: 'Says what happened to a write or spend action that an outside agent asked for with call: waiting (the person has not approved it yet), running, done, expired (not approved in 10 minutes), or failed with the reason. It does not return the answer of the action and cannot approve it. Wait at least 10 seconds before asking again.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string', description: 'the pending id that call answered with' } },
+      required: ['id'],
       additionalProperties: false,
     },
   },
@@ -756,12 +781,13 @@ async function toolCall(ctx, claims, name, args) {
   const { catalog } = ctx;
   if (name === 'list_connections') {
     const all = await listConnections(ctx.db, claims.login, catalog, { anon: claims.anon, env: ctx.env, githubId: claims.githubId });
-    return { status: 200, body: { connections: claims.agent ? all.filter((c) => claims.connectors.includes(c.name)) : all } };
+    const about = (c) => ({ ...c, ...(typeof catalog.get(c.name).about === 'string' ? { about: catalog.get(c.name).about } : {}) });
+    return { status: 200, body: { connections: (claims.agent ? all.filter((c) => claims.connectors.includes(c.name)) : all).map(about) } };
   }
   if (name === 'describe') {
     const desc = catalog.get(args.connector);
     if (!desc) return { status: 404, body: { error: 'unknown_connector' } };
-    if (claims.agent && !claims.connectors.includes(args.connector)) return { status: 403, body: { error: 'not_ticked' } };
+    if (claims.agent && !claims.connectors.includes(args.connector)) return notTicked(desc, ctx.env);
     if (claims.anon && desc.kind !== 'none') return { status: 403, body: SIGN_IN };
     return {
       status: 200,
@@ -782,6 +808,11 @@ async function toolCall(ctx, claims, name, args) {
           })),
       },
     };
+  }
+  if (name === 'request_status') {
+    // Only outside agents have changes that somebody else approves (ADR 0155). An app of ours approves its own and gets the answer.
+    if (!claims.agent) return { status: 403, body: { error: 'agents_only' } };
+    return typeof args.id === 'string' ? pendingOutcome(ctx, claims, args.id) : { status: 400, body: { error: 'args', message: 'id must be the pending id that call answered with' } };
   }
   return runCall(ctx, claims, args.connector, args.action, args.args);
 }
@@ -826,12 +857,14 @@ async function oneMessage(ctx, claims, msg) {
     if (typeof name !== 'string' || name === '') return rpcError(id, -32602, 'missing tool name');
     if (!MCP_TOOLS.some((t) => t.name === name)) return rpcError(id, -32602, 'unknown tool');
     const args = isPlainObject(params.arguments) ? params.arguments : {};
+    // Waiting for a yes must not use up the calls for real work (ADR 0154), so request_status is neither counted nor recorded.
+    const counted = claims.agent && name !== 'request_status';
     // An outside agent has a daily limit, and each call leaves one row: connector, action, result code (never args or answers).
-    if (claims.agent && (await overDailyLimit(ctx, claims.agent))) {
+    if (counted && (await overDailyLimit(ctx, claims.agent))) {
       return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify({ error: 'daily_limit' }) }], isError: true } };
     }
     const out = await toolCall(ctx, claims, name, args);
-    if (claims.agent) {
+    if (counted) {
       const target = name === 'call' || name === 'describe' ? String(args.connector ?? '') : '';
       await recordCall(ctx, claims.agent, target || '-', name === 'call' ? String(args.action ?? '') : name, out.status);
     }

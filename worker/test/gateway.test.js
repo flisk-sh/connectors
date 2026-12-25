@@ -148,12 +148,12 @@ describe('write -> pending -> approve', () => {
 });
 
 describe('MCP endpoint', () => {
-  test('tools/list returns exactly the three tools', async () => {
+  test('tools/list returns exactly the four tools', async () => {
     const h = harness({ fetch: createUpstream().fetch });
     const res = await h.post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' }, { auth: await appAuth(['read']) });
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.result.tools.map((t) => t.name)).toEqual(['list_connections', 'describe', 'call']);
+    expect(body.result.tools.map((t) => t.name)).toEqual(['list_connections', 'describe', 'call', 'request_status']);
   });
 
   test('initialize, notifications and unknown methods follow JSON-RPC', async () => {
@@ -409,4 +409,14 @@ describe('rate limit on keyless connectors (ADR 0107)', () => {
     for (let i = 0; i < 30; i += 1) expect((await call('203.0.113.2', bad)).status).toBe(200);
     expect((await call('203.0.113.2', bad)).status).toBe(429);
   });
+});
+
+test('list_connections says what a connector is for, when its catalog file has an about line', async () => {
+  const { CATALOG } = await import('../src/catalog.generated.js');
+  const { createCatalog } = await import('../src/catalog.js');
+  const h = harness({ catalog: createCatalog({ ship: CATALOG.ship, maps: CATALOG.maps }) });
+  const res = await h.post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_connections', arguments: {} } }, { auth: await appAuth(['read']) });
+  const { connections } = JSON.parse((await res.json()).result.content[0].text);
+  expect(connections.find((c) => c.name === 'ship').about).toContain('online');
+  expect(connections.find((c) => c.name === 'maps')).not.toHaveProperty('about');
 });

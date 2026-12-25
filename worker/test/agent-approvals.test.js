@@ -130,6 +130,45 @@ describe('the agent learns what happened to its change (ADR 0154)', () => {
     expect((await outcome(slow, agentToken, other)).body).toEqual({ status: 'failed', reason: expect.stringContaining('may have happened') });
   });
 
+  // The MCP tool (ADR 0155): the same answers, for agents such as Claude that can only use tools.
+  const status = async (h, t, id) => {
+    const { result } = await (await h.send(new Request('https://connectors.flisk.si/mcp', { method: 'POST', headers: { authorization: t.startsWith('App ') ? t : `Bearer ${t}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'request_status', arguments: { id } } }) }), ON)).json();
+    return { ...JSON.parse(result.content[0].text), isError: result.isError };
+  };
+
+  test('request_status says the same: waiting, done, failed with the reason, expired', async () => {
+    const { h, t } = await world();
+    const [first, second, third] = [await park(h, t), await park(h, t), await park(h, t)];
+    expect(await status(h, t, first)).toEqual({ status: 'waiting', isError: false });
+    await approve(h, first);
+    expect(await status(h, t, first)).toEqual({ status: 'done', isError: false });
+    await h.db.prepare('UPDATE pending SET created = created - 601 WHERE id = ?').bind(third).run();
+    expect((await status(h, t, third)).status).toBe('expired');
+    await h.db.prepare('DELETE FROM grants').run();
+    await approve(h, second);
+    expect(await status(h, t, second)).toEqual({ status: 'failed', reason: expect.any(String), isError: false });
+  });
+
+  test('request_status hides the changes of others, refuses an app and a missing id', async () => {
+    const { h, t } = await world();
+    const id = await park(h, t);
+    expect((await status(h, await agent(h, 'conn-bob', 'bob'), id)).error).toBe('not_found');
+    const fewer = await agent(h, 'conn-2');
+    await h.db.prepare("UPDATE agent_connections SET connectors = '[\"maps\"]' WHERE id = 'conn-2'").run();
+    expect((await status(h, fewer, id)).error).toBe('not_found');
+    expect((await status(h, await chat(['read']), id)).error).toBe('agents_only');
+    expect((await status(h, t, undefined)).error).toBe('args');
+  });
+
+  test('request_status uses none of the calls of the day', async () => {
+    const { h, t } = await world();
+    const id = await park(h, t);
+    const count = async () => (await h.db.prepare('SELECT count(*) AS n FROM agent_calls').first()).n;
+    const before = await count();
+    await status(h, t, id);
+    expect(await count()).toBe(before);
+  });
+
   test('looking uses none of the calls of the day', async () => {
     const { h, t } = await world();
     const id = await park(h, t);
