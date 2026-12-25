@@ -45,7 +45,8 @@ function middle(a, b, budget) {
  * @param {{ left: number }} [budget] shared by the files of one change
  * @returns {{ added: number, removed: number, patch: string }}
  */
-export function lineDiff(before, after, budget = { left: CELL_BUDGET }) {
+export function lineDiff(before, after, budget) {
+  const cells = budget ?? { left: CELL_BUDGET };
   const a = linesOf(before);
   const b = linesOf(after);
   let head = 0;
@@ -54,7 +55,7 @@ export function lineDiff(before, after, budget = { left: CELL_BUDGET }) {
   while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
   const ops = [
     ...a.slice(0, head).map((l) => [' ', l]),
-    ...middle(a.slice(head, a.length - tail), b.slice(head, b.length - tail), budget),
+    ...middle(a.slice(head, a.length - tail), b.slice(head, b.length - tail), cells),
     ...a.slice(a.length - tail).map((l) => [' ', l]),
   ];
 

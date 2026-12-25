@@ -54,7 +54,7 @@ In an organisation, an owner of it may have to agree first. Chat then says that 
 ## What the owner has to do
 
 - Register the app at GitHub, with the rights above and expiring keys left on.
-- Put its id and secret where flisk-sh/secrets keeps such keys. Nobody pastes them into a chat.
+- Copy its id and secret from GitHub straight into the settings of the connectors Worker at Cloudflare. Nobody pastes them into a chat, a file or a pull request.
 
 ## Options
 
