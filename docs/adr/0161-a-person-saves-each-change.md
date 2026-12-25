@@ -1,6 +1,6 @@
 # 0161. A person saves each change to their code
 
-Status: Proposed (2026-12-25). Nothing here is built. Applies [0005](0005-write-and-spend-need-approval.md) and [0156](0156-a-person-can-refuse-a-change.md) to code. Needed by [0159](0159-chat-works-on-a-projects-code.md).
+Status: Accepted (2026-12-25, by the owner). Nothing here is built. Applies [0005](0005-write-and-spend-need-approval.md) and [0156](0156-a-person-can-refuse-a-change.md) to code. Needed by [0159](0159-chat-works-on-a-projects-code.md).
 
 ## In short
 
@@ -56,7 +56,9 @@ Flisk Code asks before each change and command, or not at all in Autopilot. Ther
 - After 10 minutes the card expires. Chat keeps the prepared change in the page and can ask again.
 - The rules of point 3 have a test each, run against the action itself and not only against Chat.
 
-## For the owner to decide
+## Decided by the owner
 
-1. **Is a pull request right, or should Chat push to the main branch?** Recommended: a pull request.
-2. **One yes for each change, or one for a task?** Recommended: each change, at first.
+Both as recommended (2026-12-25):
+
+1. A change becomes a pull request. Chat never pushes to the main branch.
+2. One yes for each change, not one for a whole task.

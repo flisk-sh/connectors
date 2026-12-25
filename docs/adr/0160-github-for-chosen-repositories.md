@@ -1,6 +1,6 @@
 # 0160. GitHub for the repositories a person chooses
 
-Status: Proposed (2026-12-25). Nothing here is built. This is a new access right, so it starts only after the owner accepts it. It changes the sign-in of the `github` connector in [0102](0102-migrate-github.md). Needed by [0159](0159-chat-works-on-a-projects-code.md).
+Status: Accepted (2026-12-25, by the owner). Nothing here is built. This is a new access right. It changes the sign-in of the `github` connector in [0102](0102-migrate-github.md). Needed by [0159](0159-chat-works-on-a-projects-code.md).
 
 ## In short
 
