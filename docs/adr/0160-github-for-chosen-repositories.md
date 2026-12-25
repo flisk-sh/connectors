@@ -41,7 +41,7 @@ GitHub has two kinds of app ([comparison](https://docs.github.com/en/apps/oauth-
 4. **The key lives in the vault** ([0007](0007-vault-and-refresh.md)), which already renews keys. **It ends 30 days after the person connected**, used or not, as Chat's own key does today. Then they connect again. No action returns it. `git_credential` is removed when chat no longer needs it.
 5. **A computer gets a copy of the code, not a key.** connectors reads the repository and puts the files there. In the Chat of a project this holds from the day that `save_change` works (step 3 of 0159): Chat then puts no GitHub key on the computer, also not its old one. Otherwise the model could push by itself, and the yes of 0161 would mean nothing.
 6. **Before each write connectors asks GitHub again** whether this person can write to this repository. The repository that Platform names is never proof.
-7. **Ending it.** Disconnecting on `account.flisk.si`, signing out of Chat, or the 30 days delete the key here and end it at GitHub. Removing the app on GitHub has the same effect at the next call.
+7. **Ending it.** Disconnecting on `account.flisk.si`, signing out of Chat, or the 30 days delete the key here and end it at GitHub. Signing out of Chat ends no other connection (0128). GitHub is the exception, because this key can write; an outside agent that reads GitHub for the person then needs the connection made again. Removing the app on GitHub has the same effect at the next call.
 
 ## What the person sees
 
