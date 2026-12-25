@@ -1,5 +1,6 @@
 // OAuth connectors (kind "oauth"): the user approves once on the provider's page.
-// Public PKCE client (S256), no client secret anywhere. Everything provider-specific is in the
+// Public PKCE client (S256), no client secret. One exception: a connector whose oauth block names an "app" (github, ADR 0160) is a
+// registered app, and its id and secret are the Worker's <app>_CLIENT_ID and <app>_CLIENT_SECRET. Everything provider-specific is in the
 // connector's own JSON file (its "oauth" and "mcp" blocks); this module has no per-connector code.
 //
 //   POST /connect/<name>/start      form t=<fa1 token, scope manage>, return=<https URL on *.flisk.si>
@@ -38,6 +39,15 @@ export async function pkce() {
   return { verifier, challenge };
 }
 
+/** The client this service is at the provider: {id}, with a secret for a registered app. Null while that app is not set up here. */
+export function appClient(desc, env) {
+  const app = desc.oauth.app;
+  if (!app) return { id: desc.oauth.client };
+  const id = env?.[`${app}_CLIENT_ID`];
+  const secret = env?.[`${app}_CLIENT_SECRET`];
+  return typeof id === 'string' && id && typeof secret === 'string' && secret ? { id, secret } : null;
+}
+
 // The OAuth client metadata document (its client_id IS its own URL). Public data only.
 export function clientDocument(desc) {
   return {
@@ -52,12 +62,13 @@ export function clientDocument(desc) {
   };
 }
 
-export function authorizeUrl(desc, { state, challenge }) {
+export function authorizeUrl(desc, { state, challenge, env }) {
   const u = new URL(desc.oauth.authorize);
-  u.searchParams.set('client_id', desc.oauth.client);
+  u.searchParams.set('client_id', appClient(desc, env).id);
   u.searchParams.set('redirect_uri', desc.oauth.redirect);
   u.searchParams.set('response_type', 'code');
-  u.searchParams.set('scope', desc.oauth.scope);
+  // A GitHub App has rights, not scopes: they are set where the app is registered.
+  if (!desc.oauth.app) u.searchParams.set('scope', desc.oauth.scope);
   u.searchParams.set('state', state);
   u.searchParams.set('code_challenge', challenge);
   u.searchParams.set('code_challenge_method', 'S256');
@@ -82,7 +93,7 @@ export function safeReturnUrl(raw) {
 // Bounded like the adapters' upstream calls: a token endpoint that never answers must not hang the request. Past it the caller gets a 504 and the stored grant is left as it was.
 export const TOKEN_TIMEOUT_MS = 5000;
 
-// Token endpoint call. Public client: only the PKCE verifier (or the refresh token) is sent, never a secret.
+// Token endpoint call. Only the PKCE verifier (or the refresh token) is sent, and the secret of a registered app.
 // A token endpoint that does not answer within timeoutMs throws a 504 (the caller leaves the grant unchanged); any other
 // failure is null, as before.
 async function tokenCall(desc, fetchImpl, body, { timeoutMs = TOKEN_TIMEOUT_MS } = {}) {
@@ -122,20 +133,31 @@ async function tokenCall(desc, fetchImpl, body, { timeoutMs = TOKEN_TIMEOUT_MS }
 // The stored expiry: an epoch-seconds number when the provider said how long the token lives, else null.
 const expiryOf = (now, tokens) => (tokens.expires_in == null ? null : now + tokens.expires_in);
 
-export function exchangeCode(desc, { fetchImpl, code, verifier, timeoutMs }) {
+export function exchangeCode(desc, { fetchImpl, code, verifier, timeoutMs, env }) {
+  const client = appClient(desc, env);
   const body = new URLSearchParams({
     grant_type: 'authorization_code',
     code,
     redirect_uri: desc.oauth.redirect,
-    client_id: desc.oauth.client,
+    client_id: client.id,
     code_verifier: verifier,
   });
+  if (client.secret) body.set('client_secret', client.secret);
   if (desc.oauth.resource) body.set('resource', desc.oauth.resource);
   return tokenCall(desc, fetchImpl, body, { timeoutMs });
 }
 
-function refreshCall(desc, fetchImpl, refresh) {
-  const body = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh, client_id: desc.oauth.client });
+// The access token of a grant that is about to end: the stored one, or a new one when that has run out. Nothing is saved.
+export async function freshAccess(desc, env, deps, grant) {
+  if (typeof grant.expires !== 'number' || grant.expires - deps.now() > REFRESH_MARGIN_SECONDS) return grant.access;
+  return grant.refresh ? ((await refreshCall(desc, deps.fetch, grant.refresh, env))?.access_token ?? null) : null;
+}
+
+async function refreshCall(desc, fetchImpl, refresh, env) {
+  const client = appClient(desc, env);
+  if (!client) return null;
+  const body = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh, client_id: client.id });
+  if (client.secret) body.set('client_secret', client.secret);
   if (desc.oauth.resource) body.set('resource', desc.oauth.resource);
   return tokenCall(desc, fetchImpl, body);
 }
@@ -174,7 +196,7 @@ export function enabledFlagOff(desc, env) {
 // POST /connect/<name>/start (form fields t and return). Top-level navigation: answers 302 to the provider.
 export async function startConnect(req, ctx, desc) {
   const { env, deps } = ctx;
-  if (enabledFlagOff(desc, env)) {
+  if (enabledFlagOff(desc, env) || !appClient(desc, env)) {
     return json(503, { error: 'unavailable', message: `${desc.name} is not enabled yet` });
   }
   const started = await connectStartForm(req, ctx, desc.name);
@@ -191,7 +213,7 @@ export async function startConnect(req, ctx, desc) {
     ret,
     e: now + PENDING_SECONDS,
   });
-  const headers = new Headers({ location: authorizeUrl(desc, { state, challenge }), 'cache-control': NO_STORE });
+  const headers = new Headers({ location: authorizeUrl(desc, { state, challenge, env }), 'cache-control': NO_STORE });
   headers.append(
     'set-cookie',
     `${cookieName(desc.name)}=${sealed}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${PENDING_SECONDS}`,
@@ -212,7 +234,7 @@ export function cookieValue(req, name) {
 // store the grant under the login that started the connect, then 303 to the return URL.
 export async function callback(req, ctx, desc) {
   const { env, deps, db } = ctx;
-  if (enabledFlagOff(desc, env)) return json(503, { error: 'unavailable', message: `${desc.name} is not enabled yet` });
+  if (enabledFlagOff(desc, env) || !appClient(desc, env)) return json(503, { error: 'unavailable', message: `${desc.name} is not enabled yet` });
   const url = new URL(req.url);
   const cookie = cookieValue(req, cookieName(desc.name));
   const pending = cookie ? await openAt(env, pendingInfo(desc.name), cookie) : null;
@@ -250,7 +272,7 @@ export async function callback(req, ctx, desc) {
 
   let tokens;
   try {
-    tokens = await exchangeCode(desc, { fetchImpl: deps.fetch, code, verifier: pending.verifier });
+    tokens = await exchangeCode(desc, { fetchImpl: deps.fetch, code, verifier: pending.verifier, env });
   } catch (err) {
     if (err && err.status === 504) return json(504, { error: 'timeout', message: 'token endpoint did not answer in time' });
     throw err;
@@ -264,6 +286,8 @@ export async function callback(req, ctx, desc) {
     { access: tokens.access_token, refresh: tokens.refresh_token, expires: expiryOf(now, tokens) },
     now,
   );
+  // Some connections end by themselves (ADR 0160). Renewing a key does not move that day, connecting again does.
+  if (desc.oauth.maxDays) await db.prepare('UPDATE grants SET ends_at = ? WHERE login = ? AND connector = ?').bind(now + desc.oauth.maxDays * 86400, pending.login, desc.name).run();
   back.searchParams.set('connected', desc.name);
   headers.set('location', back.href);
   return new Response(null, { status: 303, headers });
@@ -277,6 +301,7 @@ export async function readToken(ctx, desc, login, { force = false, rejected = nu
   if (!loaded || !loaded.grant) throw new ConnectionError('not_connected');
   if (loaded.row.status === 'needs_reconnect') throw new ConnectionError('needs_reconnect');
   const now = deps.now();
+  if (typeof loaded.row.ends_at === 'number' && loaded.row.ends_at <= now) throw new ConnectionError('needs_reconnect');
   const version = loaded.row.refresh_version;
   const held = { access: loaded.grant.access, version };
 
@@ -304,7 +329,7 @@ export async function readToken(ctx, desc, login, { force = false, rejected = nu
     await markNeedsReconnect(db, login, desc.name, 'no refresh token', now, claimed);
     throw new ConnectionError('needs_reconnect');
   }
-  const tokens = await refreshCall(desc, deps.fetch, loaded.grant.refresh);
+  const tokens = await refreshCall(desc, deps.fetch, loaded.grant.refresh, env);
   if (!tokens) {
     await markNeedsReconnect(db, login, desc.name, 'refresh failed', now, claimed);
     throw new ConnectionError('needs_reconnect');

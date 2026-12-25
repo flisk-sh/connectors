@@ -3,6 +3,8 @@
 // Results are structured data, never Markdown: chat renders the card. The token is the user's own, from the vault, and is
 // only sent to api.github.com. The fetch is the one the gateway passes in, so tests stub it. Redirects are never followed.
 
+import { SAVE_ARGS_BYTES, codeCall, codeCheck, saveArgs, saveSummary } from '../github-code.js';
+
 const API = 'https://api.github.com';
 export const GITHUB_SCOPE = 'public_repo';
 const TIMEOUT_MS = 8000;
@@ -202,10 +204,19 @@ function repoAndNumber(input) {
   return { repo: input.repo, number };
 }
 
+// save_change (ADR 0161): how large it may be, what is stored and shown, and the check with the changed lines before the person is asked.
+export const MAX_ARGS_BYTES = { save_change: SAVE_ARGS_BYTES };
+export const normalizeArgs = (action, args) => (action === 'save_change' ? saveArgs(args) : args);
+export const approvalSummary = (action, args) => (action === 'save_change' ? saveSummary(args) : null);
+export async function checkWrite({ action, args, token, env, fetch: fetchImpl }) {
+  return action === 'save_change' ? codeCheck({ fetch: fetchImpl, token, env }, args) : null;
+}
+
 // The gateway calls this. action is the catalog id; anything else is refused. token is the user's access token.
-export async function call({ action, args, token, fetch: fetchImpl }) {
+export async function call({ action, args, token, env, fetch: fetchImpl }) {
   const input = args && typeof args === 'object' ? args : {};
   if (typeof token !== 'string' || !token) throw Object.assign(new Error('no GitHub sign-in'), { status: 401 });
+  if (action === 'list_files' || action === 'read_file' || action === 'save_change') return codeCall(action, { fetch: fetchImpl, token, env }, input);
   if (action === 'my_pull_requests') return myPullRequests(fetchImpl, token);
   if (action === 'get_pull_request') {
     const { repo, number } = repoAndNumber(input);

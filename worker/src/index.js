@@ -28,6 +28,7 @@ import { listConnections } from './connections.js';
 import { VaultUnavailable, revokeAll, revokeOne, vaultKey } from './vault.js';
 import { appSecrets, authenticate, isBrowserCall, json, readJsonBody } from './http.js';
 import { approvePending, handleMcp, pendingOutcome, refusePending, runCall } from './gateway.js';
+import { endGithubOf, startGithubCleanup } from './github-access.js';
 import { callback, clientDocument, startConnect } from './oauth.js';
 import { embedConnections, embedResponse } from './embed.js';
 import { githubAppWebhook } from './webhooks.js';
@@ -143,6 +144,7 @@ export async function handle(req, env, deps = {}) {
         ? ((await ctx.db.prepare('SELECT id FROM agent_connections WHERE login = ? AND revoked_at IS NULL').bind(auth.claims.login).all()).results || [])
         : [];
       for (const a of agents) await endConnection(ctx, a.id, d.now());
+      await endGithubOf(ctx, auth.claims.login);
       return json(200, { revoked: (await revokeAll(ctx.db, auth.claims.login, d.now())) + agents.length });
     }
 
@@ -159,6 +161,7 @@ export async function handle(req, env, deps = {}) {
       const name = body && typeof body.connector === 'string' ? body.connector : '';
       if (!d.catalog.get(name)) return json(404, { error: 'unknown_connector' });
       vaultKey(env);
+      if (name === 'github') await endGithubOf(ctx, auth.claims.login);
       return json(200, { revoked: await revokeOne(ctx.db, auth.claims.login, name, d.now()) });
     }
 
@@ -225,7 +228,8 @@ export async function handle(req, env, deps = {}) {
     if (client) {
       if (req.method !== 'GET') return methodNotAllowed();
       const desc = connectorOf(d.catalog, client[1]);
-      if (!desc) return json(404, { error: 'not_found' });
+      // A registered app has no such document: the provider knows it already.
+      if (!desc || desc.oauth.app) return json(404, { error: 'not_found' });
       return json(200, clientDocument(desc));
     }
   } catch (err) {
@@ -279,6 +283,7 @@ export default {
     // GitHub ids for rows that have only a login (ADR 0136).
     startGithubIdFill(env, ctx, deps.fetch);
     startMailCleanup(env, ctx, deps.now());
+    startGithubCleanup(env, ctx, deps);
     return handle(req, env, deps);
   },
   // Mail for mail.flisk.si (ADR 0147). Receive only: it never sends, replies or forwards. Off unless MAILBOX_ENABLED is "1".

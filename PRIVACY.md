@@ -20,3 +20,19 @@ A signed-in person can ask for a mail address for one task, such as `<random let
 **Limits:** 3 open mailboxes for a person, 10 new ones a day for a person.
 
 **Note:** the sender of a mail is not a user of Flisk and did not agree to anything. Their address and words are kept for the time above. Copies in our provider's backups expire by themselves.
+
+## Your code on GitHub
+
+This part is built and switched off ([ADR 0160](docs/adr/0160-github-for-chosen-repositories.md), [ADR 0161](docs/adr/0161-a-person-saves-each-change.md)). It starts when you connect GitHub and choose repositories.
+
+**What is kept:**
+
+- the key GitHub gives us for the repositories you chose, encrypted. It ends 30 days after you connected at the latest, or at once when you disconnect. We then delete it and end it at GitHub too;
+- the new text of the files in a change, while it waits for your answer. It is deleted when you save it, when you say no, or within about 75 minutes when you do not answer;
+- one line about each change: the repository, the branch, the title, the names of the files and the time.
+
+**What is not kept:** the files that a task reads. They pass through and connectors stores no copy.
+
+**Who sees it:** you, and the AI of the task you are in. An outside agent that you connected cannot read files or save changes this way. Nothing is written to GitHub before you say yes to that change.
+
+**After you save:** the change is a commit and a pull request on GitHub under your name. Deleting your data at Flisk does not remove it there.

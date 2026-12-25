@@ -1,0 +1,19 @@
+// Drawn for 0159. Redraw: dot -Tsvg docs/adr/0159-proposed.dot -o docs/adr/0159-proposed.svg
+digraph proposed {
+  rankdir=LR; nodesep=0.45; ranksep=0.95; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>Proposed: Chat changes the code, connectors saves it after a yes</b><br/><font point-size="13">green = new, grey = as today</font><br/> >;
+  node [fontname="Helvetica", fontsize=14, shape=box, style="rounded,filled", fillcolor="white", color="#7a7f87", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=12, color="#2e8b57", fontcolor="#1f6b40", penwidth=2];
+  platform [label=<<b>Platform, Chat page</b><br/><font point-size="12">names the project's repository</font>>];
+  chat [label=<<b>Chat</b><br/><font point-size="12">reads, plans, edits</font>>];
+  pod [label=<<b>A computer from fleet</b><br/><font point-size="12">only when something must run<br/>no GitHub key on it</font>>];
+  yes [label=<<b>The person</b><br/><font point-size="12">sees the change,<br/>presses "Save to GitHub"</font>>, color="#2e8b57", penwidth=2];
+  con [label=<<b>connectors</b><br/><font point-size="12">holds the key<br/>refuses the main branch</font>>, color="#2e8b57", penwidth=2];
+  gh [label=<<b>GitHub</b><br/><font point-size="12">a flisk/ branch and<br/>a pull request</font>>];
+  platform -> chat;
+  chat -> pod [label="test a bigger change", dir=both];
+  chat -> yes [label="the prepared change"];
+  yes -> con [label="yes"];
+  con -> gh [label="save_change"];
+  con -> chat [label="read files", constraint=false];
+}
