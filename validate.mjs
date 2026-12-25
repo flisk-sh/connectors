@@ -83,7 +83,10 @@ export function problems(file, m) {
   if (m.oauth !== undefined) {
     const o = m.oauth;
     if (m.kind !== 'oauth') out.push('oauth is only for kind oauth (the user approves once on the provider page)');
-    for (const k of ['authorize', 'token', 'client', 'redirect']) if (!/^https:\/\//.test(o?.[k] || '')) out.push(`oauth.${k} must be an https address`);
+    // A registered app (ADR 0160) names the Worker secrets that hold its id and secret. Every other client is public.
+    if (o?.app !== undefined && !/^[A-Z][A-Z0-9_]*$/.test(o.app)) out.push('oauth.app must be the start of an env var name (UPPER_CASE)');
+    if (o?.maxDays !== undefined && (!Number.isInteger(o.maxDays) || o.maxDays < 1)) out.push('oauth.maxDays must be a whole number of days');
+    for (const k of ['authorize', 'token', ...(o?.app ? [] : ['client']), 'redirect']) if (!/^https:\/\//.test(o?.[k] || '')) out.push(`oauth.${k} must be an https address`);
     if (o?.pkce !== 'S256') out.push('oauth.pkce must be S256 (public client, no secret)');
     if (o && Object.keys(o).some((k) => /secret|key|password/i.test(k))) out.push('oauth must not hold a secret');
   }
@@ -116,6 +119,7 @@ export function problems(file, m) {
     // othersData: true marks a read of other people's data: an outside agent needs its own tick for it (ADR 0134).
     if (c.othersData !== undefined && (c.othersData !== true || c.access !== 'read' || typeof m.othersData !== 'string')) out.push(`${c.id}: othersData is only true on a read of a connector with an othersData note`);
     if (c.postRead !== undefined && (c.postRead !== true || c.access !== 'read' || m.kind !== 'oauth' || !/^POST \//.test(c.http || ''))) out.push(`${c.id}: postRead is only true on a read POST path of a kind oauth connector`);
+    if (c.agents !== undefined && c.agents !== false) out.push(`${c.id}: agents is only false (not offered to outside agents)`);
     if (c.graphql === true && !/^POST /.test(c.http || '')) out.push(`${c.id}: graphql: true needs a POST`);
     if (c.access === 'read' && c.graphql === true) {
       const op = c.input && c.input.operation;

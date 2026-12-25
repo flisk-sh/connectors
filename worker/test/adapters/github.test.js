@@ -66,12 +66,13 @@ const checkRuns = {
 };
 
 describe('catalog', () => {
-  test('the connector is oauth, read-only, and lists the five ADR 0102 actions', () => {
+  test('the connector signs in with a registered app, and only save_change writes', () => {
     expect(CATALOG.kind).toBe('oauth');
-    expect(CATALOG.oauth.scope).toBe('public_repo');
-    expect(CATALOG.oauth.pkce).toBe('S256');
-    expect(CATALOG.capabilities.map((c) => c.id)).toEqual(['my_pull_requests', 'get_pull_request', 'get_issue', 'find_item_repo', 'git_credential']);
-    expect(CATALOG.capabilities.every((c) => c.access === 'read')).toBe(true);
+    expect(CATALOG.oauth).toMatchObject({ app: 'GITHUB_CODE', maxDays: 30, pkce: 'S256' });
+    expect(CATALOG.oauth.scope).toBeUndefined();
+    expect(CATALOG.capabilities.map((c) => c.id)).toEqual(['my_pull_requests', 'get_pull_request', 'get_issue', 'find_item_repo', 'list_files', 'read_file', 'save_change', 'git_credential']);
+    expect(CATALOG.capabilities.filter((c) => c.access !== 'read').map((c) => c.id)).toEqual(['save_change']);
+    expect(CATALOG.capabilities.filter((c) => c.agents === false).map((c) => c.id)).toEqual(['list_files', 'read_file', 'save_change']);
     expect(CATALOG.capabilities.find((c) => c.id === 'git_credential').returnsSecret).toBe(true);
   });
 });

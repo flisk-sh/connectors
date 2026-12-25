@@ -14,6 +14,7 @@ import { encodeUtf8, bytesToB64url } from './base64url.js';
 import { ConnectionError, readToken } from './oauth.js';
 import { runTool, toolFailure, withDeadline } from './upstream.js';
 import { listConnections } from './connections.js';
+import { carriesFiles, forgetFiles } from './github-access.js';
 import { wroteRow } from './github-id.js';
 import { connectorEnabled, platformConfigured, publicCapabilities } from './catalog.js';
 import { json, MAX_REQUEST_BYTES, NO_STORE, SIGN_IN, readCappedText, readJsonBody } from './http.js';
@@ -200,8 +201,9 @@ async function readUpstream(ctx, desc, cap, login, args) {
   return out;
 }
 
-// Runs the adapter's checkWrite (when it has one) with the token the call would use. Resolves to null when the write can go ahead, or to the
-// response to send now: 400 for args Linear would refuse, 409 when the token is refused (the connection then needs a reconnect).
+// Runs the adapter's checkWrite (when it has one) with the token the call would use. Resolves to null when the write can go ahead, to {preview}
+// when the adapter also made what the person reads before a yes (github save_change, ADR 0161), or to the response to send now: 400 for args
+// Linear would refuse, 409 when the token is refused (the connection then needs a reconnect).
 async function checkWriteOf(ctx, desc, cap, login, input, { refused = null } = {}) {
   const adapter = adapterOf(desc.name);
   if (!adapter || typeof adapter.checkWrite !== 'function') return null;
@@ -218,8 +220,8 @@ async function checkWriteOf(ctx, desc, cap, login, input, { refused = null } = {
   }
   const token = held ? held.access : null;
   try {
-    await adapter.checkWrite({ action: cap.id, args: input, env: platformEnvOf(desc, ctx.env), fetch: ctx.deps.fetch, token, login, connector: desc.name });
-    return null;
+    const checked = await adapter.checkWrite({ action: cap.id, args: input, env: platformEnvOf(desc, ctx.env), fetch: ctx.deps.fetch, token, login, connector: desc.name });
+    return checked?.preview ? { preview: checked.preview } : null;
   } catch (err) {
     const status = err && typeof err.status === 'number' ? err.status : 0;
     const message = String((err && err.message) || '').slice(0, 200);
@@ -231,8 +233,16 @@ async function checkWriteOf(ctx, desc, cap, login, input, { refused = null } = {
     if (status === 400) return { status: 400, body: { error: 'args', message } };
     if (status === 503) return { status: 503, body: { error: 'unavailable', message } };
     if (status === 504) return { status: 504, body: { error: 'timeout', message } };
+    if (Object.hasOwn(PASSED_ON, status)) return passedOn(err, status);
     return { status: 502, body: { error: 'upstream', message: message || 'adapter failed' } };
   }
+}
+
+// Answers of an upstream that are the person's to act on, not an outage: they keep their status and message.
+const PASSED_ON = { 403: 'upstream', 404: 'not_found', 409: 'conflict', 429: 'upstream' };
+function passedOn(err, status) {
+  const headers = status === 429 && typeof err.retryAfter === 'string' && err.retryAfter ? { 'retry-after': err.retryAfter } : undefined;
+  return { status, body: { error: PASSED_ON[status], message: String(err.message).slice(0, 200) }, ...(headers ? { headers } : {}) };
 }
 
 // An adapter call. The adapter may throw an Error with status 400 (bad input), 401 (token refused), 501 (not wired)
@@ -283,16 +293,8 @@ async function runAdapter(ctx, desc, cap, login, input, { refused = null } = {})
     if (status === 503) return { status: 503, body: { error: 'unavailable', message: String(err.message).slice(0, 200) } };
     // An adapter's upstream timeout is the documented 504 upstream timeout (README, time limits), the same body as the transports.
     if (status === 504) return { status: 504, body: { error: 'upstream', message: 'upstream timeout' } };
-    // An adapter's "not found" (a product the store does not have) is the caller's 404, not an upstream outage.
-    if (status === 404) return { status: 404, body: { error: 'not_found', message: String(err.message).slice(0, 200) } };
-    // An upstream rate limit passes through as a 429 with its retry-after, the same as the generic GET transport does.
-    if (status === 429) {
-      const retryAfter = typeof err.retryAfter === 'string' ? err.retryAfter : '';
-      const headers = retryAfter ? { 'retry-after': retryAfter } : undefined;
-      return { status: 429, body: { error: 'upstream', message: String(err.message).slice(0, 200) }, headers };
-    }
-    // An upstream refusal (a 403 for a private or forbidden resource) passes through as a 403 with its own message.
-    if (status === 403) return { status: 403, body: { error: 'upstream', message: String(err.message).slice(0, 200) } };
+    // Not found, a rate limit (with its retry-after), a refusal, or a change that somebody else made first.
+    if (Object.hasOwn(PASSED_ON, status)) return passedOn(err, status);
     return { status: 502, body: { error: 'upstream', message: String((err && err.message) || 'adapter failed').slice(0, 200) } };
   }
 }
@@ -525,6 +527,8 @@ export async function runCall(ctx, claims, connector, action, args) {
   // An outside agent gets only the connectors its person ticked (ADR 0128).
   if (claims.agent && !claims.connectors.includes(connector)) return notTicked(desc, ctx.env);
   // Other people's data needs its own tick (ADR 0134).
+  // An action whose approval needs more than one line to read is only for our own apps, which show it (ADR 0161).
+  if (claims.agent && cap.agents === false) return { status: 403, body: { error: 'not_for_agents', message: 'this action is only available inside Flisk' } };
   if (claims.agent && cap.othersData === true && !claims.connectors.includes(`${connector}:others`)) return { status: 403, body: { error: 'not_ticked', message: 'the person has not ticked this data for the agent' } };
   const openRead = isListedApp(deps, claims.app) && guestMayRun(desc, cap);
   if (!openRead && !mayCall(deps, claims.app, connector)) return { status: 403, body: { error: 'app_not_allowed' } };
@@ -576,14 +580,14 @@ export async function runCall(ctx, claims, connector, action, args) {
   if (refused) return refusedBody(refused);
   // An adapter that can tell now that the write would fail (checkWrite) is asked before the row is parked: a refusal is answered here.
   const checked = await checkWriteOf(ctx, desc, cap, claims.login, input);
-  if (checked) return checked;
+  if (checked && !checked.preview) return checked;
   // The adapter's normalized args are what is stored, hashed and later run, so the approval matches the call.
   const stored = normalizedArgsOf(connector, action, input);
   const id = bytesToB64url(crypto.getRandomValues(new Uint8Array(18)));
   const argsJson = canonicalJson(stored);
   const argsHash = await sha256Hex(argsJson);
   await insertPending(db, [id, claims.login, claims.app, connector, action, argsJson, argsHash, deps.now()], summary, claims.githubId ?? null);
-  const body = { pending: { id, connector, action, args: stored, summary } };
+  const body = { pending: { id, connector, action, args: stored, summary, ...(checked ? { preview: checked.preview } : {}) } };
   // An outside agent tells its person where to approve. Nothing runs until they do, and it expires after 10 minutes.
   if (claims.agent) {
     body.approve_at = 'https://account.flisk.si/waiting';
@@ -688,7 +692,9 @@ async function leaveWaiting(db, row, status) {
 export async function refusePending(ctx, claims, id) {
   const { row, answer } = await answerableRow(ctx, claims, id);
   if (answer) return answer;
-  if (row.status === 'waiting' && ctx.deps.now() - row.created <= PENDING_TTL_SECONDS) await leaveWaiting(ctx.db, row, 'refused');
+  if (row.status === 'waiting' && ctx.deps.now() - row.created <= PENDING_TTL_SECONDS) {
+    if ((await leaveWaiting(ctx.db, row, 'refused')) && carriesFiles(row)) await forgetFiles(ctx.db, id);
+  }
   // Read again: the other half of a double click may have refused it first.
   const { status } = (await ctx.db.prepare('SELECT status FROM pending WHERE id = ?').bind(id).first()) ?? {};
   return status === 'refused' ? { status: 200, body: { refused: true } } : { status: 410, body: { error: 'expired_or_used' } };
@@ -703,11 +709,14 @@ export async function approvePending(ctx, claims, id) {
   if (row.status !== 'waiting' || now - row.created > PENDING_TTL_SECONDS) {
     if (row.status === 'waiting') {
       await db.prepare("UPDATE pending SET status = 'expired' WHERE id = ? AND status = 'waiting'").bind(id).run();
+      if (carriesFiles(row)) await forgetFiles(db, id);
     }
     return { status: 410, body: { error: 'expired_or_used' } };
   }
   // Single use: only the caller that flips waiting -> running runs the call.
   if (!(await leaveWaiting(db, row, 'running'))) return { status: 410, body: { error: 'expired_or_used' } };
+  // The call has its own copy now. What stays is the summary (ADR 0161).
+  if (carriesFiles(row)) await forgetFiles(db, id);
   const refuse = async (answer) => {
     await failPending(db, id, answer);
     return answer;
@@ -817,7 +826,7 @@ async function toolCall(ctx, claims, name, args) {
         kind: desc.kind,
         title: desc.title || desc.service || desc.name,
         actions: publicCapabilities(desc)
-          .filter((c) => c.returnsSecret !== true)
+          .filter((c) => c.returnsSecret !== true && !(claims.agent && c.agents === false))
           .map(({ id, title, does, access, input, useWhen, notFor }) => ({
             id,
             title,

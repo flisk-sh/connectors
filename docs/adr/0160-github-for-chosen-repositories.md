@@ -1,6 +1,6 @@
 # 0160. GitHub for the repositories a person chooses
 
-Status: Accepted (2026-12-25, by the owner). Nothing here is built. This is a new access right. It changes the sign-in of the `github` connector in [0102](0102-migrate-github.md). Needed by [0159](0159-chat-works-on-a-projects-code.md).
+Status: Accepted (2026-12-25, by the owner). Built in connectors and switched off, until the app is registered. This is a new access right. It changes the sign-in of the `github` connector in [0102](0102-migrate-github.md). Needed by [0159](0159-chat-works-on-a-projects-code.md).
 
 ## In short
 
@@ -38,10 +38,10 @@ GitHub has two kinds of app ([comparison](https://docs.github.com/en/apps/oauth-
 
    **Not asked: Workflows.** Files in `.github/workflows` [need this right](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app), so GitHub itself refuses a change to them. They can reach a repository's secrets. Administration and Secrets are not asked either.
 3. **It is not the app of the review bot** (`github-app`). That one acts as a bot. Adding write access to it would ask everybody who installed it for more than they came for.
-4. **The key lives in the vault** ([0007](0007-vault-and-refresh.md)), which already renews keys. No action returns it. `git_credential` is removed when chat no longer needs it.
-5. **A computer gets a copy of the code, not a key.** connectors reads the repository and puts the files there.
+4. **The key lives in the vault** ([0007](0007-vault-and-refresh.md)), which already renews keys. **It ends 30 days after the person connected**, used or not, as Chat's own key does today. Then they connect again. No action returns it. `git_credential` is removed when chat no longer needs it.
+5. **A computer gets a copy of the code, not a key.** connectors reads the repository and puts the files there. In the Chat of a project this holds from the day that `save_change` works (step 3 of 0159): Chat then puts no GitHub key on the computer, also not its old one. Otherwise the model could push by itself, and the yes of 0161 would mean nothing.
 6. **Before each write connectors asks GitHub again** whether this person can write to this repository. The repository that Platform names is never proof.
-7. **Ending it.** Disconnecting on `account.flisk.si` deletes the key here and ends it at GitHub. Removing the app on GitHub has the same effect at the next call.
+7. **Ending it.** Disconnecting on `account.flisk.si`, signing out of Chat, or the 30 days delete the key here and end it at GitHub. Removing the app on GitHub has the same effect at the next call.
 
 ## What the person sees
 
@@ -68,8 +68,8 @@ In an organisation, an owner of it may have to agree first. Chat then says that 
 
 ## Consequences
 
-- People who connected GitHub in Chat connect once more. Until then the old way keeps working, and it ends with step 4 of 0159.
-- connectors signs in at providers without a secret today (`worker/src/oauth.js`). GitHub wants the app's secret, so that code needs a small addition.
+- People who connected GitHub in Chat connect once more. Outside a project the old way keeps working until the owner decides about it (0159).
+- connectors signs in at providers without a secret today (`worker/src/oauth.js`). GitHub wants the app's secret, so the connector file names the app, and the Worker holds its id and secret.
 - A break-in at connectors would reach the chosen repositories of everybody connected. Today connectors keeps no key that can write to code. The short key does not help against this, because the vault can renew it. The limits are the ones above: chosen repositories, no workflows, no administration.
 - To check in the first test: that the four reads of today answer the same with the new key, above all the search over all pull requests of a person.
 - The privacy pages of connectors, chat and account name the new access before it is switched on.

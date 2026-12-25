@@ -1,6 +1,6 @@
 # 0159. Chat works on a project's code
 
-Status: Accepted (2026-12-25, by the owner). Nothing here is built. It needs [0160](0160-github-for-chosen-repositories.md) (which repositories Flisk may touch) and [0161](0161-a-person-saves-each-change.md) (what waits for a yes).
+Status: Accepted (2026-12-25, by the owner). The connectors part is built and switched off. The parts of chat are not built. It needs [0160](0160-github-for-chosen-repositories.md) (which repositories Flisk may touch) and [0161](0161-a-person-saves-each-change.md) (what waits for a yes).
 
 ## In short
 
@@ -35,7 +35,7 @@ Read in the code of connectors, chat, platform and code on that day. Nothing was
 
 ### 1. The project says which repository
 
-Platform sends the repository as its own field, next to the text it sends now. Chat shows it above the box: "Working on `owner/name`". This is a choice on the screen, not a right. Whether Flisk may touch the repository is decided by GitHub (0160).
+Platform sends the repository as its own field, `repo`, in the `chat:context` message it already sends to Chat. It is `owner/name`, and it is left out when the project has no repository. Chat shows it above the box: "Working on `owner/name`". This is a choice on the screen, not a right. Whether Flisk may touch the repository is decided by GitHub (0160).
 
 ### 2. Two ways to work, one way to save
 
@@ -55,9 +55,9 @@ Chat starts with the first way. It asks for a computer only when something has t
 | --- | --- | --- |
 | `list_files` | read | The files of a branch, without their content |
 | `read_file` | read | One text file, and the commit it was read at |
-| `copy_repository` | read, internal | Puts one commit of the repository on a fleet computer, without a key |
+| `copy_repository` (step 4) | read, internal | Puts one commit of the repository on a fleet computer, without a key |
 | `save_change` | write | Makes one commit from a list of files on a `flisk/` branch, and opens the pull request or adds to it |
-| `get_checks` | read | Whether the checks of the pull request passed, and the end of the log of a failed one |
+| `get_checks` (step 5) | read | Whether the checks of the pull request passed, and the end of the log of a failed one |
 
 `save_change` names the commit it started from. If somebody changed the branch since, it saves nothing and says so. It never overwrites and never force-pushes.
 
@@ -77,11 +77,13 @@ Each step is its own pull request and useful alone.
 | --- | --- | --- | --- |
 | 1 | Say what is missing: "Connect GitHub" and "Connect a computer" on the Chat page when a project has a repository | chat | A new person gets from the page to both without help |
 | 2 | GitHub for chosen repositories (0160) | connectors, and the owner at GitHub | A test account can read a chosen private repository and not another one |
-| 3 | The two reads and `save_change`, with the card of 0161 | connectors, then chat and platform | 20 small changes in a test repository: at least 18 become a correct pull request on the free model, none touches the main branch |
-| 4 | The computer without a write key, and the old key path removed | connectors, chat | A search of the computer finds no GitHub key |
+| 3 | The two reads and `save_change`, with the card of 0161 | connectors, then chat and platform. From here on, no GitHub key goes to the computer when Platform names a repository | 20 small changes in a test repository: at least 18 become a correct pull request on the free model, none touches the main branch |
+| 4 | The bigger change on a computer without a key | connectors, chat | A search of the computer finds no GitHub key |
 | 5 | Checks on the card | chat | A failed check is shown in Chat with its reason |
 
 Step 1 makes what exists today usable, for a public repository and with the person's own AI. It adds no new right. Step 3 is the first version of what was asked.
+
+**One use stays as it is.** Outside a project, a person can ask Chat to fork somebody else's public repository, fix an issue there and open a pull request. That needs the old key on the computer, and the new sign-in cannot do it, because the person cannot choose a repository that is not theirs. It stays until the owner decides about it, before the old key is removed.
 
 ## Options
 

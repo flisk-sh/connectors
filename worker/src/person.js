@@ -2,6 +2,7 @@
 // in person-data.js, which is shared. This file says what the vault keeps, and in which order it goes.
 import { stopPod } from './fleet-cleanup.js';
 import { fleetReady } from './fleet-proof.js';
+import { endAtGithub } from './github-access.js';
 import { claimLogin } from './github-id.js';
 import { json } from './http.js';
 import { MAIL_DOMAIN } from './mailbox-limits.js';
@@ -18,7 +19,7 @@ const STOPS_PER_CALL = 30; // Cloudflare allows 50 outgoing calls a request; acc
 const GONE = 'Connectors deleted its copy.';
 
 // Where a company takes back what it gave Flisk, without a client secret, because connectors has none. `client`: it wants our public
-// client id too (RFC 7009). GitHub and Notion ask for a secret, so the person ends those there.
+// client id too (RFC 7009). GitHub asks for the secret of our app there (github-access.js). Notion asks for one too, so the person ends that one.
 const REVOKE = {
   'google-drive': { url: 'https://oauth2.googleapis.com/revoke', client: true },
   linear: { url: 'https://api.linear.app/oauth/revoke', client: true },
@@ -65,7 +66,9 @@ async function read({ db, deps }, person) {
 }
 
 // True when the company says the access is over. Its answer never stops a deletion.
-async function takeBack({ env, deps, catalog }, row) {
+async function takeBack(ctx, row) {
+  if (row.connector === 'github') return endAtGithub(ctx, row);
+  const { env, deps, catalog } = ctx;
   const at = REVOKE[row.connector];
   if (!at) return false;
   try {

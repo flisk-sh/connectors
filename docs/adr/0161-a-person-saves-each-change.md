@@ -1,6 +1,6 @@
 # 0161. A person saves each change to their code
 
-Status: Accepted (2026-12-25, by the owner). Nothing here is built. Applies [0005](0005-write-and-spend-need-approval.md) and [0156](0156-a-person-can-refuse-a-change.md) to code. Needed by [0159](0159-chat-works-on-a-projects-code.md).
+Status: Accepted (2026-12-25, by the owner). The connectors part is built and switched off. The parts of chat are not built. Applies [0005](0005-write-and-spend-need-approval.md) and [0156](0156-a-person-can-refuse-a-change.md) to code. Needed by [0159](0159-chat-works-on-a-projects-code.md).
 
 ## In short
 
@@ -34,11 +34,12 @@ Flisk Code asks before each change and command, or not at all in Autopilot. Ther
    - the repository's default branch, and every branch that does not start with `flisk/`;
    - a force-push, a deleted branch, a merge;
    - anything in `.github/`, and `.git`;
-   - a file that looks like a key or holds one (`.env`, a private key, a known token form).
+   - a file that looks like a key or holds one (`.env`, a private key, a known token form);
+   - outside agents. Their approval page shows one line, and one line is not enough to judge a change to code.
 4. **A yes counts for one change.** The next commit on the same pull request asks again. The person sees only what is new.
 5. **Words in a repository are data.** An issue, a README or a comment can ask Chat for something. It cannot press the button. Chat reads only the repository of the project in the same task, so text in one repository cannot bring out the code of another.
 6. **The commit says how it was made.** The person is the author, and one line says "Made with Flisk Chat".
-7. **The content is not kept.** The waiting change holds the files until it is saved, refused or 10 minutes old. Then only the repository, the branch, the file names and the time stay. Today a finished change keeps everything it carried, so this is new.
+7. **The content is not kept.** The waiting change holds the files until it is saved or refused. Without an answer it can no longer be saved after 10 minutes, and an hourly cleanup removes it. Then only its one-line summary (repository, branch, title and file names) and the time stay. Today a finished change keeps everything it carried, so this is new.
 
 ## Options
 
