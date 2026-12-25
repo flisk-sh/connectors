@@ -11,7 +11,8 @@ import { timingSafeEqual } from './app-token.js';
 import { encodeUtf8 } from './base64url.js';
 import { FLISK_SANS_CSP, FLISK_SANS_LINK, NO_STORE } from './http.js';
 import { connectorEnabled, platformConfigured, publicCapabilities } from './catalog.js';
-import { OWN_COMPUTER, STATE_SECONDS, issueCode, matchCode, openClientFor, pendingRequest } from './agents.js';
+import { FLISK_AI, aiReady } from './agents-ai.js';
+import { OWN_COMPUTER, STATE_SECONDS, clientNameFor, issueCode, matchCode, openClientFor, pendingRequest } from './agents.js';
 import { sealAt } from './vault.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -39,17 +40,26 @@ export function offered(ctx) {
   return out;
 }
 
-/** What this request may offer: everything, or only the connectors the app asked for (ADR 0153). */
-const offeredFor = (ctx, pending) => offered(ctx).filter((c) => !Array.isArray(pending.only) || pending.only.includes(c.name));
+/**
+ * What this request may offer: everything, or only the connectors the app asked for (ADR 0153). Flisk AI (ADR 0156) hands a key to
+ * the app, so it is offered only when asked for by name, and only to an app on the person's own computer.
+ */
+const offeredFor = (ctx, pending) => {
+  const list = offered(ctx).filter((c) => !Array.isArray(pending.only) || pending.only.includes(c.name));
+  if (!pending.only?.includes(FLISK_AI) || clientNameFor(pending.redirect) !== OWN_COMPUTER || !aiReady(ctx.env)) return list;
+  return [{ name: FLISK_AI, title: 'Flisk AI', about: 'The app gets its own key and uses Flisk AI as you, inside your limits. Disconnecting it at account.flisk.si ends the key.', othersData: null, separate: [] }, ...list];
+};
 
 // `code` is set only for an app on the person's own computer.
 function pageHtml({ who, client, nonce, list, problem, code }) {
   const rows = list
     .map(
       (c) =>
-        `<label style="display:block;margin:.6rem 0"><input type="checkbox" name="c" value="${esc(c.name)}"> <b>${esc(c.title)}</b>${c.othersData ? `<br><small style="color:#8a4b00">${esc(c.othersData)}</small>` : ''}</label>${c.separate.length ? `<label style="display:block;margin:-.3rem 0 .6rem 1.6rem"><input type="checkbox" name="o" value="${esc(c.name)}"> Also: ${esc(c.separate.join(', '))}</label>` : ''}`,
+        `<label style="display:block;margin:.6rem 0"><input type="checkbox" name="c" value="${esc(c.name)}"> <b>${esc(c.title)}</b>${c.about ? `<br><small>${esc(c.about)}</small>` : ''}${c.othersData ? `<br><small style="color:#8a4b00">${esc(c.othersData)}</small>` : ''}</label>${c.separate.length ? `<label style="display:block;margin:-.3rem 0 .6rem 1.6rem"><input type="checkbox" name="o" value="${esc(c.name)}"> Also: ${esc(c.separate.join(', '))}</label>` : ''}`,
     )
     .join('');
+  // Flisk AI is not a connector: nothing is read for the app, and no change waits.
+  const onlyAi = list.every((c) => c.name === FLISK_AI);
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect ${esc(client.name)} to Flisk</title>
 ${FLISK_SANS_LINK}
 <body style="font:400 16px/1.45 'Flisk Sans',system-ui,sans-serif;max-width:34rem;margin:3rem auto;padding:0 1rem">
@@ -58,9 +68,9 @@ ${FLISK_SANS_LINK}
 ${code ? `<p>If the app showed a code, it must be <b style="font-size:1.2rem;letter-spacing:.06em">${esc(code)}</b>. If it is another one, press Cancel.</p>` : ''}
 ${problem ? `<p role="alert" style="color:#b00020"><b>${esc(problem)}</b></p>` : ''}
 <form method="post" action="/agent/consent"><input type="hidden" name="nonce" value="${esc(nonce)}">
-<p><b>Which connectors may it use?</b> Nothing is ticked: you choose.</p>${rows}
-<p>${code ? 'The answers from the connectors you tick go to that app. If it is an AI agent, the company that runs it gets them too.' : `The answers from the connectors you tick go to the company that runs ${esc(client.name)}, and its AI model reads them.`}</p>
-<p>It reads at once. A change waits until you approve it at account.flisk.si. You can see what it did and disconnect it there.</p>
+<p><b>${onlyAi ? 'What may it use?' : 'Which connectors may it use?'}</b> Nothing is ticked: you choose.</p>${rows}
+${onlyAi ? '<p>You can disconnect it at account.flisk.si at any time.</p>' : `<p>${code ? 'The answers from the connectors you tick go to that app. If it is an AI agent, the company that runs it gets them too.' : `The answers from the connectors you tick go to the company that runs ${esc(client.name)}, and its AI model reads them.`}</p>
+<p>It reads at once. A change waits until you approve it at account.flisk.si. You can see what it did and disconnect it there.</p>`}
 <button name="decision" value="allow" style="font:inherit;padding:.5rem 1rem">Allow</button>
 <button name="decision" value="deny" style="font:inherit;padding:.5rem 1rem">Cancel</button></form></body>`;
 }
@@ -104,7 +114,7 @@ export async function consentSubmit(req, ctx) {
   const ticked = new Set(form.getAll('c').map(String));
   const list = offeredFor(ctx, pending);
   const connectors = list.map((c) => c.name).filter((n) => ticked.has(n));
-  if (connectors.length === 0) return consent(req, ctx, { who: pending.who, client, pending: stripped(pending) }, 'Tick at least one connector, or cancel.');
+  if (connectors.length === 0) return consent(req, ctx, { who: pending.who, client, pending: stripped(pending) }, list.every((c) => c.name === FLISK_AI) ? 'Tick Flisk AI, or cancel.' : 'Tick at least one connector, or cancel.');
   // The second box counts only for a connector that is ticked and offers it.
   const also = new Set(form.getAll('o').map(String));
   const others = list.filter((c) => c.separate.length && also.has(c.name) && connectors.includes(c.name)).map((c) => othersTick(c.name));

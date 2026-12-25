@@ -31,6 +31,7 @@ import { callback, clientDocument, startConnect } from './oauth.js';
 import { embedConnections, embedResponse } from './embed.js';
 import { githubAppWebhook } from './webhooks.js';
 import { isLoginBrokered, loginConnectDone, startLoginConnect } from './login-connect.js';
+import { startAiKeyCleanup } from './agents-ai.js';
 import { startFleetCleanup } from './fleet-cleanup.js';
 import { startGithubIdFill } from './github-id.js';
 import { PROBE_CLAIMS, isProbeKey } from './probe-key.js';
@@ -140,7 +141,7 @@ export async function handle(req, env, deps = {}) {
       const agents = auth.claims.app === 'account'
         ? ((await ctx.db.prepare('SELECT id FROM agent_connections WHERE login = ? AND revoked_at IS NULL').bind(auth.claims.login).all()).results || [])
         : [];
-      for (const a of agents) await endConnection(ctx.db, a.id, d.now());
+      for (const a of agents) await endConnection(ctx, a.id, d.now());
       return json(200, { revoked: (await revokeAll(ctx.db, auth.claims.login, d.now())) + agents.length });
     }
 
@@ -273,6 +274,7 @@ export default {
     const deps = defaultDeps();
     // The hourly fleet cleanup (ADR 0110, step 2). Off unless FLEET_CLEANUP_ENABLED is exactly "1".
     startFleetCleanup(env, ctx, deps.fetch);
+    startAiKeyCleanup(env, ctx, deps.fetch);
     // GitHub ids for rows that have only a login (ADR 0136).
     startGithubIdFill(env, ctx, deps.fetch);
     startMailCleanup(env, ctx, deps.now());

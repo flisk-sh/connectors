@@ -54,6 +54,6 @@ export async function disconnectAgents(req, ctx, claims) {
   } else {
     return json(400, { error: 'id_or_all' });
   }
-  for (const id of ids) await endConnection(ctx.db, id, now);
+  for (const id of ids) await endConnection(ctx, id, now);
   return json(200, { disconnected: ids.length });
 }

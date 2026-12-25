@@ -43,6 +43,11 @@ service = "flisk-ranker"
 binding = "LINK_PREVIEW"
 service = "link-preview"
 
+# inference.flisk.si makes and revokes the Flisk AI key of an app a person signed in (ADR 0156). Same zone, so through a binding.
+[[services]]
+binding = "INFERENCE"
+service = "flisk-inference"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "flisk-connectors"
