@@ -417,7 +417,7 @@ describe('an app on the person\'s own computer: flisk login (ADR 0153)', () => {
     const cookie = auth.headers.get('set-cookie').split(';')[0];
     const res = await h.send(form('/agent/return', { flisk_token: await loginToken() }, { cookie }), ON);
     const html = await res.text();
-    return { client_id: body.client_id, status: res.status, html, nonce: html.match(/name="nonce" value="([^"]+)"/)?.[1], cookie: res.headers.get('set-cookie')?.split(';')[0] };
+    return { client_id: body.client_id, status: res.status, location: res.headers.get('location'), html, nonce: html.match(/name="nonce" value="([^"]+)"/)?.[1], cookie: res.headers.get('set-cookie')?.split(';')[0] };
   }
   const allow = (h, c, ticks) => {
     const fields = new URLSearchParams([['nonce', c.nonce], ['decision', 'allow'], ...ticks.map((t) => ['c', t])]);
@@ -455,11 +455,13 @@ describe('an app on the person\'s own computer: flisk login (ADR 0153)', () => {
     expect((await allow(h, c, [other])).status).toBe(400);
   });
 
-  test('a connector Flisk does not offer is an error page; a malformed list goes back to the app', async () => {
+  test('a connector Flisk does not offer, or a malformed list, goes back to the app as an error', async () => {
     const h = setup();
     const none = await atPage(h, { connectors: 'nope' });
-    expect(none.status).toBe(400);
-    expect(none.html).toContain('not available');
+    expect(none.status).toBe(302);
+    const back = new URL(none.location);
+    expect(back.origin + back.pathname).toBe(HERE);
+    expect([back.searchParams.get('error'), back.searchParams.get('state')]).toEqual(['invalid_scope', 'st']);
     expect((await atPage(h, { connectors: 'a b' })).to.searchParams.get('error')).toBe('invalid_request');
   });
 

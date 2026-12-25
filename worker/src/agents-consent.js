@@ -68,7 +68,8 @@ ${problem ? `<p role="alert" style="color:#b00020"><b>${esc(problem)}</b></p>` :
 /** Shows the page. `problem` is a sentence for the person, for example when nothing was ticked. */
 export async function consent(req, ctx, { who, client, pending }, problem = '') {
   const list = offeredFor(ctx, pending);
-  if (list.length === 0) return notOffered();
+  // Nothing to tick would leave the app waiting for an answer that cannot come, so it is told.
+  if (list.length === 0 && Array.isArray(pending.only)) return backWithError(pending, 'invalid_scope');
   const nonce = crypto.randomUUID();
   const code = client.name === OWN_COMPUTER ? await matchCode(pending.challenge) : null;
   const sealed = await sealAt(ctx.env, 'agent-state', { ...pending, who, nonce, e: ctx.deps.now() + STATE_SECONDS });
@@ -78,10 +79,16 @@ export async function consent(req, ctx, { who, client, pending }, problem = '') 
   });
 }
 
-const cannot = (text) =>
-  new Response('<!doctype html><meta charset="utf-8"><title>Cannot connect</title>' + FLISK_SANS_LINK + '<body style="font:400 16px \'Flisk Sans\',system-ui,sans-serif;max-width:34rem;margin:3rem auto;padding:0 1rem"><p>' + text, { status: 400, headers: HEAD });
-const gone = () => cannot('This took too long or was not started here. Start again from the agent.');
-const notOffered = () => cannot('What this app asked for is not available at Flisk right now.');
+const gone = () =>
+  new Response('<!doctype html><meta charset="utf-8"><title>Cannot connect</title>' + FLISK_SANS_LINK + '<body style="font:400 16px \'Flisk Sans\',system-ui,sans-serif;max-width:34rem;margin:3rem auto;padding:0 1rem"><p>This took too long or was not started here. Start again from the agent.', { status: 400, headers: HEAD });
+
+/** Ends the request without a connection: the app gets the error, and the pending cookie goes. */
+function backWithError(pending, error) {
+  const to = new URL(pending.redirect);
+  to.searchParams.set('error', error);
+  if (pending.state) to.searchParams.set('state', pending.state);
+  return new Response(null, { status: 302, headers: { location: to.href, 'cache-control': NO_STORE, 'set-cookie': consentCookie('', 0) } });
+}
 
 // POST /agent/consent
 export async function consentSubmit(req, ctx) {
@@ -92,12 +99,7 @@ export async function consentSubmit(req, ctx) {
   const client = await openClientFor(ctx.env, pending.client_id, pending.redirect);
   if (!client) return gone();
 
-  if (form.get('decision') !== 'allow') {
-    const to = new URL(pending.redirect);
-    to.searchParams.set('error', 'access_denied');
-    if (pending.state) to.searchParams.set('state', pending.state);
-    return new Response(null, { status: 302, headers: { location: to.href, 'cache-control': NO_STORE, 'set-cookie': consentCookie('', 0) } });
-  }
+  if (form.get('decision') !== 'allow') return backWithError(pending, 'access_denied');
   // Only names the page offered: a hand-made form cannot add a connector, and the page's own list is the only way in.
   const ticked = new Set(form.getAll('c').map(String));
   const list = offeredFor(ctx, pending);
