@@ -35,7 +35,7 @@ Read in the code of connectors, chat, platform and code on that day. Nothing was
 
 ### 1. The project says which repository
 
-Platform sends the repository as its own field, `repo`, in the `chat:context` message it already sends to Chat. It is `owner/name`, and it is left out when the project has no repository. Chat shows it above the box: "Working on `owner/name`". This is a choice on the screen, not a right. Whether Flisk may touch the repository is decided by GitHub (0160).
+Platform sends the repository as its own field, `repo`, in the `chat:context` message it already sends to Chat. It is `owner/name`, and it is left out when the project has no repository. Chat shows it above the box: "Working on `owner/name`". This is a choice on the screen, not a right. Whether Flisk may read or change the repository is decided by the person's choice at GitHub (0160). That is so for a public repository too.
 
 ### 2. Two ways to work, one way to save
 
@@ -76,7 +76,7 @@ Each step is its own pull request and useful alone.
 | | Step | Where | Done when |
 | --- | --- | --- | --- |
 | 1 | Say what is missing: "Connect GitHub" and "Connect a computer" on the Chat page when a project has a repository | chat | A new person gets from the page to both without help |
-| 2 | GitHub for chosen repositories (0160) | connectors, and the owner at GitHub | A test account can read a chosen private repository and not another one |
+| 2 | GitHub for chosen repositories (0160) | connectors, and the owner at GitHub | A test account can read a chosen repository and not another one, private or public |
 | 3 | The two reads and `save_change`, with the card of 0161 | connectors, then chat and platform. From here on, no GitHub key goes to the computer when Platform names a repository | 20 small changes in a test repository: at least 18 become a correct pull request on the free model, none touches the main branch |
 | 4 | The bigger change on a computer without a key | connectors, chat | A search of the computer finds no GitHub key |
 | 5 | Checks on the card | chat | A failed check is shown in Chat with its reason |

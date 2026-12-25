@@ -185,6 +185,7 @@ async function listFiles(ctx, input) {
   const repo = repoOf(input);
   if (input.branch !== undefined && (typeof input.branch !== 'string' || !/^[\w./-]{1,200}$/.test(input.branch) || input.branch.split('/').some((p) => /^\.*$/.test(p)))) throw bad('branch must be the name of a branch');
   const info = await repository(ctx, repo);
+  await mustBeChosen(ctx, repo);
   const branch = input.branch ?? info.default_branch;
   const commit = await headOf(ctx, repo, branch);
   if (!commit) throw fail(404, `there is no branch ${branch} in ${repo}`);
@@ -207,6 +208,7 @@ async function readFile(ctx, input) {
   const repo = repoOf(input);
   const commit = commitOf(input.commit, 'commit');
   const path = pathOf(input.path);
+  await mustBeChosen(ctx, repo);
   const r = await gh(ctx, `/repos/${repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${commit}`, { raw: true });
   if (r.status === 404) throw fail(404, `${path} is not in ${repo} at that commit, or Flisk may not see the repository yet.${chooseAt(ctx.env)}`);
   if (!r.ok) throw unexpected(r, 'the file');
@@ -216,11 +218,12 @@ async function readFile(ctx, input) {
   return { repo, commit, path, text };
 }
 
-// Did the person let Flisk into this repository, with the right to write? GitHub would refuse the save anyway: asked before, so that
-// nobody approves a change that cannot be saved.
+// Did the person let Flisk into this repository? Asked before every read and every change. GitHub itself would let the key read any public
+// repository, but the promise to the person is one: only what you chose. Before a change it also means that nobody approves one that
+// GitHub would refuse.
 async function mustBeChosen(ctx, repo) {
   const owner = repo.split('/')[0].toLowerCase();
-  const no = fail(403, `Flisk may not change ${repo} yet.${chooseAt(ctx.env)}`);
+  const no = fail(403, `${repo} is not one of the repositories you chose for Flisk.${chooseAt(ctx.env)}`);
   const r = await gh(ctx, '/user/installations?per_page=100');
   if (!r.ok || !Array.isArray(r.data?.installations)) throw unexpected(r, 'your repositories');
   const at = r.data.installations.find((i) => String(i?.account?.login).toLowerCase() === owner && !i.suspended_at);
