@@ -1,4 +1,4 @@
-// ADR 0156: an app on the person's own computer gets the person's own Flisk AI key when they tick it, and ending it revokes the key.
+// ADR 0157: an app on the person's own computer gets the person's own Flisk AI key when they tick it, and ending it revokes the key.
 import { describe, expect, test } from 'bun:test';
 import { ENV, NOW, URL_BASE, harness } from './support.js';
 import { sha256b64 } from '../src/agents.js';

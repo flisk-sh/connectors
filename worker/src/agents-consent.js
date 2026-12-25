@@ -41,7 +41,7 @@ export function offered(ctx) {
 }
 
 /**
- * What this request may offer: everything, or only the connectors the app asked for (ADR 0153). Flisk AI (ADR 0156) hands a key to
+ * What this request may offer: everything, or only the connectors the app asked for (ADR 0153). Flisk AI (ADR 0157) hands a key to
  * the app, so it is offered only when asked for by name, and only to an app on the person's own computer.
  */
 const offeredFor = (ctx, pending) => {

@@ -238,7 +238,7 @@ async function mint(db, now, connId, extra = {}) {
   return json(200, { access_token: access, token_type: 'Bearer', expires_in: ACCESS_SECONDS, refresh_token: refresh, ...extra });
 }
 
-/** Ends one connection: its tokens stop working at once, and its Flisk AI key (ADR 0156) is revoked. */
+/** Ends one connection: its tokens stop working at once, and its Flisk AI key (ADR 0157) is revoked. */
 export async function endConnection(ctx, connId, now) {
   const { db } = ctx;
   await db.batch([
@@ -280,7 +280,7 @@ export async function token(req, ctx) {
         .bind(connId, data.login, data.id, data.client_name, JSON.stringify(data.connectors), now),
       db.prepare("UPDATE agent_tokens SET conn_id = ? WHERE hash = ? AND kind = 'code'").bind(connId, hash),
     ]);
-    // Flisk AI was ticked (ADR 0156): the person's own key for it, in this answer only. No key, no connection.
+    // Flisk AI was ticked (ADR 0157): the person's own key for it, in this answer only. No key, no connection.
     let ai = {};
     if (data.connectors.includes(FLISK_AI)) {
       const made = await createAiKey(ctx, { login: data.login, githubId: data.id });

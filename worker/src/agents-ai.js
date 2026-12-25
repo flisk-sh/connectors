@@ -1,4 +1,4 @@
-// Flisk AI for an app on the person's own computer (ADR 0156). The person ticks "Flisk AI" on the consent page, and the token answer
+// Flisk AI for an app on the person's own computer (ADR 0157). The person ticks "Flisk AI" on the consent page, and the token answer
 // then carries one key of theirs for inference.flisk.si. The key is made there with a signed call in the person's name (ADR 0129),
 // passes through here once and is not stored. Its id is, so that ending the connection revokes it.
 import { newestKey, signServiceJwt } from './service-jwt.js';

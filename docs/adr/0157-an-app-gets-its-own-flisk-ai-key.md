@@ -1,4 +1,4 @@
-# 0156. An app on the person's computer signs in and gets its own Flisk AI key
+# 0157. An app on the person's computer signs in and gets its own Flisk AI key
 
 Status: Proposed (2026-12-25). Accepted when the owner merges the pull request that builds it. Adds one thing to tick to the sign-in of [0128](0128-outside-agents-sign-in.md) and [0153](0153-flisk-login-opens-the-browser.md). [0135](0135-inference-keeps-its-key.md) stays: model calls still use an Inference key.
 
