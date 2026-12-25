@@ -7,6 +7,7 @@
 //   GET  /agent/authorize  checks the request, sends the person to login.flisk.si
 //   POST /agent/return     login's form post (flisk_token): who the person is, then the consent page (agents-consent.js)
 //   POST /agent/token      code -> access token (1 hour, /mcp only) + refresh token (90 days, new on every use)
+//   POST /agent/revoke     ends the connection a token belongs to (RFC 7009): `flisk logout` (ADR 0153)
 //
 // Everything here is off unless env.AGENTS_ENABLED is exactly "1". Tokens and codes are random; only their SHA-256 is stored.
 // A refresh token used again after the 60-second grace ends the whole connection. A used code used again does too.
@@ -46,8 +47,23 @@ export function clientNameFor(raw) {
   if (u.hash || u.username || u.password) return null;
   if (u.protocol === 'https:' && !u.port && Object.hasOwn(CALLBACKS, u.origin + u.pathname) && !u.search) return CALLBACKS[u.origin + u.pathname];
   // An app on the person's own computer. Not "localhost.evil.com": the host must be exactly one of these.
-  if (u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1')) return 'An app on your computer';
+  if (u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1')) return OWN_COMPUTER;
   return null;
+}
+
+/** The name shown for any app on the person's own computer. The page cannot tell which app it is (ADR 0131). */
+export const OWN_COMPUTER = 'An app on your computer';
+
+/**
+ * The code an app on the person's computer shows next to the one on the consent page (ADR 0153), like "WDJB-MJHT". Both sides
+ * calculate it from the PKCE challenge, so nothing is stored. It is not a secret and proves nothing to the server: it lets the
+ * person see that this page belongs to their terminal. flisk-cli has the same function; changing one means changing both.
+ */
+export async function matchCode(challenge) {
+  const letters = 'BCDFGHJKLMNPQRSTVWXZ';
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', encodeUtf8(`flisk-code:${challenge}`)));
+  const code = Array.from(hash.slice(0, 8), (b) => letters[b % letters.length]).join('');
+  return `${code.slice(0, 4)}-${code.slice(4)}`;
 }
 
 const clientInfo = (kind) => `agent-client:${kind}`;
@@ -71,10 +87,12 @@ export function discovery(req, env) {
       authorization_endpoint: `${origin}/agent/authorize`,
       token_endpoint: `${origin}/agent/token`,
       registration_endpoint: `${origin}/agent/register`,
+      revocation_endpoint: `${origin}/agent/revoke`,
       response_types_supported: ['code'],
       grant_types_supported: ['authorization_code', 'refresh_token'],
       code_challenge_methods_supported: ['S256'],
       token_endpoint_auth_methods_supported: ['none'],
+      revocation_endpoint_auth_methods_supported: ['none'],
     });
   }
   return json(200, { resource: `${origin}/mcp`, authorization_servers: [origin], bearer_methods_supported: ['header'] });
@@ -139,7 +157,11 @@ export async function authorize(req, ctx) {
   if (q.get('code_challenge_method') !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(challenge)) return fail('invalid_request', 'PKCE S256 is required');
   const resource = q.get('resource');
   if (resource && resource !== `${issuerOf(req, env)}/mcp`) return fail('invalid_target', 'this server only signs in for /mcp');
-  const sealed = await sealAt(env, stateInfo, { client_id: q.get('client_id'), redirect, state: state ?? null, challenge, e: deps.now() + STATE_SECONDS });
+  // Optional: the app names the connectors it wants, and the page then lists only those (ADR 0153). Nothing is ticked by it.
+  const asked = q.get('connectors');
+  const only = asked === null ? null : asked.split(',');
+  if (only && (only.length > 20 || !only.every((n) => /^[a-z0-9-]{1,64}$/.test(n)))) return fail('invalid_request', 'connectors is a list of names');
+  const sealed = await sealAt(env, stateInfo, { client_id: q.get('client_id'), redirect, state: state ?? null, challenge, only, e: deps.now() + STATE_SECONDS });
   const to = new URL('/start', env.LOGIN_ORIGIN || LOGIN_ORIGIN_DEFAULT);
   to.searchParams.set('return', `${issuerOf(req, env)}/agent/return`);
   to.searchParams.set('post', '1');
@@ -205,14 +227,14 @@ export async function issueCode(ctx, { who, pending, client, connectors }) {
   return redirectWith(pending.redirect, { code, state: pending.state ?? undefined }, { 'set-cookie': cookie('agent_state', '', 0) });
 }
 
-async function mint(db, now, connId) {
+async function mint(db, now, connId, extra = {}) {
   const access = randomToken('fat');
   const refresh = randomToken('frt');
   await db.batch([
     db.prepare("INSERT INTO agent_tokens (hash, kind, conn_id, expires, used_at, data) VALUES (?, 'access', ?, ?, NULL, NULL)").bind(await sha256b64(access), connId, now + ACCESS_SECONDS),
     db.prepare("INSERT INTO agent_tokens (hash, kind, conn_id, expires, used_at, data) VALUES (?, 'refresh', ?, ?, NULL, NULL)").bind(await sha256b64(refresh), connId, now + REFRESH_SECONDS),
   ]);
-  return json(200, { access_token: access, token_type: 'Bearer', expires_in: ACCESS_SECONDS, refresh_token: refresh });
+  return json(200, { access_token: access, token_type: 'Bearer', expires_in: ACCESS_SECONDS, refresh_token: refresh, ...extra });
 }
 
 /** Ends one connection: its tokens stop working at once. */
@@ -255,7 +277,8 @@ export async function token(req, ctx) {
         .bind(connId, data.login, data.id, data.client_name, JSON.stringify(data.connectors), now),
       db.prepare("UPDATE agent_tokens SET conn_id = ? WHERE hash = ? AND kind = 'code'").bind(connId, hash),
     ]);
-    return mint(db, now, connId);
+    // Who signed in, so that a terminal can say "Signed in as octo".
+    return mint(db, now, connId, { login: data.login });
   }
 
   if (grant === 'refresh_token') {
@@ -275,6 +298,16 @@ export async function token(req, ctx) {
     return mint(db, now, row.conn_id);
   }
   return oauthError(400, 'unsupported_grant_type', 'authorization_code or refresh_token');
+}
+
+// POST /agent/revoke (RFC 7009). Either token ends the whole connection. An unknown token is a 200 too: there is nothing left to end.
+export async function revoke(req, ctx) {
+  const form = await req.formData().catch(() => null);
+  const raw = form ? form.get('token') : null;
+  if (typeof raw !== 'string' || !raw) return oauthError(400, 'invalid_request', 'token is missing');
+  const row = await ctx.db.prepare("SELECT conn_id FROM agent_tokens WHERE hash = ? AND kind IN ('access', 'refresh')").bind(await sha256b64(raw)).first();
+  if (row && row.conn_id) await endConnection(ctx.db, row.conn_id, ctx.deps.now());
+  return json(200, {});
 }
 
 /** Claims for /mcp from "Authorization: Bearer fat_...", or null. Only the hash is looked up. */
