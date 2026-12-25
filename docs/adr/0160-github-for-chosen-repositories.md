@@ -4,7 +4,7 @@ Status: Accepted (2026-12-25, by the owner). Built in connectors and switched of
 
 ## In short
 
-- Flisk asks GitHub for **the repositories the person picks**, not for all of them. Private ones are possible too. Choosing decides what Flisk may **change**, and which private repositories it may read. A public repository can be read without choosing it, as by everybody on the internet.
+- Flisk asks GitHub for **the repositories the person picks**, not for all of them. Private ones are possible too. A repository that was not chosen is not read and not changed, also when it is public.
 - The person picks them on GitHub's own page and can take them back there.
 - The key stays in the vault of connectors. The model, the browser and the computers of tasks never get it.
 
@@ -18,7 +18,7 @@ GitHub has two kinds of app ([comparison](https://docs.github.com/en/apps/oauth-
 
 | | OAuth app (today) | GitHub App |
 | --- | --- | --- |
-| Which repositories | All public ones, or all with `repo` | The ones the person picks. Reading any public one is always possible |
+| Which repositories | All public ones, or all with `repo` | The ones the person picks. |
 | What it may do | One wide scope | Each right by itself |
 | How long a key lives | No end by default | [8 hours](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app), renewed for up to 6 months |
 | Whose rights | The person's | Only what **both** the person and the app may do |
@@ -40,7 +40,7 @@ GitHub has two kinds of app ([comparison](https://docs.github.com/en/apps/oauth-
 3. **It is not the app of the review bot** (`github-app`). That one acts as a bot. Adding write access to it would ask everybody who installed it for more than they came for.
 4. **The key lives in the vault** ([0007](0007-vault-and-refresh.md)), which already renews keys. **It ends 30 days after the person connected**, used or not, as Chat's own key does today. Then they connect again. No action returns it. `git_credential` is removed when chat no longer needs it.
 5. **A computer gets a copy of the code, not a key.** connectors reads the repository and puts the files there. In the Chat of a project this holds from the day that `save_change` works (step 3 of 0159): Chat then puts no GitHub key on the computer, also not its old one. Otherwise the model could push by itself, and the yes of 0161 would mean nothing.
-6. **Before each write connectors asks GitHub again** whether this person can write to this repository. The repository that Platform names is never proof.
+6. **Before each read and each write connectors asks GitHub again** whether this person chose this repository, and before a write also whether they can write to it. GitHub's key alone would read every public repository, so connectors checks it itself. The repository that Platform names is never proof.
 7. **Ending it.** Disconnecting on `account.flisk.si` or the 30 days delete the key here and end it at GitHub. **Signing out of Chat ends it for Chat**, because this key can write: Chat then has to connect again. An outside agent that reads GitHub for the person goes on, as 0128 promises; it can never save a change (0161). When no outside agent uses the connection, signing out of Chat ends it at GitHub too, and so does the hourly cleanup after the last one is gone. Removing the app on GitHub has the same effect at the next call.
 
 ## What the person sees

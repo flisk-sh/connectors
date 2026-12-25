@@ -286,6 +286,9 @@ bun install        # only the first time
 bun run test       # builds the catalog and the adapter registry, then bun test
 ```
 
+Another app can try reading and saving code without the live site: `test/github-stand.js` runs the real `github` connector in memory, in
+front of a small GitHub that is not real (`test/fake-github.js`). The switch `GITHUB_ENABLED` on the live site is not involved.
+
 ## Deploy
 
 A merge to `main` deploys: `.github/workflows/deploy.yml` calls the shared `deploy-worker.yml` in flisk-sh/.github. It runs
