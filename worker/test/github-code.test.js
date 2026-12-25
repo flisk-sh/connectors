@@ -118,6 +118,13 @@ describe('reading', () => {
   test.each([['.env', 400], ['logo.png', 400], ['../x', 400], ['src//a.js', 400], ['.git/config', 400], ['nothing.txt', 404]])('read_file refuses %s', async (path, status) => {
     expect((await act('read_file', { repo: REPO, commit: g.first, path })).status).toBe(status);
   });
+  test('a public repository can be read without choosing it, and still not changed', async () => {
+    g.installs = [];
+    g.info.private = false;
+    expect((await act('list_files', { repo: REPO })).status).toBe(200);
+    expect((await act('read_file', { repo: REPO, commit: g.first, path: 'src/a.js' })).status).toBe(200);
+    expect((await act('save_change', change())).status).toBe(403);
+  });
   test('a repository Flisk may not see says where to choose it', async () => {
     const r = await act('list_files', { repo: 'alice/other' });
     expect(r.status).toBe(404);

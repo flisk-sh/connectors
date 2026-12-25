@@ -23,7 +23,7 @@ A signed-in person can ask for a mail address for one task, such as `<random let
 
 ## Your code on GitHub
 
-This part is built and switched off ([ADR 0160](docs/adr/0160-github-for-chosen-repositories.md), [ADR 0161](docs/adr/0161-a-person-saves-each-change.md)). It starts when you connect GitHub and choose repositories.
+This part is built and switched off ([ADR 0160](docs/adr/0160-github-for-chosen-repositories.md), [ADR 0161](docs/adr/0161-a-person-saves-each-change.md)). It starts when you connect GitHub. Flisk can change only the repositories you choose there, and read only those private ones. A public repository can be read without choosing it, as by everybody on the internet.
 
 **What is kept:**
 

@@ -1,4 +1,5 @@
-// Reading and changing the code of a repository the person chose, as that person (ADR 0159, 0160, 0161). Part of the github connector:
+// Reading and changing the code of a repository, as the person (ADR 0159, 0160, 0161). Changing it, and reading a private one, needs a
+// repository the person chose at GitHub; a public one can be read by everybody, so also here. Part of the github connector:
 // adapters/github.js hands it list_files, read_file and save_change.
 //
 // save_change is the only thing here that writes, and it writes one way: one commit on a flisk/ branch, and a pull request. It never

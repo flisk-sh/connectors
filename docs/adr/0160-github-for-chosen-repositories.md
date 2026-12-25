@@ -4,7 +4,7 @@ Status: Accepted (2026-12-25, by the owner). Built in connectors and switched of
 
 ## In short
 
-- Flisk asks GitHub for **the repositories the person picks**, not for all of them. Private ones are possible too.
+- Flisk asks GitHub for **the repositories the person picks**, not for all of them. Private ones are possible too. Choosing decides what Flisk may **change**, and which private repositories it may read. A public repository can be read without choosing it, as by everybody on the internet.
 - The person picks them on GitHub's own page and can take them back there.
 - The key stays in the vault of connectors. The model, the browser and the computers of tasks never get it.
 
@@ -18,7 +18,7 @@ GitHub has two kinds of app ([comparison](https://docs.github.com/en/apps/oauth-
 
 | | OAuth app (today) | GitHub App |
 | --- | --- | --- |
-| Which repositories | All public ones, or all with `repo` | The ones the person picks |
+| Which repositories | All public ones, or all with `repo` | The ones the person picks. Reading any public one is always possible |
 | What it may do | One wide scope | Each right by itself |
 | How long a key lives | No end by default | [8 hours](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app), renewed for up to 6 months |
 | Whose rights | The person's | Only what **both** the person and the app may do |
