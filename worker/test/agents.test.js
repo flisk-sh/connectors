@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { ENV, NOW, URL_BASE, harness } from './support.js';
 import { createCatalog } from '../src/catalog.js';
 import { CATALOG } from '../src/catalog.generated.js';
-import { ACCESS_SECONDS, GRACE_SECONDS, clientNameFor, issueCode, pendingRequest, sha256b64 } from '../src/agents.js';
+import { ACCESS_SECONDS, GRACE_SECONDS, clientNameFor, issueCode, matchCode, pendingRequest, sha256b64 } from '../src/agents.js';
 import { bytesToB64url, encodeUtf8 } from '../src/base64url.js';
 
 const ON = { ...ENV, AGENTS_ENABLED: '1' };
@@ -404,5 +404,87 @@ describe("other people's data has its own tick (ADR 0134)", () => {
     expect((await runCall(ctx, claims, 'analytics', 'stuck_visitors', {})).body.error).toBe('not_ticked');
     const ticked = { ...claims, connectors: ['analytics', 'analytics:others'] };
     expect((await runCall(ctx, ticked, 'analytics', 'stuck_visitors', {})).body.error).not.toBe('not_ticked');
+  });
+});
+
+describe('an app on the person\'s own computer: flisk login (ADR 0153)', () => {
+  const HERE = 'http://127.0.0.1:4567/callback';
+  async function atPage(h, extra = {}) {
+    const { body } = await registered(h, [HERE]);
+    const auth = await h.get(authorizeUrl(body.client_id, { redirect_uri: HERE, ...extra }), { env: ON });
+    const to = new URL(auth.headers.get('location'));
+    if (to.origin === 'http://127.0.0.1:4567') return { to };
+    const cookie = auth.headers.get('set-cookie').split(';')[0];
+    const res = await h.send(form('/agent/return', { flisk_token: await loginToken() }, { cookie }), ON);
+    const html = await res.text();
+    return { client_id: body.client_id, status: res.status, location: res.headers.get('location'), html, nonce: html.match(/name="nonce" value="([^"]+)"/)?.[1], cookie: res.headers.get('set-cookie')?.split(';')[0] };
+  }
+  const allow = (h, c, ticks) => {
+    const fields = new URLSearchParams([['nonce', c.nonce], ['decision', 'allow'], ...ticks.map((t) => ['c', t])]);
+    return h.send(form('/agent/consent', fields, { cookie: c.cookie }), ON);
+  };
+  const tokens = async (h, c) => {
+    const code = new URL((await allow(h, c, ['maps'])).headers.get('location')).searchParams.get('code');
+    return (await exchange(h, { ...c, code }, { redirect_uri: HERE })).json();
+  };
+  const revoke = (h, token) => h.send(form('/agent/revoke', { token }), ON);
+
+  test('the code is fixed by the challenge; flisk-cli checks the same pair', async () => {
+    expect(await matchCode('E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM')).toBe('MPSN-WVDN');
+  });
+
+  test('the page shows the code, and does not claim that a company reads the answers', async () => {
+    const c = await atPage(setup());
+    expect(c.html).toContain(await matchCode(challenge));
+    expect(c.html).toContain('go to that app');
+    expect(c.html).not.toContain('its AI model reads them');
+  });
+
+  test('claude.ai gets no code', async () => {
+    expect((await atConsent(setup())).html).not.toContain('showed a code');
+  });
+
+  test('the page lists only what the app asked for, still not ticked, and a hand-made form cannot add more', async () => {
+    const h = setup();
+    const c = await atPage(h, { connectors: 'maps' });
+    expect([...c.html.matchAll(/name="c" value="([^"]+)"/g)].map((m) => m[1])).toEqual(['maps']);
+    expect(c.html).not.toMatch(/checked/i);
+    const all = [...(await atPage(h)).html.matchAll(/name="c" value="([^"]+)"/g)].map((m) => m[1]);
+    const other = all.find((n) => n !== 'maps');
+    expect(other).toBeTruthy();
+    expect((await allow(h, c, [other])).status).toBe(400);
+  });
+
+  test('a connector Flisk does not offer, or a malformed list, goes back to the app as an error', async () => {
+    const h = setup();
+    const none = await atPage(h, { connectors: 'nope' });
+    expect(none.status).toBe(302);
+    const back = new URL(none.location);
+    expect(back.origin + back.pathname).toBe(HERE);
+    expect([back.searchParams.get('error'), back.searchParams.get('state')]).toEqual(['invalid_scope', 'st']);
+    expect((await atPage(h, { connectors: 'a b' })).to.searchParams.get('error')).toBe('invalid_request');
+  });
+
+  test('the token answer says who signed in', async () => {
+    const h = setup();
+    expect((await tokens(h, await atPage(h))).login).toBe('alice');
+  });
+
+  test.each(['access_token', 'refresh_token'])('signing out with the %s ends the connection', async (kind) => {
+    const h = setup();
+    const c = await atPage(h);
+    const t = await tokens(h, c);
+    expect((await mcp(h, t.access_token)).status).toBe(200);
+    expect((await revoke(h, t[kind])).status).toBe(200);
+    expect((await mcp(h, t.access_token)).status).toBe(401);
+    expect((await refresh(h, c, t.refresh_token)).status).toBe(400);
+  });
+
+  test('an unknown token changes nothing, and a missing one is an error', async () => {
+    const h = setup();
+    const t = await tokens(h, await atPage(h));
+    expect((await revoke(h, 'fat_unknown')).status).toBe(200);
+    expect((await revoke(h, '')).status).toBe(400);
+    expect((await mcp(h, t.access_token)).status).toBe(200);
   });
 });

@@ -33,7 +33,7 @@ import { isLoginBrokered, loginConnectDone, startLoginConnect } from './login-co
 import { startFleetCleanup } from './fleet-cleanup.js';
 import { startGithubIdFill } from './github-id.js';
 import { PROBE_CLAIMS, isProbeKey } from './probe-key.js';
-import { agentsOn, authenticateAgent, authorize, discovery, issuerOf, loginReturn, register, token as agentToken } from './agents.js';
+import { agentsOn, authenticateAgent, authorize, discovery, issuerOf, loginReturn, register, revoke as agentRevoke, token as agentToken } from './agents.js';
 import { consent, consentSubmit } from './agents-consent.js';
 import { disconnectAgents, listAgents, listWaiting } from './agents-api.js';
 import { endConnection } from './agents.js';
@@ -250,6 +250,7 @@ async function agentRoutes(req, ctx, pathname) {
   if (pathname === '/agent/return') { vaultKey(ctx.env); return only('POST', () => loginReturn(req, ctx, consent)); }
   if (pathname === '/agent/consent') { vaultKey(ctx.env); return only('POST', () => consentSubmit(req, ctx)); }
   if (pathname === '/agent/token') return only('POST', () => agentToken(req, ctx));
+  if (pathname === '/agent/revoke') return only('POST', () => agentRevoke(req, ctx));
   return null;
 }
 
