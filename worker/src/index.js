@@ -7,7 +7,7 @@
 //   POST /api/pending/<id>/refuse            approve     say no to a pending call: it never runs (ADR 0156)
 //   GET  /agent/pending/<id>                 agent       what happened to a change this person's agent asked for (ADR 0154)
 //   POST /api/revoke-all                     manage      revoke every grant of this user
-//   POST /api/revoke                         manage      revoke one connector's grant: {connector}
+//   POST /api/revoke                         manage      revoke one connector's grant: {connector}, or {connector, only: 'app'} at a sign-out
 //   POST /mcp                                read        JSON-RPC MCP server (list_connections, describe, call, request_status);
 //                                            GEL's probe key may list the tools here, never call one (src/probe-key.js)
 //   POST /connect/<name>/start               form t (manage) + return: top-level navigation to the provider (oauth),
@@ -25,7 +25,7 @@
 import { CATALOG } from './catalog.generated.js';
 import { createCatalog } from './catalog.js';
 import { listConnections } from './connections.js';
-import { VaultUnavailable, revokeAll, revokeOne, vaultKey } from './vault.js';
+import { VaultUnavailable, closeTo, revokeAll, revokeOne, vaultKey } from './vault.js';
 import { appSecrets, authenticate, isBrowserCall, json, readJsonBody } from './http.js';
 import { approvePending, handleMcp, pendingOutcome, refusePending, runCall } from './gateway.js';
 import { endGithubOf, startGithubCleanup } from './github-access.js';
@@ -40,7 +40,7 @@ import { PROBE_CLAIMS, isProbeKey } from './probe-key.js';
 import { agentsOn, authenticateAgent, authorize, discovery, issuerOf, loginReturn, register, revoke as agentRevoke, token as agentToken } from './agents.js';
 import { consent, consentSubmit } from './agents-consent.js';
 import { disconnectAgents, listAgents, listWaiting } from './agents-api.js';
-import { endConnection } from './agents.js';
+import { agentUses, endConnection } from './agents.js';
 import { landing } from './landing.js';
 import { personRoutes } from './person.js';
 import { mailboxRoutes, receiveMail, startMailCleanup } from './mailbox.js';
@@ -77,7 +77,7 @@ export async function handle(req, env, deps = {}) {
       const auth = await authenticate(req, env, d, 'read');
       if (auth.response) return auth.response;
       vaultKey(env);
-      return json(200, { connections: await listConnections(ctx.db, auth.claims.login, d.catalog, { anon: auth.claims.anon, env }) });
+      return json(200, { connections: await listConnections(ctx.db, auth.claims.login, d.catalog, { anon: auth.claims.anon, env, app: auth.claims.app }) });
     }
 
     if (pathname === '/api/call') {
@@ -161,6 +161,12 @@ export async function handle(req, env, deps = {}) {
       const name = body && typeof body.connector === 'string' ? body.connector : '';
       if (!d.catalog.get(name)) return json(404, { error: 'unknown_connector' });
       vaultKey(env);
+      // {only: "app"}: for the app that asks, as at its sign-out. While an outside agent uses the connection too, it goes on for that agent.
+      if (body.only !== undefined && body.only !== 'app') return json(400, { error: 'only' });
+      if (body.only === 'app' && (await agentUses(ctx, auth.claims.login, name))) {
+        await closeTo(ctx.db, auth.claims.login, name, auth.claims.app, d.now());
+        return json(200, { revoked: 0, closed: true });
+      }
       if (name === 'github') await endGithubOf(ctx, auth.claims.login);
       return json(200, { revoked: await revokeOne(ctx.db, auth.claims.login, name, d.now()) });
     }

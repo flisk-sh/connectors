@@ -329,6 +329,17 @@ export async function revoke(req, ctx) {
   return json(200, {});
 }
 
+/** Can an outside agent of this person still use this connector? It has to be ticked, and the agent's sign-in still alive. */
+export async function agentUses(ctx, login, connector) {
+  if (!agentsOn(ctx.env)) return false;
+  const row = await ctx.db
+    .prepare(`SELECT 1 AS yes FROM agent_connections c WHERE c.login = ? AND c.revoked_at IS NULL
+      AND EXISTS (SELECT 1 FROM json_each(c.connectors) WHERE value = ?)
+      AND EXISTS (SELECT 1 FROM agent_tokens t WHERE t.conn_id = c.id AND t.kind = 'refresh' AND t.used_at IS NULL AND t.expires > ?)`)
+    .bind(login, connector, ctx.deps.now()).first();
+  return !!row;
+}
+
 /** Claims for /mcp from "Authorization: Bearer fat_...", or null. Only the hash is looked up. */
 export async function authenticateAgent(ctx, header) {
   const raw = /^Bearer (fat_[A-Za-z0-9_-]{43})$/.exec(header || '');

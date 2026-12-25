@@ -84,15 +84,32 @@ export async function openGrant(env, login, connector, sealed) {
 const isoOf = (now) => new Date(now * 1000).toISOString();
 const changesOf = (res) => (res && res.meta ? res.meta.changes : (res && res.changes) || 0);
 
+/** Did the person end this connection for one app only (closeTo)? */
+export const closedTo = (row, app) => !!row.closed_to && JSON.parse(row.closed_to).includes(app);
+
+// Ends a connection for one app: signing out of Chat must not leave it open there, and must not stop an outside agent that uses the
+// same one (ADR 0128, 0160). Answers the row count (0 or 1).
+export async function closeTo(db, login, connector, app, now) {
+  const res = await db
+    .prepare(
+      `UPDATE grants SET closed_to = json_insert(COALESCE(closed_to, '[]'), '$[#]', ?1), updated = ?2
+       WHERE login = ?3 AND connector = ?4 AND grant_enc IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM json_each(COALESCE(grants.closed_to, '[]')) WHERE value = ?1)`,
+    )
+    .bind(app, isoOf(now), login, connector)
+    .run();
+  return changesOf(res);
+}
+
 // Row for one (login, connector), with the grant opened when it exists and is not revoked. githubId is the caller's GitHub id
-// when known: a row stored for another id is not theirs.
-export async function loadGrant(db, env, login, connector, githubId) {
+// when known: a row stored for another id is not theirs. app: the app that asks, when known: a connection closed to it is none for it.
+export async function loadGrant(db, env, login, connector, githubId, app) {
   const row = await db
     .prepare('SELECT * FROM grants WHERE login = ? AND connector = ?')
     .bind(login, connector)
     .first();
   if (!row || notTheirs(row.github_id, githubId)) return null;
-  if (!row.grant_enc || row.revoked_at) return { row, grant: null };
+  if (!row.grant_enc || row.revoked_at || closedTo(row, app)) return { row, grant: null };
   return { row, grant: await openGrant(env, login, connector, row.grant_enc) };
 }
 
@@ -111,6 +128,7 @@ export async function saveGrant(db, env, login, connector, grant, now, githubId 
          last_error = NULL,
          updated = excluded.updated,
          revoked_at = NULL,
+         closed_to = NULL,
          github_id = excluded.github_id`,
     )
     .bind(login, connector, sealed, expires, isoOf(now), githubId)
