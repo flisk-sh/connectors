@@ -78,6 +78,7 @@ function nextOfDeployment({ status, reason }) {
   if (status !== 'failed') return null;
   if (/^clone failed/.test(reason)) return 'Ship reads only public GitHub repositories with at least one pushed commit. Check the name, make the repository public or push the code, then ask for the deploy again.';
   if (/^no free provider/.test(reason)) return `Ship has nowhere to run the app: ${CONNECT}.`;
+  if (/^(start pod failed|share failed|this provider cannot)/.test(reason)) return `The computer it runs on is the problem, not the code. Ask for the deploy again in a few minutes. If it fails again, connect another free provider at ${BASE}.`;
   return 'The reason and the end of the log say what went wrong. Fix it in the repository, push, then ask for the deploy again.';
 }
 const withNext = (row, next) => (next ? { ...row, next } : row);

@@ -118,6 +118,7 @@ describe('what an agent is told to do next', () => {
     // Texts of ship: src/deploy.js and src/pod.js in flisk-sh/ship.
     expect(await nextOf('deployment', { status: 'failed', reason: "clone failed: fatal: could not read Username for 'https://github.com'" })).toContain('public GitHub');
     expect(await nextOf('deployment', { status: 'failed', reason: 'no free provider to run on: open Providers and connect one' })).toContain('https://ship.flisk.si');
+    for (const reason of ['start pod failed: x', 'share failed: x', 'this provider cannot give a public link']) expect(await nextOf('deployment', { status: 'failed', reason })).toContain('not the code');
     expect(await nextOf('deployment', { status: 'failed', reason: 'build failed: x' })).toContain('push');
     expect(await nextOf('deployment', { status: 'replaced' })).toContain('projects');
   });
@@ -140,6 +141,8 @@ describe('ship through the gateway', () => {
     expect(waiting.body.pending.summary).toContain('octo/shop');
     expect(waiting.body.next).toContain('Nothing has run yet');
     expect(sent).toHaveLength(1);
+    const off = (await runCall({ ...ctx, env: ENV }, { ...agent, connectors: [] }, 'ship', 'projects', {})).body.message;
+    expect(off).toContain('not available');
     const account = { login: 'alice', app: 'account', scopes: ['approve'] };
     const done = await approvePending(ctx, account, waiting.body.pending.id);
     expect(done.body.result).toMatchObject({ untrusted: true, source: 'ship', data: { deployment: 'd1' } });

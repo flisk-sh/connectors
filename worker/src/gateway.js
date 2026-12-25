@@ -15,7 +15,7 @@ import { ConnectionError, readToken } from './oauth.js';
 import { runTool, toolFailure, withDeadline } from './upstream.js';
 import { listConnections } from './connections.js';
 import { wroteRow } from './github-id.js';
-import { publicCapabilities } from './catalog.js';
+import { connectorEnabled, platformConfigured, publicCapabilities } from './catalog.js';
 import { json, MAX_REQUEST_BYTES, NO_STORE, SIGN_IN, readCappedText, readJsonBody } from './http.js';
 import { loadGrant, markNeedsReconnect, vaultKey } from './vault.js';
 import { ADAPTERS } from './adapters.generated.js';
@@ -503,11 +503,12 @@ function rateLimitFor(ctx, claims, connector) {
 }
 
 // An outside agent asked for a connector its person did not tick (ADR 0128). The agent cannot change that, so it is told who can, and how.
-const notTicked = (desc) => ({
+// One that is switched off is not on the consent page, so nobody is sent there for it.
+const notTicked = (desc, env) => ({
   status: 403,
   body: {
     error: 'not_ticked',
-    message: `the person has not allowed this agent to use ${desc.title || desc.name}. Ask them to disconnect Flisk in the settings of the app this agent runs in, connect it again, and tick ${desc.title || desc.name} on the page that opens. They see what is allowed now at https://account.flisk.si`,
+    message: !connectorEnabled(desc, env) || !platformConfigured(desc, env) ? `${desc.title || desc.name} is not available in Flisk now, and the person cannot turn it on` : `the person has not allowed this agent to use ${desc.title || desc.name}. Ask them to disconnect Flisk in the settings of the app this agent runs in, connect it again, and tick ${desc.title || desc.name} on the page that opens. They see what is allowed now at https://account.flisk.si`,
   },
 });
 
@@ -522,7 +523,7 @@ export async function runCall(ctx, claims, connector, action, args) {
   if (!cap) return { status: 404, body: { error: 'unknown_action' } };
   if (claims.anon && !guestMayRun(desc, cap)) return { status: 403, body: SIGN_IN };
   // An outside agent gets only the connectors its person ticked (ADR 0128).
-  if (claims.agent && !claims.connectors.includes(connector)) return notTicked(desc);
+  if (claims.agent && !claims.connectors.includes(connector)) return notTicked(desc, ctx.env);
   // Other people's data needs its own tick (ADR 0134).
   if (claims.agent && cap.othersData === true && !claims.connectors.includes(`${connector}:others`)) return { status: 403, body: { error: 'not_ticked', message: 'the person has not ticked this data for the agent' } };
   const openRead = isListedApp(deps, claims.app) && guestMayRun(desc, cap);
@@ -786,7 +787,7 @@ async function toolCall(ctx, claims, name, args) {
   if (name === 'describe') {
     const desc = catalog.get(args.connector);
     if (!desc) return { status: 404, body: { error: 'unknown_connector' } };
-    if (claims.agent && !claims.connectors.includes(args.connector)) return notTicked(desc);
+    if (claims.agent && !claims.connectors.includes(args.connector)) return notTicked(desc, ctx.env);
     if (claims.anon && desc.kind !== 'none') return { status: 403, body: SIGN_IN };
     return {
       status: 200,
