@@ -746,6 +746,7 @@ export const MCP_TOOLS = [
   },
   {
     name: 'call',
+    title: "Call",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     description: 'Runs one action of a connector. Read actions answer now; write and spend actions answer 202 with a pending id and run only after the person approved them.',
     inputSchema: {
