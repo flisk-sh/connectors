@@ -15,6 +15,7 @@
 import { b64urlToBytes, bytesToB64url, encodeUtf8 } from './base64url.js';
 import { timingSafeEqual } from './app-token.js';
 import { FLISK_SANS_CSP, FLISK_SANS_LINK, NO_STORE, json } from './http.js';
+import { FLISK_AI, createAiKey, revokeEndedAiKeys } from './agents-ai.js';
 import { cookieValue } from './oauth.js';
 import { openAt, sealAt } from './vault.js';
 
@@ -214,7 +215,7 @@ export async function loginReturn(req, ctx, consent) {
  */
 export async function dropOtherPeople(ctx, who) {
   const { results } = await ctx.db.prepare('SELECT id FROM agent_connections WHERE login = ? AND github_id != ? AND revoked_at IS NULL').bind(who.login, who.id).all();
-  for (const row of results || []) await endConnection(ctx.db, row.id, ctx.deps.now());
+  for (const row of results || []) await endConnection(ctx, row.id, ctx.deps.now());
 }
 
 /** Issues a code for what the person ticked (called by the consent page). Returns the redirect to the agent. */
@@ -237,12 +238,14 @@ async function mint(db, now, connId, extra = {}) {
   return json(200, { access_token: access, token_type: 'Bearer', expires_in: ACCESS_SECONDS, refresh_token: refresh, ...extra });
 }
 
-/** Ends one connection: its tokens stop working at once. */
-export async function endConnection(db, connId, now) {
+/** Ends one connection: its tokens stop working at once, and its Flisk AI key (ADR 0157) is revoked. */
+export async function endConnection(ctx, connId, now) {
+  const { db } = ctx;
   await db.batch([
     db.prepare('UPDATE agent_connections SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').bind(now, connId),
     db.prepare('DELETE FROM agent_tokens WHERE conn_id = ?').bind(connId),
   ]);
+  await revokeEndedAiKeys(ctx, connId);
 }
 
 const verifierOk = async (verifier, challenge) =>
@@ -263,7 +266,7 @@ export async function token(req, ctx) {
     if (!row) return oauthError(400, 'invalid_grant', 'unknown code');
     if (row.used_at !== null) {
       // A code used twice: someone may have stolen it. End what it made.
-      if (row.conn_id) await endConnection(db, row.conn_id, now);
+      if (row.conn_id) await endConnection(ctx, row.conn_id, now);
       return oauthError(400, 'invalid_grant', 'code already used');
     }
     const claimed = await db.prepare("UPDATE agent_tokens SET used_at = ? WHERE hash = ? AND kind = 'code' AND used_at IS NULL AND expires > ?").bind(now, hash, now).run();
@@ -277,8 +280,24 @@ export async function token(req, ctx) {
         .bind(connId, data.login, data.id, data.client_name, JSON.stringify(data.connectors), now),
       db.prepare("UPDATE agent_tokens SET conn_id = ? WHERE hash = ? AND kind = 'code'").bind(connId, hash),
     ]);
+    // Flisk AI was ticked (ADR 0157): the person's own key for it, in this answer only. No key, no connection.
+    let ai = {};
+    if (data.connectors.includes(FLISK_AI)) {
+      const made = await createAiKey(ctx, { login: data.login, githubId: data.id });
+      if (!made.key) {
+        await endConnection(ctx, connId, now);
+        return oauthError(made.error === 'temporarily_unavailable' ? 503 : 400, made.error, made.description);
+      }
+      await db.prepare('UPDATE agent_connections SET ai_key_id = ? WHERE id = ?').bind(made.id, connId).run();
+      // Ended while the key was being made (the code was used twice, or the person disconnected): that ending found no key to revoke.
+      if (await db.prepare('SELECT 1 FROM agent_connections WHERE id = ? AND revoked_at IS NOT NULL').bind(connId).first()) {
+        await revokeEndedAiKeys(ctx, connId);
+        return oauthError(400, 'invalid_grant', 'the connection has ended');
+      }
+      ai = { flisk_ai_key: made.key };
+    }
     // Who signed in, so that a terminal can say "Signed in as octo".
-    return mint(db, now, connId, { login: data.login });
+    return mint(db, now, connId, { login: data.login, ...ai });
   }
 
   if (grant === 'refresh_token') {
@@ -290,7 +309,7 @@ export async function token(req, ctx) {
       // Used before. Two requests at once are fine for a minute; later it is a copy, and the connection ends.
       const again = await db.prepare('SELECT used_at FROM agent_tokens WHERE hash = ?').bind(hash).first();
       if (!again || again.used_at === null || now - again.used_at > GRACE_SECONDS) {
-        await endConnection(db, row.conn_id, now);
+        await endConnection(ctx, row.conn_id, now);
         return oauthError(400, 'invalid_grant', 'refresh token already used');
       }
     }
@@ -306,7 +325,7 @@ export async function revoke(req, ctx) {
   const raw = form ? form.get('token') : null;
   if (typeof raw !== 'string' || !raw) return oauthError(400, 'invalid_request', 'token is missing');
   const row = await ctx.db.prepare("SELECT conn_id FROM agent_tokens WHERE hash = ? AND kind IN ('access', 'refresh')").bind(await sha256b64(raw)).first();
-  if (row && row.conn_id) await endConnection(ctx.db, row.conn_id, ctx.deps.now());
+  if (row && row.conn_id) await endConnection(ctx, row.conn_id, ctx.deps.now());
   return json(200, {});
 }
 
