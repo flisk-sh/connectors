@@ -17,7 +17,8 @@ Every route is listed below. "App token" means `Authorization: App <fa1 token>` 
 | `GET /api/connections` | App token, `read`; guest allowed (kind `none` only) | Lists connectors with this user's status (`connected`, `needs_reconnect`, `not_connected`, `available`, `not_wired`, `not_available`). `not_wired` is a platform connector with no adapter: every action answers 501 (see Adapters). `not_available` is a connector whose enable flag is not `'true'` (google-drive: `GDRIVE_ENABLED`), or a platform connector whose `platformEnv` names are not all set to a value (github-app before `GITHUB_APP_ID` and `GITHUB_APP_KEY` are set); its connect start and callback answer 503 `unavailable` too (the same error code the gateway uses for adapter gates). |
 | `GET /api/connections` | App token, `read`; guest allowed (kind `none` only) | Lists connectors with this user's status (`connected`, `needs_reconnect`, `not_connected`, `available`, `not_wired`, `not_available`). `not_wired` is a platform connector with no adapter: every action answers 501 (see Adapters). `not_available` is a connector whose enable flag is not `'true'` (google-drive: `GDRIVE_ENABLED`); its connect start and callback answer 503 `unavailable` too (the same error code the gateway uses for adapter gates). |
 | `POST /api/call` | App token, scope by the action's `access` (`read`, `write` or `spend`); guest reads of kind `none` only | Body `{connector, action, args}`. Read answers 200 now; write or spend answers 202 with a pending id. |
-| `POST /api/pending/<id>/approve` | App token, `approve`, same login | Runs a pending call once. Expired (more than 10 minutes) or used: 410. |
+| `POST /api/pending/<id>/approve` | App token, `approve`, same login | Runs a pending call once. Expired (more than 10 minutes), used or refused: 410. |
+| `POST /api/pending/<id>/refuse` | App token, `approve`, same login | Says no to a pending call (ADR 0156): it never runs and cannot be approved afterwards. Answers `{"refused": true}`, also the second time. Expired or already approved: 410. |
 | `POST /api/revoke` | App token, `manage` | Revokes one connector's grant. Body `{connector}`; unknown connector: 404. |
 | `POST /api/revoke-all` | App token, `manage` | Revokes every grant of this login. |
 | `POST /mcp` | App token, `read`; guest allowed (kind `none` only) | JSON-RPC MCP server with exactly four tools: `list_connections`, `describe`, `call`, `request_status` (what happened to a change an outside agent asked for, ADR 0155). GEL's probe key (`Authorization: Bearer gelp_...`) may run the handshake and `tools/list` here, never `tools/call`. |
@@ -47,7 +48,7 @@ Rules that hold on every route:
   made for it. A connector with no adapter (for example the platform connectors `host` and `google-maps`) answers 501
   this way for every action. On `/api/pending/<id>/approve` a pending action with no path is marked `failed` and answers 501 too.
 - A write or spend action never runs on `/api/call`. It answers 202 with a pending id, and `POST /api/pending/<id>/approve`
-  runs it once. A second approve answers 410.
+  runs it once. A second approve answers 410. `POST /api/pending/<id>/refuse` ends it without running it.
 
 ## Secrets
 
