@@ -1,4 +1,4 @@
-// The gateway: POST /api/call, POST /api/pending/<id>/approve, and POST /mcp (three tools).
+// The gateway: POST /api/call, POST /api/pending/<id>/approve, and POST /mcp (four tools).
 // Every answer is wrapped as {"untrusted": true, "source": "<connector>", "data": ...} when it carries upstream data.
 // Read actions run now. Write and spend actions only create a pending row; a human-approved call runs them once.
 //
@@ -586,7 +586,7 @@ export async function runCall(ctx, claims, connector, action, args) {
   // An outside agent tells its person where to approve. Nothing runs until they do, and it expires after 10 minutes.
   if (claims.agent) {
     body.approve_at = 'https://account.flisk.si/waiting';
-    body.next = 'Nothing has run yet. Give the person the approve_at link: they have 10 minutes to approve it there. You get no message when they do, so ask them, or look with a read action. If they did not approve it in time, ask for the change again.';
+    body.next = 'Nothing has run yet. Give the person the approve_at link: they have 10 minutes to approve it there. You get no message when they do: ask request_status with the pending id. If it expired, ask for the change again.';
   }
   return { status: 202, body };
 }
@@ -650,7 +650,7 @@ async function failPending(db, id, { status, body }) {
 }
 
 /**
- * GET /agent/pending/<id>: what happened to a change that this person's agent asked for (ADR 0154): waiting, running, done, failed
+ * GET /agent/pending/<id> and the MCP tool request_status (ADR 0155): what happened to a change that this person's agent asked for (ADR 0154): waiting, running, done, failed
  * with the reason, or expired. Never the answer of the call.
  */
 export async function pendingOutcome(ctx, claims, id) {
@@ -721,7 +721,7 @@ export async function approvePending(ctx, claims, id) {
   }
 }
 
-// ---- MCP endpoint: exactly three tools ----
+// ---- MCP endpoint: exactly four tools ----
 
 export const MCP_TOOLS = [
   {
@@ -755,6 +755,18 @@ export const MCP_TOOLS = [
         args: { type: 'object' },
       },
       required: ['connector', 'action'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'request_status',
+    title: 'Check a Request',
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description: 'Says what happened to a write or spend action that an outside agent asked for with call: waiting (the person has not approved it yet), running, done, expired (not approved in 10 minutes), or failed with the reason. It does not return the answer of the action and cannot approve it. Wait at least 10 seconds before asking again.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string', description: 'the pending id that call answered with' } },
+      required: ['id'],
       additionalProperties: false,
     },
   },
@@ -795,6 +807,11 @@ async function toolCall(ctx, claims, name, args) {
           })),
       },
     };
+  }
+  if (name === 'request_status') {
+    // Only outside agents have changes that somebody else approves (ADR 0155). An app of ours approves its own and gets the answer.
+    if (!claims.agent) return { status: 403, body: { error: 'agents_only' } };
+    return typeof args.id === 'string' ? pendingOutcome(ctx, claims, args.id) : { status: 400, body: { error: 'args', message: 'id must be the pending id that call answered with' } };
   }
   return runCall(ctx, claims, args.connector, args.action, args.args);
 }
@@ -839,12 +856,14 @@ async function oneMessage(ctx, claims, msg) {
     if (typeof name !== 'string' || name === '') return rpcError(id, -32602, 'missing tool name');
     if (!MCP_TOOLS.some((t) => t.name === name)) return rpcError(id, -32602, 'unknown tool');
     const args = isPlainObject(params.arguments) ? params.arguments : {};
+    // Waiting for a yes must not use up the calls for real work (ADR 0154), so request_status is neither counted nor recorded.
+    const counted = claims.agent && name !== 'request_status';
     // An outside agent has a daily limit, and each call leaves one row: connector, action, result code (never args or answers).
-    if (claims.agent && (await overDailyLimit(ctx, claims.agent))) {
+    if (counted && (await overDailyLimit(ctx, claims.agent))) {
       return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify({ error: 'daily_limit' }) }], isError: true } };
     }
     const out = await toolCall(ctx, claims, name, args);
-    if (claims.agent) {
+    if (counted) {
       const target = name === 'call' || name === 'describe' ? String(args.connector ?? '') : '';
       await recordCall(ctx, claims.agent, target || '-', name === 'call' ? String(args.action ?? '') : name, out.status);
     }

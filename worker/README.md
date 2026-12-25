@@ -20,7 +20,7 @@ Every route is listed below. "App token" means `Authorization: App <fa1 token>` 
 | `POST /api/pending/<id>/approve` | App token, `approve`, same login | Runs a pending call once. Expired (more than 10 minutes) or used: 410. |
 | `POST /api/revoke` | App token, `manage` | Revokes one connector's grant. Body `{connector}`; unknown connector: 404. |
 | `POST /api/revoke-all` | App token, `manage` | Revokes every grant of this login. |
-| `POST /mcp` | App token, `read`; guest allowed (kind `none` only) | JSON-RPC MCP server with exactly three tools: `list_connections`, `describe`, `call`. GEL's probe key (`Authorization: Bearer gelp_...`) may run the handshake and `tools/list` here, never `tools/call`. |
+| `POST /mcp` | App token, `read`; guest allowed (kind `none` only) | JSON-RPC MCP server with exactly four tools: `list_connections`, `describe`, `call`, `request_status` (what happened to a change an outside agent asked for, ADR 0155). GEL's probe key (`Authorization: Bearer gelp_...`) may run the handshake and `tools/list` here, never `tools/call`. |
 | `POST /connect/<name>/start` | form `t` (App token, `manage`) and `return`; `Origin` must be the token's app (`https://<app>.flisk.si`) | Top-level navigation. Answers 302 to the provider's authorize page (PKCE S256). For a login-brokered connector (kind `user-key`, auth `login.flisk.si`, e.g. `commerce`) it answers 302 to login instead. |
 | `POST /connect/<name>/done?s=<state>` | No App token. Login's form post; the grant is in the field `flisk_<connect>_grant` (dashes become underscores, must start with `t1.`) | Login-brokered connectors only. Stores the grant for the login that started the connect; answers 303 to the return URL. Any other connector: 404. |
 | `GET /oauth/<name>/callback` | provider redirect (`state` checked) | Exchanges the code (no client secret), stores the grant, answers 303 to `return?connected=<name>`. |
@@ -297,7 +297,7 @@ before `bun test` on a fresh checkout. `bun test` alone fails until they exist.
 - `test/connect.test.js` is the acceptance test: the fixture `test/fixtures/fake.json` goes through connect start,
   the provider callback and `/api/call`, with a stubbed provider. Nothing in `src/` names it.
 - `test/gateway.test.js` covers the mutation refusal, write, pending, approve once, the 410 on the second approve,
-  expiry, tampered args, the three MCP tools, and refresh on 401 and on expiry.
+  expiry, tampered args, the four MCP tools, and refresh on 401 and on expiry.
 - `test/embed.test.js` covers the `/embed` headers, the origin allow-list in the page script, and the body-token route.
 - `test/index.test.js`, `test/vault.test.js`, `test/app-token.test.js` and `test/catalog.test.js` cover the core.
 - `test/upstream-deadline.test.js` covers the time limits: a silent MCP upstream and a silent GET upstream are 504 in bounded time.

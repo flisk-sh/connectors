@@ -7,7 +7,7 @@
 //   GET  /agent/pending/<id>                 agent       what happened to a change this person's agent asked for (ADR 0154)
 //   POST /api/revoke-all                     manage      revoke every grant of this user
 //   POST /api/revoke                         manage      revoke one connector's grant: {connector}
-//   POST /mcp                                read        JSON-RPC MCP server (list_connections, describe, call);
+//   POST /mcp                                read        JSON-RPC MCP server (list_connections, describe, call, request_status);
 //                                            GEL's probe key may list the tools here, never call one (src/probe-key.js)
 //   POST /connect/<name>/start               form t (manage) + return: top-level navigation to the provider (oauth),
 //                                            or to login.flisk.si for a login-brokered user-key connector (ADR 0106)
