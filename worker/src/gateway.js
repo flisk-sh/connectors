@@ -625,6 +625,34 @@ function normalizedArgsOf(connector, action, input) {
   return adapter.normalizeArgs(action, input) ?? input;
 }
 
+const MAY_HAVE_HAPPENED = 'it may have happened, so check before you ask again';
+// A call that is still 'running' this long after it was asked for has died: 10 minutes to approve it, and more than any call takes.
+const RUNNING_MAX_SECONDS = PENDING_TTL_SECONDS + 300;
+
+// Marks a change as failed, with the line the person sees on the page where they approved it, for the agent that asked (ADR 0154).
+// One write, so nobody reads 'failed' without its reason. After a timeout or an error of the service (502, 504) it says that the change may have happened.
+async function failPending(db, id, { status, body }) {
+  const line = visibleLine(String(body.message || body.error));
+  const reason = Array.from(status === 502 || status === 504 ? `${line}: ${MAY_HAVE_HAPPENED}` : line).slice(0, 300).join('');
+  await db.prepare("UPDATE pending SET status = 'failed', error = ? WHERE id = ?").bind(reason, id).run();
+}
+
+/**
+ * GET /agent/pending/<id>: what happened to a change that this person's agent asked for (ADR 0154): waiting, running, done, failed
+ * with the reason, or expired. Never the answer of the call.
+ */
+export async function pendingOutcome(ctx, claims, id) {
+  const row = await ctx.db
+    .prepare("SELECT connector, status, error, created FROM pending WHERE id = ? AND login = ? AND github_id = ? AND app = 'agent'")
+    .bind(id, claims.login, claims.githubId).first();
+  // The same answer for a change that is not there and one of a connector this connection may not use.
+  if (!row || !claims.connectors.includes(row.connector)) return { status: 404, body: { error: 'not_found' } };
+  const age = ctx.deps.now() - row.created;
+  if (row.status === 'waiting' && age > PENDING_TTL_SECONDS) return { status: 200, body: { status: 'expired' } };
+  if (row.status === 'running' && age > RUNNING_MAX_SECONDS) return { status: 200, body: { status: 'failed', reason: `it did not finish: ${MAY_HAVE_HAPPENED}` } };
+  return { status: 200, body: { status: row.status, ...(row.status === 'failed' ? { reason: row.error } : {}) } };
+}
+
 // POST /api/pending/<id>/approve: runs the stored call once. Expired (>10 min) or used: 410.
 export async function approvePending(ctx, claims, id) {
   const { db, catalog, deps } = ctx;
@@ -647,38 +675,36 @@ export async function approvePending(ctx, claims, id) {
     .run();
   const changed = claimed && claimed.meta ? claimed.meta.changes : (claimed && claimed.changes) || 0;
   if (changed !== 1) return { status: 410, body: { error: 'expired_or_used' } };
+  const refuse = async (answer) => {
+    await failPending(db, id, answer);
+    return answer;
+  };
   // A row parked before an action became internal-only is refused here, and never reaches the adapter.
   if (internalOnly(row.connector, row.action)) {
-    await db.prepare("UPDATE pending SET status = 'failed' WHERE id = ?").bind(id).run();
-    return { status: 403, body: { error: 'internal_only' } };
+    return refuse({ status: 403, body: { error: 'internal_only' } });
   }
 
   if ((await sha256Hex(row.args_json)) !== row.args_hash) {
-    await db.prepare("UPDATE pending SET status = 'failed' WHERE id = ?").bind(id).run();
-    return { status: 409, body: { error: 'args_hash' } };
+    return refuse({ status: 409, body: { error: 'args_hash' } });
   }
   // A row parked before the app lost this connector is refused too.
   if (!mayCall(deps, row.app, row.connector)) {
-    await db.prepare("UPDATE pending SET status = 'failed' WHERE id = ?").bind(id).run();
-    return { status: 403, body: { error: 'app_not_allowed' } };
+    return refuse({ status: 403, body: { error: 'app_not_allowed' } });
   }
   const desc = catalog.get(row.connector);
   const cap = catalog.capability(row.connector, row.action);
   if (!desc || !cap || !transportOf(desc, cap)) {
-    await db.prepare("UPDATE pending SET status = 'failed' WHERE id = ?").bind(id).run();
-    return { status: 501, body: { error: 'not wired yet' } };
+    return refuse({ status: 501, body: { error: 'not wired yet' } });
   }
   try {
     // The call runs for the person who parked it: a grant stored for another GitHub id is not used.
     const out = await execute({ ...ctx, githubId: row.github_id }, desc, cap, row.login, JSON.parse(row.args_json));
-    await db
-      .prepare(`UPDATE pending SET status = '${out.status === 200 ? 'done' : 'failed'}' WHERE id = ?`)
-      .bind(id)
-      .run();
+    if (out.status !== 200) return refuse(out);
+    await db.prepare("UPDATE pending SET status = 'done' WHERE id = ?").bind(id).run();
     return out;
   } catch (err) {
-    await db.prepare("UPDATE pending SET status = 'failed' WHERE id = ?").bind(id).run();
-    if (err instanceof ConnectionError) return refusedBody(err.reason);
+    if (err instanceof ConnectionError) return refuse(refusedBody(err.reason));
+    await failPending(db, id, { status: 504, body: { error: 'internal' } });
     throw err;
   }
 }

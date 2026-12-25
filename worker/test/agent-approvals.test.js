@@ -72,6 +72,73 @@ describe('waiting changes', () => {
   });
 });
 
+describe('the agent learns what happened to its change (ADR 0154)', () => {
+  const outcome = async (h, t, id) => {
+    const res = await h.send(new Request(`https://connectors.flisk.si/agent/pending/${id}`, { headers: { authorization: `Bearer ${t}` } }), ON);
+    return { status: res.status, body: await res.json() };
+  };
+  const approve = async (h, id) => h.post(`/api/pending/${id}/approve`, {}, { auth: await acct(['approve']) });
+  const park = async (h, t) => (await body(await mcpCall(h, t, 'items_remove', { id: 7 }))).pending.id;
+
+  test('waiting, then done, without the answer of the call', async () => {
+    const { h, t } = await world();
+    const id = await park(h, t);
+    expect(await outcome(h, t, id)).toEqual({ status: 200, body: { status: 'waiting' } });
+    await approve(h, id);
+    expect(await outcome(h, t, id)).toEqual({ status: 200, body: { status: 'done' } });
+  });
+
+  test('failed, with the reason the person saw', async () => {
+    const { h, t } = await world();
+    const id = await park(h, t);
+    await h.db.prepare('DELETE FROM grants').run();
+    const seen = await (await approve(h, id)).json();
+    expect(await outcome(h, t, id)).toEqual({ status: 200, body: { status: 'failed', reason: seen.message ?? seen.error } });
+  });
+
+  test('expired after 10 minutes, also when nobody looked at it', async () => {
+    const { h, t } = await world();
+    const id = await park(h, t);
+    await h.db.prepare('UPDATE pending SET created = created - 601').run();
+    expect((await outcome(h, t, id)).body).toEqual({ status: 'expired' });
+  });
+
+  test('not for another person, another connector, an app or nobody', async () => {
+    const { h, t } = await world();
+    const id = await park(h, t);
+    expect((await outcome(h, await agent(h, 'conn-bob', 'bob'), id)).status).toBe(404);
+    const fewer = await agent(h, 'conn-2');
+    await h.db.prepare("UPDATE agent_connections SET connectors = '[\"maps\"]' WHERE id = 'conn-2'").run();
+    expect((await outcome(h, fewer, id)).status).toBe(404);
+    expect((await outcome(h, 'nothing', id)).status).toBe(401);
+    const chatRow = await (await h.post('/api/call', { connector: NAME, action: 'items_remove', args: { id: 1 } }, { auth: await chat(['write']) })).json();
+    expect((await outcome(h, t, chatRow.pending.id)).status).toBe(404);
+  });
+
+  test('a service that did not answer and a call that never finished say that it may have happened', async () => {
+    const { h, t } = await world();
+    const id = await park(h, t);
+    await h.db.prepare("UPDATE pending SET status = 'running', created = created - 901").run();
+    expect((await outcome(h, t, id)).body).toEqual({ status: 'failed', reason: expect.stringContaining('may have happened') });
+
+    const up = createUpstream();
+    const slow = harness({ fetch: (url, init) => (String(init?.body).includes('remove_item') ? Promise.reject(new Error('connection reset')) : up.fetch(url, init)) });
+    await saveGrant(slow.db, ENV, 'alice', NAME, { access: 'access-1', refresh: 'refresh-1', expires: NOW + 3600 }, NOW);
+    const agentToken = await agent(slow);
+    const other = await park(slow, agentToken);
+    expect((await approve(slow, other)).status).toBe(502);
+    expect((await outcome(slow, agentToken, other)).body).toEqual({ status: 'failed', reason: expect.stringContaining('may have happened') });
+  });
+
+  test('looking uses none of the calls of the day', async () => {
+    const { h, t } = await world();
+    const id = await park(h, t);
+    const before = (await h.db.prepare('SELECT count(*) AS n FROM agent_calls').first()).n;
+    await outcome(h, t, id);
+    expect((await h.db.prepare('SELECT count(*) AS n FROM agent_calls').first()).n).toBe(before);
+  });
+});
+
 describe('agents list and disconnect', () => {
   test('the list shows name, connectors, last use, calls today and recent calls, only for this person', async () => {
     const { h, t } = await world();

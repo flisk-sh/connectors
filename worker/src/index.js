@@ -4,6 +4,7 @@
 //   GET  /api/connections                    read        list connectors with this user's status
 //   POST /api/call                           any scope   run an action (read now; write/spend -> 202 pending)
 //   POST /api/pending/<id>/approve           approve     run a pending call once
+//   GET  /agent/pending/<id>                 agent       what happened to a change this person's agent asked for (ADR 0154)
 //   POST /api/revoke-all                     manage      revoke every grant of this user
 //   POST /api/revoke                         manage      revoke one connector's grant: {connector}
 //   POST /mcp                                read        JSON-RPC MCP server (list_connections, describe, call);
@@ -25,7 +26,7 @@ import { createCatalog } from './catalog.js';
 import { listConnections } from './connections.js';
 import { VaultUnavailable, revokeAll, revokeOne, vaultKey } from './vault.js';
 import { appSecrets, authenticate, isBrowserCall, json, readJsonBody } from './http.js';
-import { approvePending, handleMcp, runCall } from './gateway.js';
+import { approvePending, handleMcp, pendingOutcome, runCall } from './gateway.js';
 import { callback, clientDocument, startConnect } from './oauth.js';
 import { embedConnections, embedResponse } from './embed.js';
 import { githubAppWebhook } from './webhooks.js';
@@ -251,6 +252,13 @@ async function agentRoutes(req, ctx, pathname) {
   if (pathname === '/agent/consent') { vaultKey(ctx.env); return only('POST', () => consentSubmit(req, ctx)); }
   if (pathname === '/agent/token') return only('POST', () => agentToken(req, ctx));
   if (pathname === '/agent/revoke') return only('POST', () => agentRevoke(req, ctx));
+  const asked = pathname.match(/^\/agent\/pending\/([A-Za-z0-9_-]{1,64})$/);
+  if (asked) return only('GET', async () => {
+    const claims = await authenticateAgent(ctx, req.headers.get('Authorization'));
+    if (!claims) return signInNeeded(req, ctx.env, 'invalid_token');
+    const out = await pendingOutcome(ctx, claims, asked[1]);
+    return json(out.status, out.body);
+  });
   return null;
 }
 
