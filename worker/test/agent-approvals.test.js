@@ -178,6 +178,69 @@ describe('the agent learns what happened to its change (ADR 0154)', () => {
   });
 });
 
+describe('the person refuses a change (ADR 0156)', () => {
+  const answer = async (h, id, verb, auth) => {
+    const res = await h.post(`/api/pending/${id}/${verb}`, {}, { auth: auth ?? (await acct(['approve'])) });
+    return { status: res.status, body: await res.json() };
+  };
+  const park = async (h, t) => (await body(await mcpCall(h, t, 'items_remove', { id: 7 }))).pending.id;
+  const asked = async (h, t, id) => (await h.send(new Request(`https://connectors.flisk.si/agent/pending/${id}`, { headers: { authorization: `Bearer ${t}` } }), ON)).json();
+  const removed = (up) => up.state.toolCalls.filter((c) => c.name === 'remove_item').length;
+  const REFUSED = { status: 200, body: { refused: true } };
+  const TOO_LATE = { status: 410, body: { error: 'expired_or_used' } };
+
+  test('it never runs, leaves the list, cannot be approved afterwards, and the agent is told on both ways', async () => {
+    const { h, up, t } = await world();
+    const id = await park(h, t);
+    expect(await answer(h, id, 'refuse')).toEqual(REFUSED);
+    expect(await answer(h, id, 'refuse')).toEqual(REFUSED);
+    expect(await answer(h, id, 'approve')).toEqual(TOO_LATE);
+    expect(removed(up)).toBe(0);
+    expect((await (await h.get('/api/pending', { auth: await acct(['approve']) })).json()).waiting).toEqual([]);
+    expect(await asked(h, t, id)).toEqual({ status: 'refused' });
+    const tool = await h.send(new Request('https://connectors.flisk.si/mcp', { method: 'POST', headers: { authorization: `Bearer ${t}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'request_status', arguments: { id } } }) }), ON);
+    expect(await body(tool)).toEqual({ status: 'refused' });
+    // Still refused later, not expired.
+    await h.db.prepare('UPDATE pending SET created = created - 9999').run();
+    expect(await asked(h, t, id)).toEqual({ status: 'refused' });
+  });
+
+  test('only who may approve it can refuse it, and an agent never can', async () => {
+    const { h, t } = await world();
+    const id = await park(h, t);
+    expect((await h.send(new Request(`https://connectors.flisk.si/api/pending/${id}/refuse`, { method: 'POST', headers: { authorization: `Bearer ${t}` } }), ON)).status).toBe(401);
+    expect((await answer(h, id, 'refuse', await acct(['approve'], 'mallory'))).status).toBe(404);
+    expect((await answer(h, id, 'refuse', await acct(['read', 'manage']))).status).toBe(403);
+    expect((await answer(h, id, 'refuse', await chat(['approve']))).status).toBe(404);
+    expect((await h.get(`/api/pending/${id}/refuse`, { auth: await acct(['approve']) })).status).toBe(405);
+    const chatRow = await (await h.post('/api/call', { connector: NAME, action: 'items_remove', args: { id: 1 } }, { auth: await chat(['write']) })).json();
+    expect((await answer(h, chatRow.pending.id, 'refuse')).status).toBe(404);
+    expect(await asked(h, t, id)).toEqual({ status: 'waiting' });
+    expect((await answer(h, id, 'approve')).status).toBe(200);
+  });
+
+  test('too late after it was approved or has expired', async () => {
+    const { h, up, t } = await world();
+    const done = await park(h, t);
+    await answer(h, done, 'approve');
+    expect(await answer(h, done, 'refuse')).toEqual(TOO_LATE);
+    expect(await asked(h, t, done)).toEqual({ status: 'done' });
+    expect(removed(up)).toBe(1);
+    const old = await park(h, t);
+    await h.db.prepare('UPDATE pending SET created = created - 601 WHERE id = ?').bind(old).run();
+    expect(await answer(h, old, 'refuse')).toEqual(TOO_LATE);
+    expect(await asked(h, t, old)).toEqual({ status: 'expired' });
+  });
+
+  test('approve and refuse at the same moment: one wins, and a refused change did not run', async () => {
+    const { h, up, t } = await world();
+    const id = await park(h, t);
+    const [no, yes] = await Promise.all([answer(h, id, 'refuse'), answer(h, id, 'approve')]);
+    expect([no.status, yes.status].sort()).toEqual([200, 410]);
+    expect(removed(up)).toBe(yes.status === 200 ? 1 : 0);
+  });
+});
+
 describe('agents list and disconnect', () => {
   test('the list shows name, connectors, last use, calls today and recent calls, only for this person', async () => {
     const { h, t } = await world();
