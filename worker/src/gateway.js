@@ -220,7 +220,7 @@ async function checkWriteOf(ctx, desc, cap, login, input, { refused = null } = {
   }
   const token = held ? held.access : null;
   try {
-    const checked = await adapter.checkWrite({ action: cap.id, args: input, env: platformEnvOf(desc, ctx.env), fetch: ctx.deps.fetch, token, login, connector: desc.name });
+    const checked = await adapter.checkWrite({ action: cap.id, args: input, env: platformEnvOf(desc, ctx.env), fetch: ctx.deps.fetch, token, login, githubId: ctx.githubId, connector: desc.name });
     return checked?.preview ? { preview: checked.preview } : null;
   } catch (err) {
     const status = err && typeof err.status === 'number' ? err.status : 0;

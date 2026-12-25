@@ -15,6 +15,7 @@ export const ROUTES = {
   deployment_read: ['GET', '/api/deployments/{id}'],
 };
 
+const NO_PROVIDER = `Ship has nowhere to run the app. Open ${BASE}, connect a free provider (or the one this project is set to), then ask for the deploy again`;
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 // The same rule as ship's parseRepo, so nobody is asked to approve a repository ship would refuse. What git itself shows as the
@@ -35,7 +36,10 @@ export function approvalSummary(action, args) {
 // What is stored, approved and run: the repository only, written as owner/name.
 export const normalizeArgs = (action, args) => (action === 'deploy' ? { repo: repoOf(args) } : args);
 
-async function ask(ctx, action, { id, body } = {}) {
+// Ship's own sentence about a repository it cannot read: "GitHub does not show octo/shop to the public. ..."
+const repoRefusal = (error) => cleanLog(error).trim().slice(0, 200) || 'Ship cannot read this repository. It has to be public and hold at least one commit';
+
+async function ask(ctx, action, { id, body, query = '' } = {}) {
   const [method, path] = ROUTES[action];
   const token = await signServiceJwt(
     { iss: 'connectors', kid: ctx.key.kid, aud: BASE, login: ctx.login, githubId: ctx.githubId, action, why: 'approved' },
@@ -44,7 +48,7 @@ async function ask(ctx, action, { id, body } = {}) {
   );
   let res;
   try {
-    res = await ctx.fetch(BASE + path.replace('{id}', id), {
+    res = await ctx.fetch(BASE + path.replace('{id}', id) + query, {
       method,
       signal: AbortSignal.timeout(TIMEOUT_MS),
       headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'user-agent': 'flisk-connectors', ...(body ? { 'content-type': 'application/json' } : {}) },
@@ -56,8 +60,9 @@ async function ask(ctx, action, { id, body } = {}) {
     throw err;
   }
   const data = await res.json().catch(() => null);
-  if (res.status === 409) throw fail(403, data?.needs === 'provider' ? `Ship has nowhere to run the app. Open ${BASE}, connect a free provider (or the one this project is set to), then ask for the deploy again` : 'a deploy of this project is still running. Wait until it ends, then ask again');
+  if (res.status === 409) throw fail(403, data?.needs === 'provider' ? NO_PROVIDER : 'a deploy of this project is still running. Wait until it ends, then ask again');
   if (res.status === 404) throw fail(404, 'that is not one of your deployments. The action projects lists the id of the last one of each project');
+  if (res.status === 400 && data?.needs === 'repo') throw fail(400, repoRefusal(data.error));
   if (res.status === 400) throw fail(400, action === 'project_deploy' ? `ship cannot deploy this project. Open it on ${BASE} to see why` : `ship refused this repository. Try it on ${BASE} to see why`);
   if (res.status < 200 || res.status > 299) throw fail(502, `ship answered ${res.status}`);
   if (!data) throw fail(502, 'ship gave no readable answer');
@@ -86,6 +91,17 @@ const withNext = (row, next) => (next ? { ...row, next } : row);
 // The log is written by the deployed app: line breaks stay, other control and hidden characters become spaces.
 const cleanLog = (log) =>
   Array.from(String(log || '')).slice(-LOG_CHARS).join('').split('\n').map((line) => line.replace(UNSAFE_SUMMARY_CHARS, ' ')).join('\n');
+
+// Before the person is asked: a deploy without a provider, or of a repository Ship cannot read, would only fail after their yes (ADR 0158).
+// Ship away or without an answer is no refusal here: the approved call asks again.
+export async function checkWrite({ action, args, env, fetch, login, githubId }) {
+  const key = newestKey(env);
+  if (action !== 'deploy' || !key) return;
+  const repo = repoOf(args);
+  const list = await ask({ key, fetch, login, githubId }, 'project_list', { query: `?deploy=${encodeURIComponent(repo)}` }).catch(() => null);
+  if (list?.deploy?.needs === 'provider') throw fail(400, `Ship has nowhere to run the app yet. Connect a free provider and deploy it at ${BASE}/?repo=${repo}`);
+  if (list?.deploy?.needs === 'repo') throw fail(400, repoRefusal(list.deploy.error));
+}
 
 export async function call({ action, args, env, fetch, login, githubId }) {
   const key = newestKey(env);

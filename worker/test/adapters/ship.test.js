@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'bun:test';
 import { base64url } from 'jose';
-import { approvalSummary, call, normalizeArgs, ROUTES } from '../../src/adapters/ship.js';
+import { approvalSummary, call, checkWrite, normalizeArgs, ROUTES } from '../../src/adapters/ship.js';
 import { createCatalog, platformConfigured } from '../../src/catalog.js';
 import { approvePending, runCall } from '../../src/gateway.js';
 import { verifyServiceJwt } from '../../src/service-jwt.js';
@@ -85,6 +85,26 @@ describe('ship adapter', () => {
     for (const repo of ['shop', 'octo/..', 'https://evil.example/octo/shop', 'octo/shop\nand more', undefined]) expect(() => approvalSummary('deploy', { repo })).toThrow();
   });
 
+  it('asks ship before the person is asked, and stays silent when ship gives no answer', async () => {
+    const check = (fetch, over = {}) => checkWrite({ action: 'deploy', args: { repo: 'https://github.com/octo/shop.git' }, env, fetch, login: 'alice', githubId: 7, ...over });
+    const { sent, fetch } = ship([200, { projects: [], deploy: { needs: 'provider', error: 'connect a free provider first' } }]);
+    await expect(check(fetch)).rejects.toMatchObject({ status: 400, message: expect.stringContaining(`Connect a free provider and deploy it at ${AUD}/?repo=octo/shop`) });
+    expect(sent.map((s) => `${s.method} ${s.url}`)).toEqual([`GET ${AUD}/api/projects?deploy=octo%2Fshop`]);
+    expect(await opened(sent[0], 'project_list')).toMatchObject({ login: 'alice', githubId: 7 });
+    await expect(check(ship([200, { deploy: { needs: 'repo', error: 'GitHub does not show octo/shop\u202e to the public.' } }]).fetch)).rejects.toMatchObject({ status: 400, message: 'GitHub does not show octo/shop  to the public.' });
+    // Ship before its ADR 0041, ship away, and an action that is no deploy.
+    for (const answer of [[200, { projects: [] }], [200, { deploy: null }], [500], [401]]) expect(await check(ship(answer).fetch)).toBeUndefined();
+    const none = ship();
+    await check(none.fetch, { action: 'projects' });
+    await check(none.fetch, { env: {} });
+    expect(none.sent).toHaveLength(0);
+  });
+
+  it('passes on why ship cannot read a repository after the yes', async () => {
+    const { fetch } = ship([200, { id: 'p1' }], [400, { needs: 'repo', error: 'octo/shop has no commits yet. Push your code to GitHub first.' }]);
+    await expect(run('deploy', { repo: 'octo/shop' }, fetch)).rejects.toMatchObject({ status: 400, message: expect.stringContaining('no commits yet') });
+  });
+
   it('turns refusals into plain answers and needs a key', async () => {
     for (const [status, want] of [[401, 502], [404, 404], [500, 502], [302, 502]]) await expect(run('projects', {}, ship([status]).fetch)).rejects.toMatchObject({ status: want });
     await expect(run('deploy', { repo: 'octo/shop' }, ship([200, { id: 'p1' }], [409, { needs: 'provider' }]).fetch)).rejects.toMatchObject({ status: 403, message: expect.stringContaining('ship.flisk.si') });
@@ -132,22 +152,25 @@ describe('what an agent is told to do next', () => {
 describe('ship through the gateway', () => {
   it('an agent reads at once, but a deploy reaches ship only after the person approves it, once', async () => {
     const h = harness({ catalog: createCatalog({ ship: catalog }) });
-    const { sent, fetch } = ship([200, { projects: [] }], [201, { id: 'p1' }], [202, { id: 'd1' }]);
+    const { sent, fetch } = ship([200, { projects: [] }], [200, { projects: [], deploy: { needs: 'provider' } }], [200, { projects: [], deploy: null }], [201, { id: 'p1' }], [202, { id: 'd1' }]);
     const ctx = { env: { ...ENV, ...env }, db: h.db, deps: { ...h.deps, fetch }, catalog: h.deps.catalog };
     const agent = { login: 'alice', githubId: 7, app: 'agent', agent: 'a1', scopes: ['read', 'write'], connectors: ['ship'] };
     expect((await runCall(ctx, agent, 'ship', 'projects', {})).status).toBe(200);
+    // Without a provider nothing waits for the person (ADR 0158).
+    const early = await runCall(ctx, agent, 'ship', 'deploy', { repo: 'octo/shop' });
+    expect(early).toMatchObject({ status: 400, body: { message: expect.stringContaining('Connect a free provider') } });
     const waiting = await runCall(ctx, agent, 'ship', 'deploy', { repo: 'octo/shop' });
     expect(waiting.status).toBe(202);
     expect(waiting.body.pending.summary).toContain('octo/shop');
     expect(waiting.body.next).toContain('Nothing has run yet');
-    expect(sent).toHaveLength(1);
+    expect(sent).toHaveLength(3);
     const off = (await runCall({ ...ctx, env: ENV }, { ...agent, connectors: [] }, 'ship', 'projects', {})).body.message;
     expect(off).toContain('not available');
     const account = { login: 'alice', app: 'account', scopes: ['approve'] };
     const done = await approvePending(ctx, account, waiting.body.pending.id);
     expect(done.body.result).toMatchObject({ untrusted: true, source: 'ship', data: { deployment: 'd1' } });
     expect((await approvePending(ctx, account, waiting.body.pending.id)).status).toBe(410);
-    expect(sent).toHaveLength(3);
+    expect(sent).toHaveLength(5);
     expect((await runCall(ctx, { ...agent, connectors: [] }, 'ship', 'projects', {})).body).toMatchObject({ error: 'not_ticked', message: expect.stringMatching(/tick Ship .*https:\/\/account\.flisk\.si/) });
   });
 });
