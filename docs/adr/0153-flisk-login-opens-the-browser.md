@@ -1,6 +1,6 @@
 # 0153. `flisk login` shows a code and opens the browser
 
-Status: Proposed (2026-12-25). Changes [0131](0131-flisk-cli-signs-in-as-an-outside-app.md) in three places: what the person sees, computers without a browser, and signing out. The rest of 0131 stays.
+Status: Accepted (2026-12-25, by the owner: option A). Not built yet. Changes [0131](0131-flisk-cli-signs-in-as-an-outside-app.md) in three places: what the person sees, computers without a browser, and signing out. The rest of 0131 stays.
 
 ## In short
 
@@ -63,7 +63,7 @@ This is the device flow (RFC 8628). It was made for devices without a browser, s
 
 | Option | Pros | Cons |
 | --- | --- | --- |
-| **A. Show a code to compare, open the browser, continue by itself (recommended)** | Looks like `gh`, with nothing to copy. A code sent to a stranger is useless. Uses the sign-in that is live | Does not work over SSH until `--device` is built |
+| **A. Show a code to compare, open the browser, continue by itself (chosen)** | Looks like `gh`, with nothing to copy. A code sent to a stranger is useless. Uses the sign-in that is live | Does not work over SSH until `--device` is built |
 | **B. Exactly like `gh`: the person enters the code** | Familiar. One flow for every computer | The weakness above, for everybody. More to build: a page for the code, stored codes, limits, and the CLI asking again and again, which costs Worker requests |
 | **C. 0131 as it is: open the browser with no code** | Least work | The person cannot tell which program the page belongs to |
 

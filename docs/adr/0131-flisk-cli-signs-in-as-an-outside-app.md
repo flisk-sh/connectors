@@ -1,6 +1,6 @@
 # 0131. The Flisk CLI signs in like any outside agent
 
-Status: Accepted (2026-12-24, by the owner). Not built yet. Applies rule 4 of [0126](0126-who-signs-in-where.md) and [0128](0128-outside-agents-sign-in.md) to the Flisk CLI. [0153](0153-flisk-login-opens-the-browser.md) (proposed) changes what the person sees, computers without a browser, and signing out.
+Status: Accepted (2026-12-24, by the owner). Not built yet. Applies rule 4 of [0126](0126-who-signs-in-where.md) and [0128](0128-outside-agents-sign-in.md) to the Flisk CLI. [0153](0153-flisk-login-opens-the-browser.md) changes what the person sees, computers without a browser, and signing out.
 
 ## In short
 
