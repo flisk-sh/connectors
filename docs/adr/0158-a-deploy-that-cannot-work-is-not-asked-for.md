@@ -1,6 +1,6 @@
 # 0158. A deploy that cannot work is not asked for
 
-Status: Proposed (2026-12-25). Adds to [0130](0130-add-ship-connector.md). Ship's side is its ADR 0041.
+Status: Accepted (2026-12-25, by the owner). Adds to [0130](0130-add-ship-connector.md). Ship's side is its ADR 0041.
 
 ## In short
 
