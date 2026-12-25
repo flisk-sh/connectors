@@ -64,7 +64,7 @@ describe('ship adapter', () => {
 
   it('reads one deployment and cleans hidden characters out of its log', async () => {
     const { sent, fetch } = ship([200, { id: 'd1', projectId: 'p1', status: 'failed', url: 'https://old-pod', log: 'one\n\u202etwo\u0007', reason: 'no\u200b start', startedAt: 't' }]);
-    expect(await run('deployment', { id: 'd1' }, fetch)).toEqual({ id: 'd1', project: 'p1', status: 'failed', url: null, reason: 'no  start', startedAt: 't', log: 'one\n two ' });
+    expect(await run('deployment', { id: 'd1' }, fetch)).toEqual({ id: 'd1', project: 'p1', status: 'failed', url: null, reason: 'no  start', startedAt: 't', log: 'one\n two ', next: expect.stringContaining('Fix it in the repository') });
     expect(sent[0].url).toBe(`${AUD}/api/deployments/d1`);
     await opened(sent[0], 'deployment_read');
     const live = ship([200, { id: 'd1', projectId: 'p1', status: 'live', url: 'https://pod', domain: 'https://shop.app.flisk.si', log: '' }]);
@@ -82,7 +82,7 @@ describe('ship adapter', () => {
     expect(line).toContain('octo/shop online at a public address');
     expect(line).toContain('later pushes');
     expect(normalizeArgs('deploy', { repo: 'https://github.com/octo/shop', target: 'sevalla' })).toEqual({ repo: 'octo/shop' });
-    for (const repo of ['shop', 'octo/shop.git', 'octo/..', 'https://evil.example/octo/shop', 'octo/shop\nand more', undefined]) expect(() => approvalSummary('deploy', { repo })).toThrow();
+    for (const repo of ['shop', 'octo/..', 'https://evil.example/octo/shop', 'octo/shop\nand more', undefined]) expect(() => approvalSummary('deploy', { repo })).toThrow();
   });
 
   it('turns refusals into plain answers and needs a key', async () => {
@@ -96,6 +96,38 @@ describe('ship adapter', () => {
   });
 });
 
+describe('what an agent is told to do next', () => {
+  const nextOf = async (action, body) => {
+    const data = await run(action, { id: 'd1' }, ship([200, body]).fetch);
+    return (Array.isArray(data) ? data[0] : data).next;
+  };
+  const project = (over) => ({ projects: [{ id: 'p1', repo: 'octo/shop', status: 'live', deployId: 'd1', ...over }] });
+
+  it('a project without a deployment points to the provider: that is all an agent sees of a refused deploy', async () => {
+    expect(await nextOf('projects', project({ status: null, deployId: null }))).toContain('https://ship.flisk.si');
+  });
+
+  it('a sleeping app wakes on a visit, a failed one has a reason, a live or running one needs nothing', async () => {
+    expect(await nextOf('projects', project({ status: 'stopped', sleeping: true }))).toContain('sleeps');
+    expect(await nextOf('projects', project({ status: 'failed' }))).toContain('reason');
+    expect(await nextOf('projects', project())).toBeUndefined();
+    expect(await nextOf('deployment', { status: 'running' })).toBeUndefined();
+  });
+
+  it('a failed deployment says what to do about it', async () => {
+    // Texts of ship: src/deploy.js and src/pod.js in flisk-sh/ship.
+    expect(await nextOf('deployment', { status: 'failed', reason: "clone failed: fatal: could not read Username for 'https://github.com'" })).toContain('public GitHub');
+    expect(await nextOf('deployment', { status: 'failed', reason: 'no free provider to run on: open Providers and connect one' })).toContain('https://ship.flisk.si');
+    expect(await nextOf('deployment', { status: 'failed', reason: 'build failed: x' })).toContain('push');
+    expect(await nextOf('deployment', { status: 'replaced' })).toContain('projects');
+  });
+
+  it('takes the address git itself shows', () => {
+    for (const repo of ['git@github.com:octo/shop.git', 'https://github.com/octo/shop.git']) expect(normalizeArgs('deploy', { repo })).toEqual({ repo: 'octo/shop' });
+    expect(() => normalizeArgs('deploy', { repo: './shop' })).toThrow('pushed to GitHub');
+  });
+});
+
 describe('ship through the gateway', () => {
   it('an agent reads at once, but a deploy reaches ship only after the person approves it, once', async () => {
     const h = harness({ catalog: createCatalog({ ship: catalog }) });
@@ -106,12 +138,13 @@ describe('ship through the gateway', () => {
     const waiting = await runCall(ctx, agent, 'ship', 'deploy', { repo: 'octo/shop' });
     expect(waiting.status).toBe(202);
     expect(waiting.body.pending.summary).toContain('octo/shop');
+    expect(waiting.body.next).toContain('Nothing has run yet');
     expect(sent).toHaveLength(1);
     const account = { login: 'alice', app: 'account', scopes: ['approve'] };
     const done = await approvePending(ctx, account, waiting.body.pending.id);
     expect(done.body.result).toMatchObject({ untrusted: true, source: 'ship', data: { deployment: 'd1' } });
     expect((await approvePending(ctx, account, waiting.body.pending.id)).status).toBe(410);
     expect(sent).toHaveLength(3);
-    expect((await runCall(ctx, { ...agent, connectors: [] }, 'ship', 'projects', {})).body.error).toBe('not_ticked');
+    expect((await runCall(ctx, { ...agent, connectors: [] }, 'ship', 'projects', {})).body).toMatchObject({ error: 'not_ticked', message: expect.stringMatching(/tick Ship .*https:\/\/account\.flisk\.si/) });
   });
 });

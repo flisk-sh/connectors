@@ -502,6 +502,15 @@ function rateLimitFor(ctx, claims, connector) {
   return null;
 }
 
+// An outside agent asked for a connector its person did not tick (ADR 0128). The agent cannot change that, so it is told who can, and how.
+const notTicked = (desc) => ({
+  status: 403,
+  body: {
+    error: 'not_ticked',
+    message: `the person has not allowed this agent to use ${desc.title || desc.name}. Ask them to disconnect Flisk in the settings of the app this agent runs in, connect it again, and tick ${desc.title || desc.name} on the page that opens. They see what is allowed now at https://account.flisk.si`,
+  },
+});
+
 // The one path for every action, used by /api/call and by the MCP "call" tool.
 // claims: {login, app, scopes, githubId?}. Returns {status, body}.
 export async function runCall(ctx, claims, connector, action, args) {
@@ -513,7 +522,7 @@ export async function runCall(ctx, claims, connector, action, args) {
   if (!cap) return { status: 404, body: { error: 'unknown_action' } };
   if (claims.anon && !guestMayRun(desc, cap)) return { status: 403, body: SIGN_IN };
   // An outside agent gets only the connectors its person ticked (ADR 0128).
-  if (claims.agent && !claims.connectors.includes(connector)) return { status: 403, body: { error: 'not_ticked' } };
+  if (claims.agent && !claims.connectors.includes(connector)) return notTicked(desc);
   // Other people's data needs its own tick (ADR 0134).
   if (claims.agent && cap.othersData === true && !claims.connectors.includes(`${connector}:others`)) return { status: 403, body: { error: 'not_ticked', message: 'the person has not ticked this data for the agent' } };
   const openRead = isListedApp(deps, claims.app) && guestMayRun(desc, cap);
@@ -575,7 +584,10 @@ export async function runCall(ctx, claims, connector, action, args) {
   await insertPending(db, [id, claims.login, claims.app, connector, action, argsJson, argsHash, deps.now()], summary, claims.githubId ?? null);
   const body = { pending: { id, connector, action, args: stored, summary } };
   // An outside agent tells its person where to approve. Nothing runs until they do, and it expires after 10 minutes.
-  if (claims.agent) body.approve_at = 'https://account.flisk.si/waiting';
+  if (claims.agent) {
+    body.approve_at = 'https://account.flisk.si/waiting';
+    body.next = 'Nothing has run yet. Give the person the approve_at link: they have 10 minutes to approve it there. You get no message when they do, so ask them, or look with a read action. If they did not approve it in time, ask for the change again.';
+  }
   return { status: 202, body };
 }
 
@@ -716,7 +728,7 @@ export const MCP_TOOLS = [
     name: 'list_connections',
     title: "List Connectors",
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-    description: 'Lists every connector with its kind, title, status and number of actions for this user.',
+    description: 'Lists every connector with its kind, title, status and number of actions for this user. An outside agent sees only the ones its person ticked: another one, such as ship (puts an app online), has to be ticked first, and describe says how.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -734,7 +746,7 @@ export const MCP_TOOLS = [
   {
     name: 'call',
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-    description: 'Runs one action of a connector. Read actions answer now; write and spend actions answer 202 with a pending id.',
+    description: 'Runs one action of a connector. Read actions answer now; write and spend actions answer 202 with a pending id and run only after the person approved them.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -756,12 +768,13 @@ async function toolCall(ctx, claims, name, args) {
   const { catalog } = ctx;
   if (name === 'list_connections') {
     const all = await listConnections(ctx.db, claims.login, catalog, { anon: claims.anon, env: ctx.env, githubId: claims.githubId });
-    return { status: 200, body: { connections: claims.agent ? all.filter((c) => claims.connectors.includes(c.name)) : all } };
+    const about = (c) => ({ ...c, ...(typeof catalog.get(c.name).about === 'string' ? { about: catalog.get(c.name).about } : {}) });
+    return { status: 200, body: { connections: (claims.agent ? all.filter((c) => claims.connectors.includes(c.name)) : all).map(about) } };
   }
   if (name === 'describe') {
     const desc = catalog.get(args.connector);
     if (!desc) return { status: 404, body: { error: 'unknown_connector' } };
-    if (claims.agent && !claims.connectors.includes(args.connector)) return { status: 403, body: { error: 'not_ticked' } };
+    if (claims.agent && !claims.connectors.includes(args.connector)) return notTicked(desc);
     if (claims.anon && desc.kind !== 'none') return { status: 403, body: SIGN_IN };
     return {
       status: 200,

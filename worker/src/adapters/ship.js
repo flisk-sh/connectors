@@ -17,12 +17,13 @@ export const ROUTES = {
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const ID = /^[A-Za-z0-9-]{1,64}$/;
-// The same rule as ship's parseRepo, so nobody is asked to approve a repository ship would refuse.
+// The same rule as ship's parseRepo, so nobody is asked to approve a repository ship would refuse. What git itself shows as the
+// address (https://github.com/octo/shop.git, git@github.com:octo/shop.git) is accepted too, and ship gets octo/shop.
 const REPO = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/;
 
 function repoOf(args) {
-  const repo = typeof args?.repo === 'string' ? args.repo.trim().replace(/^https:\/\/github\.com\//, '').replace(/\/$/, '') : '';
-  if (!REPO.test(repo) || repo.endsWith('.git')) throw fail(400, 'repo must be a GitHub repository like octo/shop');
+  const repo = typeof args?.repo === 'string' ? args.repo.trim().replace(/^(https:\/\/github\.com\/|git@github\.com:)/, '').replace(/\/$/, '').replace(/\.git$/, '') : '';
+  if (!REPO.test(repo) || repo.endsWith('.git')) throw fail(400, 'repo must be a public GitHub repository, written as owner/name like octo/shop. A folder on a computer has to be pushed to GitHub first');
   return repo;
 }
 
@@ -55,13 +56,31 @@ async function ask(ctx, action, { id, body } = {}) {
     throw err;
   }
   const data = await res.json().catch(() => null);
-  if (res.status === 409) throw fail(403, data?.needs === 'provider' ? 'on ship.flisk.si, connect a free provider, or the one this project is set to: the app runs there' : 'a deploy of this project is still running');
-  if (res.status === 404) throw fail(404, 'that is not one of your deployments or projects');
-  if (res.status === 400) throw fail(400, action === 'project_deploy' ? 'ship cannot deploy this project, open it on ship.flisk.si' : 'ship refused this repository');
+  if (res.status === 409) throw fail(403, data?.needs === 'provider' ? `Ship has nowhere to run the app. Open ${BASE}, connect a free provider (or the one this project is set to), then ask for the deploy again` : 'a deploy of this project is still running. Wait until it ends, then ask again');
+  if (res.status === 404) throw fail(404, 'that is not one of your deployments. The action projects lists the id of the last one of each project');
+  if (res.status === 400) throw fail(400, action === 'project_deploy' ? `ship cannot deploy this project. Open it on ${BASE} to see why` : `ship refused this repository. Try it on ${BASE} to see why`);
   if (res.status < 200 || res.status > 299) throw fail(502, `ship answered ${res.status}`);
   if (!data) throw fail(502, 'ship gave no readable answer');
   return data;
 }
+
+// What to do next, in one line, where the state alone does not say it. An agent has only these answers to go on: it is not told
+// when a change it asked for was approved or refused.
+const CONNECT = `connect a free provider at ${BASE}, then ask for the deploy again`;
+function nextOfProject(p) {
+  if (!p.deployId) return `No deployment has started. If a deploy was approved, Ship refused it, most often because no provider is connected: ${CONNECT}.`;
+  if (p.status === 'failed') return 'Read this deployment for the reason.';
+  if (p.sleeping) return 'The app sleeps. It starts again when somebody opens its address in a browser.';
+  return null;
+}
+function nextOfDeployment({ status, reason }) {
+  if (status === 'stopped' || status === 'replaced') return 'This deployment no longer runs. The action projects has the state and address of the app now.';
+  if (status !== 'failed') return null;
+  if (/^clone failed/.test(reason)) return 'Ship reads only public GitHub repositories with at least one pushed commit. Check the name, make the repository public or push the code, then ask for the deploy again.';
+  if (/^no free provider/.test(reason)) return `Ship has nowhere to run the app: ${CONNECT}.`;
+  return 'The reason and the end of the log say what went wrong. Fix it in the repository, push, then ask for the deploy again.';
+}
+const withNext = (row, next) => (next ? { ...row, next } : row);
 
 // The log is written by the deployed app: line breaks stay, other control and hidden characters become spaces.
 const cleanLog = (log) =>
@@ -75,12 +94,12 @@ export async function call({ action, args, env, fetch, login, githubId }) {
   if (action === 'projects') {
     const { projects } = await ask(ctx, 'project_list');
     if (!Array.isArray(projects)) throw fail(502, 'ship gave no readable answer');
-    return projects.map((p) => ({ id: p.id, repo: p.repo, status: p.status, url: p.shortDomain || p.domain || p.url || null, deployment: p.deployId }));
+    return projects.map((p) => withNext({ id: p.id, repo: p.repo, status: p.status, url: p.shortDomain || p.domain || p.url || null, deployment: p.deployId }, nextOfProject(p)));
   }
   if (action === 'deployment') {
     if (typeof args?.id !== 'string' || !ID.test(args.id)) throw fail(400, 'id must be a deployment id from deploy or projects');
     const d = await ask(ctx, 'deployment_read', { id: args.id });
-    return { id: d.id, project: d.projectId, status: d.status, url: d.status === 'live' ? d.shortDomain || d.domain || d.url : null, reason: d.reason && cleanLog(d.reason), startedAt: d.startedAt, log: cleanLog(d.log) };
+    return withNext({ id: d.id, project: d.projectId, status: d.status, url: d.status === 'live' ? d.shortDomain || d.domain || d.url : null, reason: d.reason && cleanLog(d.reason), startedAt: d.startedAt, log: cleanLog(d.log) }, nextOfDeployment(d));
   }
   if (action === 'deploy') {
     const repo = repoOf(args);
