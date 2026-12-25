@@ -688,10 +688,10 @@ async function leaveWaiting(db, row, status) {
 export async function refusePending(ctx, claims, id) {
   const { row, answer } = await answerableRow(ctx, claims, id);
   if (answer) return answer;
-  const refused = { status: 200, body: { refused: true } };
-  if (row.status === 'refused') return refused;
-  const isOpen = row.status === 'waiting' && ctx.deps.now() - row.created <= PENDING_TTL_SECONDS;
-  return isOpen && (await leaveWaiting(ctx.db, row, 'refused')) ? refused : { status: 410, body: { error: 'expired_or_used' } };
+  if (row.status === 'waiting' && ctx.deps.now() - row.created <= PENDING_TTL_SECONDS) await leaveWaiting(ctx.db, row, 'refused');
+  // Read again: the other half of a double click may have refused it first.
+  const { status } = (await ctx.db.prepare('SELECT status FROM pending WHERE id = ?').bind(id).first()) ?? {};
+  return status === 'refused' ? { status: 200, body: { refused: true } } : { status: 410, body: { error: 'expired_or_used' } };
 }
 
 // POST /api/pending/<id>/approve: runs the stored call once. Expired (>10 min), used or refused: 410.

@@ -232,6 +232,12 @@ describe('the person refuses a change (ADR 0156)', () => {
     expect(await asked(h, t, old)).toEqual({ status: 'expired' });
   });
 
+  test('a double click on refuse shows no error', async () => {
+    const { h, t } = await world();
+    const id = await park(h, t);
+    expect(await Promise.all([answer(h, id, 'refuse'), answer(h, id, 'refuse')])).toEqual([REFUSED, REFUSED]);
+  });
+
   test('approve and refuse at the same moment: one wins, and a refused change did not run', async () => {
     const { h, up, t } = await world();
     const id = await park(h, t);
