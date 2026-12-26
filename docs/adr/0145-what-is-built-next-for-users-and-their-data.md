@@ -1,6 +1,6 @@
 # 0145. What is built next: the rest of download and delete, then sessions
 
-Status: Accepted (2026-12-23). Nothing here is built yet.
+Status: Accepted (2026-12-23). Nothing here is built yet. [0163](0163-switch-accounts-on-every-site.md) puts the switching button first, and the list of accounts before the user id.
 
 It adds to [0136](0136-download-and-delete-my-data.md) and [0137](0137-a-flisk-user.md) to [0144](0144-login-keeps-users-in-a-durable-object.md). It does not repeat them. It changes one thing in them: the order in [0142](0142-session-code-has-one-source.md).
 

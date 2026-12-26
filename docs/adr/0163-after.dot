@@ -1,7 +1,7 @@
 // Drawn for 0163-switch-accounts-on-every-site.md. Redraw: dot -Tsvg docs/adr/0163-after.dot -o docs/adr/0163-after.svg
 digraph after {
   rankdir=LR; nodesep=0.35; ranksep=1.1; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
-  label=<<b>Proposed: one list of accounts at Flisk Login, on every site</b><br/><font point-size="13">green = new</font><br/> >;
+  label=<<b>Decided: one list of accounts at Flisk Login, on every site</b><br/><font point-size="13">green = new</font><br/> >;
   node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
   edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
   person [label=<<b>A person</b><br/><font point-size="12">several accounts</font>>];

@@ -1,6 +1,6 @@
 # 0163. Switch between any accounts, on every Flisk site
 
-Status: Proposed (2026-12-26). Nothing here is built yet. It extends [0139](0139-switch-between-users.md): 20 accounts and not five, two more kinds of account, and every site. It keeps the five rules of [0133](0133-switch-accounts.md). It adds two ways to sign in to [0137](0137-a-flisk-user.md) and changes the order in [0145](0145-what-is-built-next-for-users-and-their-data.md).
+Status: Accepted (2026-12-26, by the owner). Nothing here is built yet. It extends [0139](0139-switch-between-users.md): 20 accounts and not five, two more kinds of account, and every site. It keeps the five rules of [0133](0133-switch-accounts.md). It adds two ways to sign in to [0137](0137-a-flisk-user.md) and changes the order in [0145](0145-what-is-built-next-for-users-and-their-data.md).
 
 ## In short
 
@@ -8,9 +8,9 @@ Status: Proposed (2026-12-26). Nothing here is built yet. It extends [0139](0139
 
 ![Now: Platform, Business and Ship have Switch account; 15 other sites on Flisk Login have no button; four sites have a GitHub sign-in of their own; only GitHub accounts work](0163-before.svg)
 
-### Proposed
+### Decided
 
-![Proposed: every site has Switch account, which opens one list at Flisk Login with GitHub, Google, Flisk and agent accounts, 20 at most](0163-after.svg)
+![Decided: every site has Switch account, which opens one list at Flisk Login with GitHub, Google, Flisk and agent accounts, 20 at most](0163-after.svg)
 
 1. **Any account.** The list can mix GitHub, Google, Flisk and agent accounts. A Flisk account needs no GitHub.
 2. **Up to 20 accounts** in one browser. At 20 the page says so and links to [flisk.si/contact](https://flisk.si/contact) to ask for more.
@@ -156,7 +156,7 @@ None of them gets admin rights by being on the list. Who may open a closed site 
 
 | Option | Pros | Cons |
 | --- | --- | --- |
-| **A. Passkey (proposed)** | Free. We store no address and no password. A copied sign-in page gets nothing | A person who loses every device and the recovery codes loses the account |
+| **A. Passkey (chosen)** | Free. We store no address and no password. A copied sign-in page gets nothing | A person who loses every device and the recovery codes loses the account |
 | **B. A code by email** | Everyone knows it. The address itself is the account | New people cannot get mail on our free plan, so a paid plan or one more company that sees every address. An address can pass to someone else. We would store personal data that 0137 chose not to have |
 | **C. A password** | Nothing to explain | Stolen lists, weak passwords, and a reset that needs email anyway |
 
@@ -164,7 +164,7 @@ None of them gets admin rights by being on the list. Who may open a closed site 
 
 | Option | Pros | Cons |
 | --- | --- | --- |
-| **A. In each browser, at login (proposed, 0139)** | One stolen sign-in opens one account and its agents | Add the accounts again on a new computer |
+| **A. In each browser, at login (chosen, 0139)** | One stolen sign-in opens one account and its agents | Add the accounts again on a new computer |
 | **B. With the person, on every device** | Add once | One stolen sign-in opens all 20. It joins users that 0137 keeps apart |
 | **C. Only GitHub's picker, on every site** | Nearly built | Never shows an account without GitHub |
 
@@ -172,12 +172,12 @@ None of them gets admin rights by being on the list. Who may open a closed site 
 
 | Option | Pros | Cons |
 | --- | --- | --- |
-| **A. Button now with GitHub's picker, the list later (proposed)** | People get switching in days. The button does not change when the list comes | Until step 3 it switches GitHub accounts only |
+| **A. Button now with GitHub's picker, the list later (chosen)** | People get switching in days. The button does not change when the list comes | Until step 3 it switches GitHub accounts only |
 | **B. Wait for the list** | One change that people see | Months without a button on 15 sites |
 
 ## Order of work
 
-Each line is its own pull requests. Nothing starts before this ADR is accepted.
+Each line is its own pull requests. Each site goes on its own.
 
 | Step | What | Needs | People get |
 | --- | --- | --- | --- |
@@ -207,7 +207,7 @@ Bad:
 - A Flisk account costs nothing to make, so it is easy to make many. Free limits that count GitHub accounts, such as the Premium trial and free AI use, stay with GitHub until each has a rule of its own.
 - A higher number of accounts is set by hand. That is fine for a few requests a month.
 
-## For the owner to decide
+## Decided by the owner
 
-1. Is a Flisk account proved with a passkey (A) or with a code by email (B)?
-2. Do the button and the list of sites come first, and the new kinds of account later?
+1. A Flisk account is proved with a passkey (2026-12-26).
+2. The button and the list of sites come first, the new kinds of account later (2026-12-26).

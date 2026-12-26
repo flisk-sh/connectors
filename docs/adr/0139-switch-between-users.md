@@ -1,6 +1,6 @@
 # 0139. Switching between users happens at Flisk Login
 
-Status: Accepted (2026-12-22). Needs [0138](0138-one-session-table.md). It replaces option A of [0133](0133-switch-accounts.md). The five rules for every site in 0133 stay.
+Status: Accepted (2026-12-22). Needs [0138](0138-one-session-table.md). It replaces option A of [0133](0133-switch-accounts.md). The five rules for every site in 0133 stay. [0163](0163-switch-accounts-on-every-site.md) raises five users to 20 and brings switching to every site.
 
 ## In short
 
