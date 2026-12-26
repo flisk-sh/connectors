@@ -63,7 +63,7 @@ Set with `bunx wrangler@4 secret put <NAME>`. Never commit them.
   Without it the `fleet-computers` adapter answers 503 and the hourly cleanup does nothing.
 - `GEL_PROBE_KEY`: set by flisk-sh/secrets (`mcpProbeKeys`), never by hand. It lets GEL check `/mcp` (`src/probe-key.js`). Missing: the probe gets
   401 like any other unknown caller.
-- `GITHUB_CODE_CLIENT_ID`, `GITHUB_CODE_CLIENT_SECRET`: the GitHub App people sign in with (ADR 0160). Missing: `POST /connect/github/start` answers 503.
+- `GITHUB_CODE_CLIENT_ID`, `GITHUB_CODE_CLIENT_SECRET`: the GitHub App people sign in with (ADR 0160). flisk-sh/secrets sets them, and `GITHUB_CODE_APP_SLUG` (`workerApps`), never by hand. Missing: `POST /connect/github/start` answers 503.
 - `GITHUB_APP_ID`, `GITHUB_APP_KEY`, `GITHUB_APP_WEBHOOK_SECRET`: another app, the review bot. See the GitHub App webhook section.
 
 The D1 binding is `DB` (database `flisk-connectors`, migrations in `migrations/`).
@@ -79,7 +79,7 @@ Set in the Worker's environment, not in code. `wrangler.toml` `[vars]` holds onl
 | `FLEET_URL` | var, optional | an `https://` URL | Overrides fleet's base URL for staging. Any other value falls back to `https://fleet.flisk.si`. |
 | `GITHUB_APP_ENABLED` | var | exactly `1` | Turns on `POST /webhooks/github-app`. Unset: 404. |
 | `GITHUB_ENABLED` | var | exactly `true` | Opens the GitHub sign-in and `list_files`, `read_file` and `save_change` (ADR 0159 to 0161). Any other value: they answer 503. |
-| `GITHUB_CODE_APP_SLUG` | var | the name in the app's address, `github.com/apps/<slug>` | The link where a person chooses repositories. |
+| `GITHUB_CODE_APP_SLUG` | secret, set by flisk-sh/secrets | the name in the app's address, `github.com/apps/<slug>` | The link where a person chooses repositories. |
 | `SLACK_ENABLED` | var | exactly `true` | Opens the Slack connector (ADR 0105, step 1). Unset or any other value: `POST /connect/slack/start` answers 503 and never redirects to slack.com, the callback refuses before any token exchange, and every Slack action answers 503. |
 | `MAPS` | service binding (`wrangler.toml`) | to `flisk-maps` | The maps connector's route to maps.flisk.si. Carries the request when present, in place of the public fetch. |
 | `MAPS_URL` | var, optional | an `https://` URL | Overrides the base URL of every maps request (staging). Any other value falls back to `https://maps.flisk.si`. |

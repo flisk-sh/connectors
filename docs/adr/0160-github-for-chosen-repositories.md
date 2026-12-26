@@ -53,8 +53,8 @@ In an organisation, an owner of it may have to agree first. Chat then says that 
 
 ## What the owner has to do
 
-- Register the app at GitHub, with the rights above and expiring keys left on.
-- Copy its id and secret from GitHub straight into the settings of the connectors Worker at Cloudflare. Nobody pastes them into a chat, a file or a pull request.
+- Run `./rotator/setup-app.sh projects` in flisk-sh/secrets and press "Create GitHub App" on the page that opens ([secrets ADR 0040](https://github.com/flisk-sh/secrets/blob/main/docs/adr/0040-apps-people-install.md)). Nobody sees or copies the app's secret: flisk-sh/secrets keeps it, checks the app's rights and gives connectors what it needs.
+- Say yes to switching it on.
 
 ## Options
 
