@@ -1,6 +1,6 @@
 # 0125. Add a link-preview connector
 
-Status: Proposed
+Status: Accepted by the owner (2026-12-26)
 
 ## Context
 

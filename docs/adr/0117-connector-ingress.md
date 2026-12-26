@@ -1,6 +1,6 @@
 # 0117. Connector ingress: a declared rule for inbound provider webhooks
 
-Status: Proposed
+Status: Rejected by the owner (2026-12-26). Nothing here is built. Open it again when a second provider has to call us
 
 ## Context
 

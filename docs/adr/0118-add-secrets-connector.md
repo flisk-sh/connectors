@@ -1,6 +1,6 @@
 # 0118. Add the secrets connector
 
-Status: Proposed
+Status: Rejected by the owner (2026-12-26). The secrets service is not built. Open it again when it is
 
 ## Context
 

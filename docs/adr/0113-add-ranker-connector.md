@@ -1,6 +1,6 @@
 # 0113. Add the ranker connector
 
-Status: Proposed
+Status: Accepted by the owner (2026-12-26)
 
 ## Context
 

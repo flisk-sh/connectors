@@ -1,6 +1,6 @@
 # 0119. Every Flisk service that agents or products call has a connector here
 
-Status: Proposed
+Status: Accepted by the owner (2026-12-26)
 
 ## Context
 
