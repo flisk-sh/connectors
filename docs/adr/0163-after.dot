@@ -1,0 +1,16 @@
+// Drawn for 0163-switch-accounts-on-every-site.md. Redraw: dot -Tsvg docs/adr/0163-after.dot -o docs/adr/0163-after.svg
+digraph after {
+  rankdir=LR; nodesep=0.35; ranksep=1.1; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>Decided: one list of accounts at Flisk Login, on every site</b><br/><font point-size="13">green = new</font><br/> >;
+  node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
+  person [label=<<b>A person</b><br/><font point-size="12">several accounts</font>>];
+  sites [label=<<b>Every site with sign-in</b><br/><font point-size="12">"Switch account" in the menu</font>>, color="#2e8b57", penwidth=2];
+  list [label=<<b>login.flisk.si</b><br/><font point-size="12">your accounts, 20 at most</font><br/><font point-size="12">need more: flisk.si/contact</font>>, color="#2e8b57", penwidth=2];
+  github [label=<<b>GitHub account</b>>];
+  google [label=<<b>Google account</b>>, color="#2e8b57", penwidth=2];
+  flisk [label=<<b>Flisk account</b><br/><font point-size="12">a passkey, no GitHub</font>>, color="#2e8b57", penwidth=2];
+  agent [label=<<b>Agent account</b><br/><font point-size="12">opened by its owner</font>>, color="#2e8b57", penwidth=2];
+  person -> sites -> list;
+  list -> github; list -> google; list -> flisk; list -> agent;
+}

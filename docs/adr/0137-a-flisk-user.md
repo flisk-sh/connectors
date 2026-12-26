@@ -2,7 +2,7 @@
 
 Status: Accepted (2026-12-22). First of six: 0137 users, [0138](0138-one-session-table.md) sessions, [0139](0139-switch-between-users.md) switching, [0140](0140-login-speaks-openid-connect.md) the protocol, [0141](0141-who-may-do-what.md) access, [0142](0142-session-code-has-one-source.md) shared code and the order of work.
 
-It changes "login stores nothing" in [0001](0001-connectors-is-a-service.md) and [0126](0126-who-signs-in-where.md), and "a person is one GitHub account" in the glossary.
+It changes "login stores nothing" in [0001](0001-connectors-is-a-service.md) and [0126](0126-who-signs-in-where.md), and "a person is one GitHub account" in the glossary. [0163](0163-switch-accounts-on-every-site.md) adds passkeys and agent accounts.
 
 ## In short
 

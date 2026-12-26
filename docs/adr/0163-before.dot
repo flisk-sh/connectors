@@ -1,0 +1,16 @@
+// Drawn for 0163-switch-accounts-on-every-site.md. Redraw: dot -Tsvg docs/adr/0163-before.dot -o docs/adr/0163-before.svg
+digraph before {
+  rankdir=LR; nodesep=0.35; ranksep=1.1; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>Now: three sites have the button, and only GitHub accounts work</b><br/> >;
+  node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=13, color="#7a7f87", fontcolor="#444444"];
+  person [label=<<b>A person</b><br/><font point-size="12">several accounts</font>>];
+  four [label=<<b>Platform, Business, Ship</b><br/><font point-size="12">"Switch account" in the menu</font>>];
+  many [label=<<b>15 other sites on Flisk Login</b><br/><font point-size="12">no button</font>>, color="#c0392b", penwidth=2];
+  own [label=<<b>Publish, Tools, Roadmap, Diagram</b><br/><font point-size="12">GitHub sign-in of their own</font>>, color="#c0392b", penwidth=2];
+  login [label=<<b>login.flisk.si</b>>];
+  github [label=<<b>GitHub's account picker</b><br/><font point-size="12">GitHub accounts only</font>>];
+  person -> four; person -> many; person -> own;
+  four -> login [label="switch"]; many -> login [label="sign in"]; login -> github;
+  own -> github;
+}
