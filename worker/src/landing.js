@@ -1,6 +1,7 @@
-// The public face of connectors.flisk.si for a person who opens it in a browser: one static page and a health answer.
+// The public face of connectors.flisk.si for a person who opens it in a browser: one static page, its icon and a health answer.
 // Nothing here reads the database or a secret, so it costs one Worker request and nothing else.
 import { FLISK_BAR_CSP, FLISK_SANS_LINK, json } from './http.js';
+import { FAVICON_ICO_BASE64 } from './icon.js'; // delivered from flisk-sh/flisk-emoji
 
 const PAGE = `<!doctype html>
 <html lang="en">
@@ -8,6 +9,7 @@ const PAGE = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Flisk Connectors</title>
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <meta name="description" content="The gateway where Flisk sites and AI agents reach other services. Every write waits for a person's yes.">
 ${FLISK_SANS_LINK}
 <style>body{font:400 16px/1.5 "Flisk Sans",system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;color:#111}h1{font-weight:450;letter-spacing:-.016em}a{color:#0a5}code{font-family:ui-monospace,Menlo,monospace;background:#f2f2f2;padding:.1rem .3rem}.note{font-size:14px;color:#555;margin-top:2rem}</style>
@@ -27,16 +29,19 @@ ${FLISK_SANS_LINK}
 
 const HEADERS = {
   'content-type': 'text/html; charset=utf-8',
-  'content-security-policy': `default-src 'none'; ${FLISK_BAR_CSP}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+  'content-security-policy': `default-src 'none'; ${FLISK_BAR_CSP.replace('img-src ', "img-src 'self' ")}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   'cache-control': 'public, max-age=300',
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
 };
 
-// A response for "/" and "/health", or null for any other path.
+const FAVICON = Uint8Array.from(atob(FAVICON_ICO_BASE64), (c) => c.charCodeAt(0));
+
+// A response for "/", "/health" and "/favicon.ico", or null for any other path.
 export function landing(req, pathname) {
-  if (pathname !== '/' && pathname !== '/health') return null;
+  if (pathname !== '/' && pathname !== '/health' && pathname !== '/favicon.ico') return null;
   if (req.method !== 'GET' && req.method !== 'HEAD') return json(405, { error: 'method' });
   if (pathname === '/health') return json(200, { status: 'ok' });
+  if (pathname === '/favicon.ico') return new Response(req.method === 'HEAD' ? null : FAVICON, { status: 200, headers: { 'content-type': 'image/x-icon', 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' } });
   return new Response(req.method === 'HEAD' ? null : PAGE, { status: 200, headers: HEADERS });
 }
