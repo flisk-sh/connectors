@@ -211,6 +211,15 @@ describe('browser refusal and routing', () => {
     expect((await call('/', { method: 'POST', db })).status).toBe(405);
   });
 
+  test('a search engine gets the sitemap, and robots.txt names it', async () => {
+    const db = createFakeD1();
+    const map = await call('/sitemap.xml', { db });
+    expect([map.status, map.headers.get('content-type')]).toEqual([200, 'application/xml; charset=utf-8']);
+    expect(Array.from((await map.text()).matchAll(/<loc>([^<]+)<\/loc>/g), (m) => m[1])).toEqual([`${URL_BASE}/`]);
+    expect(await (await call('/robots.txt', { db })).text()).toContain(`\nSitemap: ${URL_BASE}/sitemap.xml\n`);
+    expect((await call('/sitemap.xml', { method: 'POST', db })).status).toBe(405);
+  });
+
   test('unknown paths are 404 and wrong methods are 405', async () => {
     const db = createFakeD1();
     expect((await call('/nope', { db })).status).toBe(404);
