@@ -120,6 +120,8 @@ Stub tests (level 1) prove the code does what its author expected. They do not p
 
 ## connectors.flisk.si
 
+<a href="https://mcps.flisk.si/#flisk-connectors"><img width="380" height="200" src="https://mcps.flisk.si/card/flisk-connectors.svg" alt="Flisk Connectors MCP server"></a>
+
 `connectors.flisk.si` is one service that owns every connector: its catalog (these files), its connect flows, its vault and its gateway. `login.flisk.si` is identity only. Apps never see a provider token.
 
 **Adding a connector is one file:** `connectors/<name>.json`, with a `kind` (`oauth`, `user-key`, `platform` or `none`). Add an optional `worker/src/adapters/<name>.js` only for an API that cannot be described in JSON.
