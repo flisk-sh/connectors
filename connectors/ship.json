@@ -30,7 +30,7 @@
       "does": "Deploys a public GitHub repository to a public address, and creates the project if it is new. The code must be pushed to GitHub, and the person needs a free provider connected at https://ship.flisk.si. When request_status says done, use projects to find the new deployment id, then deployment to follow it to its address. While the app is live, later pushes to the repository deploy by themselves.",
       "access": "write",
       "http": "POST /api/projects",
-      "input": { "repo": "public GitHub repository, like octo/shop" }
+      "input": { "repo": "public GitHub repository, like octo/shop", "folder": "optional: the folder the app is in, like apps/web. Leave it out and Ship uses the one saved for this project, or looks for the app itself" }
     }
   ]
 }

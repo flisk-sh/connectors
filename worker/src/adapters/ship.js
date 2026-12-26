@@ -28,13 +28,27 @@ function repoOf(args) {
   return repo;
 }
 
+// The rule of ship's src/app-folder.js: plain names only. null when the caller names none.
+const FOLDER = /^[A-Za-z0-9_][A-Za-z0-9._-]*(\/[A-Za-z0-9_][A-Za-z0-9._-]*)*$/;
+function folderOf(args) {
+  if (args?.folder === undefined || args.folder === null || args.folder === '') return null;
+  const folder = typeof args.folder === 'string' && args.folder.length <= 200 ? args.folder.trim().replace(/^\.\//, '').replace(/\/$/, '') : '';
+  if (!FOLDER.test(folder)) throw fail(400, 'folder must be a folder of the repository, like apps/web. Letters, digits, dots, - and _ work. Leave it out and Ship looks for the app itself');
+  return folder;
+}
+const deployArgs = (args) => {
+  const [repo, folder] = [repoOf(args), folderOf(args)];
+  return folder ? { repo, folder } : { repo };
+};
+
 export function approvalSummary(action, args) {
   if (action !== 'deploy') return null;
-  return `Put ${repoOf(args)} online at a public address. While it is live, later pushes to it go online without asking again`;
+  const { repo, folder } = deployArgs(args);
+  return `Put ${folder ? `the folder ${folder} of ` : ''}${repo} online at a public address. While it is live, later pushes to it go online without asking again`;
 }
 
-// What is stored, approved and run: the repository only, written as owner/name.
-export const normalizeArgs = (action, args) => (action === 'deploy' ? { repo: repoOf(args) } : args);
+// What is stored, approved and run: the repository, written as owner/name, and the app's folder when it is named.
+export const normalizeArgs = (action, args) => (action === 'deploy' ? deployArgs(args) : args);
 
 // Ship's own sentence about a repository it cannot read: "GitHub does not show octo/shop to the public. ..."
 const repoRefusal = (error) => cleanLog(error).trim().slice(0, 200) || 'Ship cannot read this repository. It has to be public and hold at least one commit';
@@ -78,10 +92,15 @@ function nextOfProject(p) {
   if (p.sleeping) return 'The app sleeps. It starts again when somebody opens its address in a browser.';
   return null;
 }
-function nextOfDeployment({ status, reason }) {
+// Folder names come from the repository. Only plain ones are passed on.
+const foundFolders = (list) => (Array.isArray(list) ? list.filter((f) => typeof f === 'string' && f.length <= 200 && FOLDER.test(f)).slice(0, 20) : []);
+function nextOfDeployment({ status, reason, appFolders }) {
   if (status === 'stopped' || status === 'replaced') return 'This deployment no longer runs. The action projects has the state and address of the app now.';
   if (status !== 'failed') return null;
   if (/^clone failed/.test(reason)) return 'Ship reads only public GitHub repositories with at least one pushed commit. Check the name, make the repository public or push the code, then ask for the deploy again.';
+  const folders = foundFolders(appFolders);
+  if (folders.length) return `The repository holds several apps: ${folders.join(', ')}. Ask the person which one to put online, then ask for the deploy again with that folder.`;
+  if (/^(the repo has no folder |nothing to run in )/.test(reason)) return 'The folder is wrong. Ask for the deploy again with the folder that holds the app.';
   if (/^no free provider/.test(reason)) return `Ship has nowhere to run the app: ${CONNECT}.`;
   if (/^(start pod failed|share failed|this provider cannot)/.test(reason)) return `The computer it runs on is the problem, not the code. Ask for the deploy again in a few minutes. If it fails again, connect another free provider at ${BASE}.`;
   return 'The reason and the end of the log say what went wrong. Fix it in the repository, push, then ask for the deploy again.';
@@ -97,8 +116,8 @@ const cleanLog = (log) =>
 export async function checkWrite({ action, args, env, fetch, login, githubId }) {
   const key = newestKey(env);
   if (action !== 'deploy' || !key) return;
-  const repo = repoOf(args);
-  const list = await ask({ key, fetch, login, githubId }, 'project_list', { query: `?deploy=${encodeURIComponent(repo)}` }).catch(() => null);
+  const { repo, folder } = deployArgs(args);
+  const list = await ask({ key, fetch, login, githubId }, 'project_list', { query: `?deploy=${encodeURIComponent(repo)}${folder ? `&folder=${encodeURIComponent(folder)}` : ''}` }).catch(() => null);
   if (list?.deploy?.needs === 'provider') throw fail(400, `Ship has nowhere to run the app yet. Connect a free provider and deploy it at ${BASE}/?repo=${repo}`);
   if (list?.deploy?.needs === 'repo') throw fail(400, repoRefusal(list.deploy.error));
 }
@@ -111,7 +130,7 @@ export async function call({ action, args, env, fetch, login, githubId }) {
   if (action === 'projects') {
     const { projects } = await ask(ctx, 'project_list');
     if (!Array.isArray(projects)) throw fail(502, 'ship gave no readable answer');
-    return projects.map((p) => withNext({ id: p.id, repo: p.repo, status: p.status, url: p.shortDomain || p.domain || p.url || null, deployment: p.deployId }, nextOfProject(p)));
+    return projects.map((p) => withNext({ id: p.id, repo: p.repo, ...(p.folder ? { folder: p.folder } : {}), status: p.status, url: p.shortDomain || p.domain || p.url || null, deployment: p.deployId }, nextOfProject(p)));
   }
   if (action === 'deployment') {
     if (typeof args?.id !== 'string' || !ID.test(args.id)) throw fail(400, 'id must be a deployment id from deploy or projects');
@@ -119,11 +138,11 @@ export async function call({ action, args, env, fetch, login, githubId }) {
     return withNext({ id: d.id, project: d.projectId, status: d.status, url: d.status === 'live' ? d.shortDomain || d.domain || d.url : null, reason: d.reason && cleanLog(d.reason), startedAt: d.startedAt, log: cleanLog(d.log) }, nextOfDeployment(d));
   }
   if (action === 'deploy') {
-    const repo = repoOf(args);
+    const { repo, folder } = deployArgs(args);
     const project = await ask(ctx, 'project_create', { body: { repo } });
     if (!ID.test(project.id)) throw fail(502, 'ship gave no readable answer');
-    const started = await ask(ctx, 'project_deploy', { id: project.id });
-    return { deployment: started.id, project: project.id, repo };
+    const started = await ask(ctx, 'project_deploy', { id: project.id, body: folder ? { folder } : undefined });
+    return { deployment: started.id, project: project.id, repo, ...(folder ? { folder } : {}) };
   }
   throw fail(501, 'not wired yet');
 }
