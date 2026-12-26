@@ -1,6 +1,6 @@
 # 0114. Defer the inference connector
 
-Status: Proposed
+Status: Accepted by the owner (2026-12-26): no inference connector. [0135](0135-inference-keeps-its-key.md) lists who calls inference today
 
 ## Context
 

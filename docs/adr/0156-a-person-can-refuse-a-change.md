@@ -1,6 +1,6 @@
 # 0156. A person can refuse a change
 
-Status: Proposed (2026-12-25). Accepted when the pull request that builds it is merged. Adds to [0005](0005-write-and-spend-need-approval.md), [0154](0154-an-agent-learns-what-happened-to-its-change.md) and [0155](0155-a-tool-that-says-what-happened-to-a-request.md).
+Status: Accepted by the owner (2026-12-26). Adds to [0005](0005-write-and-spend-need-approval.md), [0154](0154-an-agent-learns-what-happened-to-its-change.md) and [0155](0155-a-tool-that-says-what-happened-to-a-request.md).
 
 ## In short
 

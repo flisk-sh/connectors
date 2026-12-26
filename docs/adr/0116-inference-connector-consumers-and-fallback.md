@@ -1,6 +1,6 @@
 # 0116. Inference consumers: direct binding, gateway off for models, guests and fallback
 
-Status: Proposed
+Status: Accepted by the owner (2026-12-26) for one part: no inference connector. [0135](0135-inference-keeps-its-key.md) lists the callers. The guest share, counters and redaction rules stay proposed
 
 ## Context
 

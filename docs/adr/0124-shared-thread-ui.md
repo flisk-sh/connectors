@@ -1,6 +1,6 @@
 # 0124. The reusable thread UI lives here
 
-Status: Proposed
+Status: Accepted by the owner (2026-12-26)
 
 ## Context
 

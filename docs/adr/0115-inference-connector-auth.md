@@ -1,6 +1,6 @@
 # 0115. Inference auth: chat holds one shared key, no inference connector
 
-Status: Proposed
+Status: Accepted by the owner (2026-12-26): no inference connector. [0135](0135-inference-keeps-its-key.md) extends the exception to every service that calls inference
 
 ## Context
 

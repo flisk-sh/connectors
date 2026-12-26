@@ -1,6 +1,6 @@
 # 0123. Each app has its own limits
 
-Status: Proposed. Adds to [0006](0006-app-tokens-fa1.md).
+Status: Accepted by the owner (2026-12-26). Adds to [0006](0006-app-tokens-fa1.md).
 
 ## Context
 

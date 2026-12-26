@@ -1,6 +1,6 @@
 # 0155. A tool that says what happened to a request
 
-Status: Proposed (2026-12-25). Accepted when the pull request that builds it is merged. Changes [0003](0003-small-gateway-surface.md) (three tools become four) and takes option C of [0154](0154-an-agent-learns-what-happened-to-its-change.md).
+Status: Accepted by the owner (2026-12-26). Changes [0003](0003-small-gateway-surface.md) (three tools become four) and takes option C of [0154](0154-an-agent-learns-what-happened-to-its-change.md).
 
 ## Context
 

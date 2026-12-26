@@ -1,6 +1,6 @@
 # 0154. An agent learns what happened to the change it asked for
 
-Status: Proposed (2026-12-25). Accepted when the pull request that builds it is merged. Adds to [0005](0005-write-and-spend-need-approval.md) and [0131](0131-flisk-cli-signs-in-as-an-outside-app.md).
+Status: Accepted by the owner (2026-12-26). Adds to [0005](0005-write-and-spend-need-approval.md) and [0131](0131-flisk-cli-signs-in-as-an-outside-app.md).
 
 ## In short
 
