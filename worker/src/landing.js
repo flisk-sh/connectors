@@ -37,11 +37,21 @@ const HEADERS = {
 
 const FAVICON = Uint8Array.from(atob(FAVICON_ICO_BASE64), (c) => c.charCodeAt(0));
 
-// A response for "/", "/health" and "/favicon.ico", or null for any other path.
+// For search engines: the page above is the only one here.
+const CRAWLER_FILES = {
+  '/robots.txt': ['text/plain; charset=utf-8', 'User-agent: *\nAllow: /\n\nSitemap: https://connectors.flisk.si/sitemap.xml\n'],
+  '/sitemap.xml': ['application/xml; charset=utf-8', '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>https://connectors.flisk.si/</loc></url>\n</urlset>\n'],
+};
+
+// A response for "/", "/health", "/favicon.ico", "/robots.txt" and "/sitemap.xml", or null for any other path.
 export function landing(req, pathname) {
-  if (pathname !== '/' && pathname !== '/health' && pathname !== '/favicon.ico') return null;
+  if (pathname !== '/' && pathname !== '/health' && pathname !== '/favicon.ico' && !Object.hasOwn(CRAWLER_FILES, pathname)) return null;
   if (req.method !== 'GET' && req.method !== 'HEAD') return json(405, { error: 'method' });
   if (pathname === '/health') return json(200, { status: 'ok' });
   if (pathname === '/favicon.ico') return new Response(req.method === 'HEAD' ? null : FAVICON, { status: 200, headers: { 'content-type': 'image/x-icon', 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' } });
+  if (pathname !== '/') {
+    const [type, body] = CRAWLER_FILES[pathname];
+    return new Response(req.method === 'HEAD' ? null : body, { status: 200, headers: { 'content-type': type, 'cache-control': 'public, max-age=3600', 'x-content-type-options': 'nosniff' } });
+  }
   return new Response(req.method === 'HEAD' ? null : PAGE, { status: 200, headers: HEADERS });
 }
