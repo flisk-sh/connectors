@@ -205,6 +205,9 @@ describe('browser refusal and routing', () => {
     expect(home.headers.get('content-type')).toMatch(/text\/html/);
     expect(await home.text()).toContain('/mcp');
     expect(await (await call('/health', { db })).json()).toEqual({ status: 'ok' });
+    const icon = await call('/favicon.ico', { db });
+    expect([icon.status, icon.headers.get('content-type')]).toEqual([200, 'image/x-icon']);
+    expect([...new Uint8Array(await icon.arrayBuffer()).slice(0, 4)]).toEqual([0, 0, 1, 0]);
     expect((await call('/', { method: 'POST', db })).status).toBe(405);
   });
 
