@@ -9,6 +9,7 @@ const PAGE = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Flisk Connectors</title>
+<link rel="canonical" href="https://connectors.flisk.si/">
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <meta name="description" content="The gateway where Flisk sites and AI agents reach other services. Every write waits for a person's yes.">
 ${FLISK_SANS_LINK}
