@@ -6,6 +6,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { CATALOG } from '../src/catalog.generated.js';
 import { createCatalog } from '../src/catalog.js';
 import { appAuth, harness } from '../test/support.js';
+import { fileURLToPath } from 'node:url';
 
 export const results = [];
 
@@ -86,7 +87,7 @@ export async function catalogLevel(name, expectedIds) {
 // G1: the given unit test files ran more than zero tests and all pass.
 export async function stubTestsLevel(files) {
   await level('G1', 'stub tests', async () => {
-    const r = spawnSync(process.execPath, ['test', ...files], { encoding: 'utf8', cwd: new URL('..', import.meta.url).pathname });
+    const r = spawnSync(process.execPath, ['test', ...files], { encoding: 'utf8', cwd: fileURLToPath(new URL('..', import.meta.url)) });
     const out = `${r.stdout}\n${r.stderr}`;
     const pass = Number((out.match(/(\d+) pass/) || [])[1] || 0);
     const fail = Number((out.match(/(\d+) fail/) || [])[1] || 0);
