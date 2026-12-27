@@ -4,7 +4,7 @@
   "origin": "https://link-preview.flisk.si",
   "auth": "none",
   "mcp": "https://link-preview.flisk.si/mcp",
-  "note": "link-preview.flisk.si (ADR 0125): public and keyless, read only, a Cloudflare Worker. No key, no user grant: a plain GET through the generic transport, over the LINK_PREVIEW service binding. The same check is the check_link_preview tool on its own MCP server. The service limits uncached checks per client, and calls from the gateway count as one client.",
+  "note": "link-preview.flisk.si (ADR 0125, ADR 0173): public and keyless, read only, a Cloudflare Worker. No key, no user grant: a plain GET through the generic transport, over the LINK_PREVIEW service binding. The same check is the check_link_preview tool on its own MCP server. The service limits uncached checks per client, and calls from the gateway count as one client.",
   "capabilities": [
     {
       "id": "check",
@@ -21,6 +21,18 @@
         "fresh": ["0", "1"]
       },
       "asks": ["why does my link have no image in Slack", "check the Open Graph tags of this page"],
+      "needsComputer": false
+    },
+    {
+      "id": "post",
+      "title": "Read a post",
+      "does": "Reads one public post on X (Twitter) or Bluesky from its address. Returns the author, handle, text, date and address. Text only: no pictures, replies or like counts. A deleted or private post is an error.",
+      "access": "read",
+      "http": "GET https://link-preview.flisk.si/api/post?url={url}",
+      "input": {
+        "url": "the address of one post, for example https://x.com/jack/status/20"
+      },
+      "asks": ["what does this tweet say", "read this Bluesky post"],
       "needsComputer": false
     }
   ]
