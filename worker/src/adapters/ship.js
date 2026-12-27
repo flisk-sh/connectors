@@ -1,4 +1,4 @@
-// Flisk Ship (ADR 0130): puts a person's public GitHub repository online. Each call is signed for that person and one action
+// Flisk Ship (ADR 0130): puts a person's GitHub repository online. Each call is signed for that person and one action
 // (a JWT, ADR 0129); ship checks that the project is theirs. Redirects are refused.
 import { newestKey, signServiceJwt } from '../service-jwt.js';
 import { HIDDEN_CHARS } from '../unsafe-chars.js';
@@ -25,7 +25,7 @@ const REPO = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/
 
 function repoOf(args) {
   const repo = typeof args?.repo === 'string' ? args.repo.trim().replace(/^(https:\/\/github\.com\/|git@github\.com:)/, '').replace(/\/$/, '').replace(/\.git$/, '') : '';
-  if (!REPO.test(repo) || repo.endsWith('.git')) throw fail(400, 'repo must be a public GitHub repository, written as owner/name like octo/shop. A folder on a computer has to be pushed to GitHub first');
+  if (!REPO.test(repo) || repo.endsWith('.git')) throw fail(400, 'repo must be a GitHub repository, written as owner/name like octo/shop. A folder on a computer has to be pushed to GitHub first');
   return repo;
 }
 
@@ -55,8 +55,9 @@ export function approvalSummary(action, args) {
 // What is stored, approved and run: the repository, written as owner/name, and the app's folder when it is named.
 export const normalizeArgs = (action, args) => (action === 'deploy' ? deployArgs(args) : args);
 
-// Ship's own sentence about a repository it cannot read: "GitHub does not show octo/shop to the public. ..."
-const repoRefusal = (error) => cleanLog(error).trim().slice(0, 200) || 'Ship cannot read this repository. It has to be public and hold at least one commit';
+// Ship's own sentence about a repository it cannot read: "Ship cannot read octo/shop. ...", ending with the link where the person
+// lets Ship read a private one. With the longest name that is 300 characters, and a link that is cut off opens nothing.
+const repoRefusal = (error) => cleanLog(error).trim().slice(0, 400) || `Ship cannot read this repository. Check the name, and that it holds at least one commit. If it is private, the person can let Ship read it on ${BASE}`;
 
 async function ask(ctx, action, { id, body, query = '' } = {}) {
   const [method, path] = ROUTES[action];
@@ -104,7 +105,7 @@ const foundFolders = (list) => (Array.isArray(list) ? list.filter((f) => typeof 
 function nextOfDeployment({ status, reason, appFolders }) {
   if (status === 'stopped' || status === 'replaced') return 'This deployment no longer runs. The action projects has the state and address of the app now.';
   if (status !== 'failed') return null;
-  if (/^clone failed/.test(reason)) return 'Ship reads only public GitHub repositories with at least one pushed commit. Check the name, make the repository public or push the code, then ask for the deploy again.';
+  if (/^clone failed/.test(reason)) return `Ship could not read the repository. Check the name and that the code is pushed. If it is private, the person has to let Ship read it on GitHub: ${BASE} shows the link. Then ask for the deploy again.`;
   const folders = foundFolders(appFolders);
   if (folders.length) return `The repository holds several apps: ${folders.join(', ')}. Ask the person which one to put online, then ask for the deploy again with that folder.`;
   if (/^(the repo has no folder |nothing to run in )/.test(reason)) return 'The folder is wrong. Ask for the deploy again with the folder that holds the app.';

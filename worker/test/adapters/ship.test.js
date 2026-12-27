@@ -135,6 +135,10 @@ describe('ship adapter', () => {
     expect(sent.map((s) => `${s.method} ${s.url}`)).toEqual([`GET ${AUD}/api/projects?deploy=octo%2Fshop`]);
     expect(await opened(sent[0], 'project_list')).toMatchObject({ login: 'alice', githubId: 7 });
     await expect(check(ship([200, { deploy: { needs: 'repo', error: 'GitHub does not show octo/shop\u202e to the public.' } }]).fetch)).rejects.toMatchObject({ status: 400, message: 'GitHub does not show octo/shop  to the public.' });
+    // The longest name GitHub allows: the link where the person lets Ship read it must arrive whole.
+    const link = 'https://github.com/apps/flisk-ship-repositories/installations/new';
+    const long = `Ship cannot read ${'o'.repeat(39)}/${'r'.repeat(100)}. Check the name. If it is private, let Ship read it on GitHub. ${link}`;
+    await expect(check(ship([200, { deploy: { needs: 'repo', error: long } }]).fetch)).rejects.toMatchObject({ status: 400, message: long });
     // Ship before its ADR 0041, ship away, and an action that is no deploy.
     for (const answer of [[200, { projects: [] }], [200, { deploy: null }], [500], [401]]) expect(await check(ship(answer).fetch)).toBeUndefined();
     const none = ship();
@@ -179,7 +183,7 @@ describe('what an agent is told to do next', () => {
 
   it('a failed deployment says what to do about it', async () => {
     // Texts of ship: src/deploy.js and src/pod.js in flisk-sh/ship.
-    expect(await nextOf('deployment', { status: 'failed', reason: "clone failed: fatal: could not read Username for 'https://github.com'" })).toContain('public GitHub');
+    expect(await nextOf('deployment', { status: 'failed', reason: "clone failed: fatal: could not read Username for 'https://github.com'" })).toContain('let Ship read it on GitHub');
     expect(await nextOf('deployment', { status: 'failed', reason: 'no free provider to run on: open Providers and connect one' })).toContain('https://ship.flisk.si');
     for (const reason of ['start pod failed: x', 'share failed: x', 'this provider cannot give a public link']) expect(await nextOf('deployment', { status: 'failed', reason })).toContain('not the code');
     expect(await nextOf('deployment', { status: 'failed', reason: 'build failed: x' })).toContain('push');
