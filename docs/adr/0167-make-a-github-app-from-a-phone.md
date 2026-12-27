@@ -1,6 +1,6 @@
 # 0167. The owner makes a GitHub App from a phone, and no key is seen or stored on the way
 
-Status: Proposed (2026-12-27). It touches secrets. Changes how [secrets ADR 0040](https://github.com/flisk-sh/secrets/blob/main/docs/adr/0040-apps-people-install.md) is started, and needs a short ADR there before it is built. Part of [0164](0164-work-that-needs-no-computer-of-the-owner.md).
+Status: Proposed (2026-12-27), built and waiting for the owner. It touches secrets. Changes how [secrets ADR 0040](https://github.com/flisk-sh/secrets/blob/main/docs/adr/0040-apps-people-install.md) is started, and [secrets ADR 0043](https://github.com/flisk-sh/secrets/blob/main/docs/adr/0043-make-apps-without-a-computer.md) is its other half. Part of [0164](0164-work-that-needs-no-computer-of-the-owner.md).
 
 ## In short
 
@@ -19,13 +19,14 @@ So an agent cannot make an App or a key alone, and should not. What we can remov
 
 ## Decision
 
-1. **A job `setup-app.yml` in flisk-sh/secrets**, started by hand with "Run workflow", on `main`, in the environment `rotation`. It takes the name of an App from the fixed list that `setup-app.sh` has today.
-2. **The job opens the door.** It makes a pair of keys that lives only in its memory. It sends the public one and the manifest to `connectors.flisk.si/setup/app`, with the token GitHub signs for the job. connectors accepts only that repository, branch, workflow file and environment, in the way of [0150](0150-gel-reads-traces-with-a-github-oidc-token.md). The answer is a link for one hour.
-3. **The owner opens the link.** They sign in with login.flisk.si. Only GitHub ids in a setting of the Worker are let in. The page shows the App's name and rights, and one button that sends the manifest to GitHub.
-4. **GitHub returns the code to connectors.** The answer must belong to the same browser and the same link. connectors encrypts the code with the job's public key at once and keeps only that, until the job takes it or the hour ends. It never logs the address with the code.
-5. **The job takes it, decrypts it and exchanges it.** Before it saves anything it checks that the App belongs to `flisk-sh` and has exactly the rights in `targets.json`. Then it saves what the Worker needs, as the script does, and drops the rest.
-6. **The job ends after 55 minutes.** The page then has no button, so a late press cannot lose a key.
-7. **`setup-app.sh` stays** for the day when connectors is down.
+1. **A job `setup-app.yml` in flisk-sh/secrets**, started by hand on `main`, in the environment `rotation`. One run can make several Apps from a fixed list.
+2. **The job opens the door.** It first proves that it can save a secret. Then it makes a pair of keys that lives only in its memory, and sends the public one and the manifests to `POST /setup/app`, with the token GitHub signs for the job. connectors accepts only that repository, branch, workflow file and environment, in the way of [0150](0150-gel-reads-traces-with-a-github-oidc-token.md) (`worker/src/github-job.js`).
+3. **The owner opens `connectors.flisk.si/setup/app`**, always the same address, and signs in with login.flisk.si. Only the GitHub ids in `SETUP_OWNERS` are let in. The page shows each App's name and rights, and a button that sends the manifest to GitHub.
+4. **GitHub returns the code to `/setup/done`.** connectors encrypts it with the job's public key at once and keeps only that. It never logs the address with the code.
+5. **The code is accepted by its `state`**: 256 random bits that only the owner's page shows, and that work once. The cookie is not asked for, because a cookie that a phone dropped would lose the key of an App that exists.
+6. **The job takes the code, exchanges it, checks the App and saves the key** (secrets ADR 0043). Then the page says that the key is saved.
+7. **There is a button only while the job is heard**, at most a minute ago, and for five hours at most. It is checked again when it is pressed, because a phone can show an old page. A code is taken for fifteen minutes more.
+8. **`setup-app.sh` stays** for the day when connectors is down.
 
 ## An App whose key was lost
 
@@ -44,13 +45,13 @@ Making a new key ends in a file on the owner's device, which this decision wants
 
 | If this happens | Then |
 | --- | --- |
-| A stranger finds the link in the public log | They cannot sign in as the owner, so they see nothing |
-| Somebody sends the owner a false link | Only the job can make a link that the page accepts, so no other key can be used |
-| Somebody takes over connectors during that hour | They could read the code before it is encrypted, and take the key of that one App. This is the real cost |
+| A stranger opens the page | They cannot sign in as the owner, so they see nothing |
+| Somebody sends the owner a false link | The page shows only what the job sent, so no other key can be used |
+| Somebody takes over connectors during that hour | They could read the code before it is encrypted, and take the key of that one App. This is the real cost. Two signs show it: the job's exchange fails, or the page still says that the App is not made after the owner made it. Then the owner deletes the App, which nobody has installed yet |
 | Somebody can merge in flisk-sh/secrets | They can already reach every key there. Nothing changes |
 
 ## Consequences
 
-- connectors gets a public address that is used a few times a year. It is off unless a setting turns it on.
-- To check first: that GitHub's button and "Confirm access" work in a phone's browser, and that the job's App may write to the environment of its own repository. Neither was tried.
-- The first users would be "Flisk Chat Projects" and, if its key is still missing by then, Flisk Ship.
+- connectors gets a public address that is used a few times a year. It does not exist when `SETUP_OWNERS` in `worker/wrangler.toml` is empty.
+- To see in the first real run: that GitHub's button and "Confirm access" work in a phone's browser. This was not tried.
+- The first Apps are "Flisk Chat Projects" and "Flisk Ship Repositories".
