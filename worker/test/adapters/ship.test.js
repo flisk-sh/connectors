@@ -26,17 +26,18 @@ const run = (action, args, fetch) => call({ action, args, env, fetch, login: 'al
 const opened = (sent, action) =>
   verifyServiceJwt(sent.headers.authorization.slice(7), {
     // ship's own list for this caller (flisk-sh/ship src/service-callers.js)
-    callers: { connectors: { keys: { [KID]: publicKey }, actions: ['project_list', 'project_create', 'project_deploy', 'deployment_read'], why: ['approved'] } },
+    callers: { connectors: { keys: { [KID]: publicKey }, actions: ['project_list', 'project_create', 'project_deploy', 'project_look', 'deployment_read'], why: ['approved'] } },
     aud: AUD, action, now: Math.floor(Date.now() / 1000),
   });
 
 describe('ship adapter', () => {
   it('matches the catalog: reads by GET, one write', () => {
-    const [list, read, deploy] = catalog.capabilities;
+    const [list, read, look, deploy] = catalog.capabilities;
     expect(list.http).toBe(ROUTES.project_list.join(' '));
     expect(read.http).toBe(ROUTES.deployment_read.join(' '));
+    expect(look.http).toBe(ROUTES.project_look.join(' '));
     expect(deploy.http).toBe(ROUTES.project_create.join(' '));
-    expect(catalog.capabilities.map((c) => [c.id, c.access])).toEqual([['projects', 'read'], ['deployment', 'read'], ['deploy', 'write']]);
+    expect(catalog.capabilities.map((c) => [c.id, c.access])).toEqual([['projects', 'read'], ['deployment', 'read'], ['look', 'read'], ['deploy', 'write']]);
   });
 
   it('deploys with two calls, each with its own token for the person', async () => {
@@ -82,6 +83,35 @@ describe('ship adapter', () => {
     await opened(sent[0], 'deployment_read');
     const live = ship([200, { id: 'd1', projectId: 'p1', status: 'live', url: 'https://pod', domain: 'https://shop.app.flisk.si', log: '' }]);
     expect((await run('deployment', { id: 'd1' }, live.fetch)).url).toBe('https://shop.app.flisk.si');
+  });
+
+  it('says what a visitor gets, with hidden characters cleaned out (ADR 0169)', async () => {
+    const { sent, fetch } = ship([200, { state: 'live', status: 200, ms: 41, type: 'text/html', title: 'Sh\u200bop\u{e0041}', text: 'Hello\u202e there', script: false, extra: 'x' }]);
+    expect(await run('look', { id: 'p1' }, fetch)).toEqual({ state: 'live', status: 200, ms: 41, script: false, type: 'text/html', title: 'Sh op ', text: 'Hello  there' });
+    expect(`${sent[0].method} ${sent[0].url}`).toBe(`GET ${AUD}/api/projects/p1/look`);
+    expect(await opened(sent[0], 'project_look')).toMatchObject({ login: 'alice', githubId: 7 });
+    const other = ship([200, { state: 'live', status: 302, ms: 1, type: null, location: 'https://elsewhere.test/' }]);
+    expect(await run('look', { id: 'p1', path: '/a/b&c' }, other.fetch)).toEqual({ state: 'live', status: 302, ms: 1, type: null, location: 'https://elsewhere.test/' });
+    expect(other.sent[0].url).toBe(`${AUD}/api/projects/p1/look?path=%2Fa%2Fb%26c`);
+  });
+
+  it('says what an app that shows nothing means', async () => {
+    const next = async (answer) => (await run('look', { id: 'p1' }, ship([200, answer]).fetch)).next;
+    expect(await next({ state: 'sleeping' })).toContain('sleeps');
+    expect(await next({ state: 'running' })).toContain('being deployed');
+    expect(await next({ state: 'failed' })).toContain('not online');
+    expect(await next({ state: 'live', status: 200, text: '', script: true })).toContain('does not mean that it is empty');
+    expect(await next({ state: 'live', status: 200, text: '', script: false })).toBeUndefined();
+    expect(await next({ state: 'live', status: 200, newest: { id: 'd2', state: 'running' } })).toContain('d2, which is still running');
+    expect(await next({ state: 'live', status: 200, newest: { id: 'd2', state: 'failed' } })).toContain('failed. Read deployment d2');
+  });
+
+  it('refuses a path that is no page of the app, and names the right action for a wrong id', async () => {
+    const { sent, fetch } = ship();
+    for (const path of ['about', 'https://elsewhere.test', '/a?b', '/a#b', '/a b', '/\\x', `/${'a'.repeat(200)}`, 7, {}]) await expect(run('look', { id: 'p1', path }, fetch)).rejects.toMatchObject({ status: 400, message: expect.stringContaining('path must be') });
+    await expect(run('look', { id: '../x' }, fetch)).rejects.toMatchObject({ status: 400 });
+    expect(sent).toHaveLength(0);
+    await expect(run('look', { id: 'p1' }, ship([404]).fetch)).rejects.toMatchObject({ status: 404, message: expect.stringContaining('one of your projects') });
   });
 
   it('refuses an id that could change the path, before any call', async () => {

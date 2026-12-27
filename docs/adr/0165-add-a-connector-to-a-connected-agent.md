@@ -1,6 +1,6 @@
 # 0165. A connected agent gets one more connector with one button
 
-Status: Accepted (2026-12-27, by the owner). Not built yet. This is a change to access rights. Adds to [0128](0128-outside-agents-sign-in.md). Part of [0164](0164-work-that-needs-no-computer-of-the-owner.md).
+Status: Accepted (2026-12-27, by the owner). This is a change to access rights. Adds to [0128](0128-outside-agents-sign-in.md). Part of [0164](0164-work-that-needs-no-computer-of-the-owner.md).
 
 ## In short
 
@@ -21,7 +21,7 @@ The gateway reads the list from the database on every call, and its four tools a
 4. **Other people's data keeps its own box** ([0134](0134-add-analytics-connector.md)), never ticked in advance. `flisk-ai` ([0157](0157-an-app-gets-its-own-flisk-ai-key.md)) cannot be added here, because it hands out a key.
 5. **Allow needs a sign-in from the last 24 hours**, as in rule 3 of [0132](0132-platform-acts-for-a-person.md).
 6. **Taking away works too.** The list of agents on `account` gets "Remove" next to each connector. The last one cannot be removed: that is Disconnect.
-7. **An agent cannot do any of this.** The gateway gets `POST /api/agents/connectors` with the scope `manage`, accepted from `account` only. An agent has no such scope.
+7. **An agent cannot do any of this.** The gateway gets `POST /api/agents/connectors` with the scope `manage`, and a `GET` for what the page shows, both accepted from `account` only. An agent has no such scope.
 
 ## Where each part is built
 
