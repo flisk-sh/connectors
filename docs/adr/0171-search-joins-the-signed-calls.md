@@ -1,6 +1,6 @@
 # 0171. Search joins the signed calls: Platform, Ship and Search
 
-Status: Proposed (2026-12-27). Adds a service to the table of [0132](0132-platform-acts-for-a-person.md), with the token of [0129](0129-service-tokens-are-jwt.md).
+Status: Accepted (2026-12-27, by the owner, on a card: "Yes, all of it"). Adds a service to the table of [0132](0132-platform-acts-for-a-person.md), with the token of [0129](0129-service-tokens-are-jwt.md).
 
 ## In short
 
