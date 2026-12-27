@@ -67,7 +67,7 @@ async function gatewayChecks(upstream) {
 
 let g3Live = false;
 
-await catalogLevel('link-preview', ['check']);
+await catalogLevel('link-preview', ['check', 'post']);
 await stubTestsLevel(['test/service-binding-http.test.js']);
 
 await level('G2', 'upstream contract', () =>

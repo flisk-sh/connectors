@@ -12,6 +12,7 @@ const CASES = [
   { connector: 'citable', action: 'check', args: { url: 'https://example.com/a' }, binding: 'CITABLE', publicUrl: 'https://citable.flisk.si/api/check?url=https%3A%2F%2Fexample.com%2Fa' },
   { connector: 'ranker', action: 'list_products', args: {}, binding: 'RANKER', publicUrl: 'https://ranker.flisk.si/api/repos' },
   { connector: 'link-preview', action: 'check', args: { url: 'https://example.com/a' }, binding: 'LINK_PREVIEW', publicUrl: 'https://link-preview.flisk.si/api/check?url=https%3A%2F%2Fexample.com%2Fa&fresh=0' },
+  { connector: 'link-preview', action: 'post', args: { url: 'https://x.com/jack/status/20' }, binding: 'LINK_PREVIEW', publicUrl: 'https://link-preview.flisk.si/api/post?url=https%3A%2F%2Fx.com%2Fjack%2Fstatus%2F20' },
 ];
 
 describe.each(CASES)('$connector goes through its $binding service binding when the platform gives one', ({ connector, action, args, binding, publicUrl }) => {
