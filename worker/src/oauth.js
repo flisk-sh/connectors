@@ -278,6 +278,8 @@ export async function callback(req, ctx, desc) {
     throw err;
   }
   if (!tokens) return json(502, { error: 'token_exchange' });
+  // An app of our own must give keys that end by themselves (ADR 0160): a setting at GitHub that nothing else would notice when it is off.
+  if (desc.oauth.app && !(tokens.expires_in && tokens.refresh_token)) return json(502, { error: 'token_never_ends', message: `the ${desc.name} app gives keys that never end, so nothing was saved` });
   await saveGrant(
     db,
     env,

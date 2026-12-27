@@ -273,6 +273,15 @@ describe('the sign-in is a registered app', () => {
     expect((await start({ ...ON, ...over })).status).toBe(503);
   });
 
+  test('a key that would never end is not kept', async () => {
+    const stored = () => h.db.prepare("SELECT grant_enc, status FROM grants WHERE connector = 'github'").first();
+    const before = await stored();
+    g.expiresIn = undefined;
+    const { back } = await signIn();
+    expect([back.status, (await back.json()).error]).toEqual([502, 'token_never_ends']);
+    expect(await stored()).toEqual(before);
+  });
+
   test('a key that ran out is renewed with the secret', async () => {
     await connect({ expires: NOW - 1 });
     expect((await act('list_files', { repo: REPO })).status).toBe(200);
