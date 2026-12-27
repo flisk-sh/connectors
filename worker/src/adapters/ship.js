@@ -49,7 +49,7 @@ const BAD_PATH = 'path must be a page of the app, like /about. At most 200 chara
 export function approvalSummary(action, args) {
   if (action !== 'deploy') return null;
   const { repo, folder } = deployArgs(args);
-  return `Put ${folder ? `the folder ${folder} of ` : ''}${repo} online at a public address. While it is live, later pushes to it go online without asking again`;
+  return `Put ${folder ? `the folder ${folder} of ` : ''}${repo} online at a public address. While it is live, later pushes to it go online without asking again. If the repository is public, people can also find the app in Flisk Search, until you turn that off on Ship`;
 }
 
 // What is stored, approved and run: the repository, written as owner/name, and the app's folder when it is named.
@@ -170,7 +170,7 @@ export async function call({ action, args, env, fetch, login, githubId }) {
   }
   if (action === 'deploy') {
     const { repo, folder } = deployArgs(args);
-    const project = await ask(ctx, 'project_create', { body: { repo } });
+    const project = await ask(ctx, 'project_create', { body: { repo, search: 'auto' } }); // 'auto': the person read about Flisk Search in the approval above (ship ADR 0057)
     if (!ID.test(project.id)) throw fail(502, 'ship gave no readable answer');
     const started = await ask(ctx, 'project_deploy', { id: project.id, body: folder ? { folder } : undefined });
     return { deployment: started.id, project: project.id, repo, ...(folder ? { folder } : {}) };

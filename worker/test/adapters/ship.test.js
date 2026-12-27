@@ -44,7 +44,7 @@ describe('ship adapter', () => {
     const { sent, fetch } = ship([201, { id: 'p1' }], [202, { id: 'd1' }]);
     expect(await run('deploy', { repo: 'octo/shop' }, fetch)).toEqual({ deployment: 'd1', project: 'p1', repo: 'octo/shop' });
     expect(sent.map((s) => `${s.method} ${s.url}`)).toEqual([`POST ${AUD}/api/projects`, `POST ${AUD}/api/projects/p1/deploy`]);
-    expect(JSON.parse(sent[0].body)).toEqual({ repo: 'octo/shop' });
+    expect(JSON.parse(sent[0].body)).toEqual({ repo: 'octo/shop', search: 'auto' });
     const [create, deploy] = [await opened(sent[0], 'project_create'), await opened(sent[1], 'project_deploy')];
     expect(create).toMatchObject({ login: 'alice', githubId: 7, why: 'approved' });
     expect(deploy.jti).not.toBe(create.jti);
@@ -53,6 +53,7 @@ describe('ship adapter', () => {
   it('names the folder of the app in the approval line, the check and the deploy (ADR 0162)', async () => {
     const args = { repo: 'octo/shop', folder: './apps/web/' };
     expect(approvalSummary('deploy', args)).toStartWith('Put the folder apps/web of octo/shop online at a public address');
+    expect(approvalSummary('deploy', args)).toContain('find the app in Flisk Search');
     expect(normalizeArgs('deploy', args)).toEqual({ repo: 'octo/shop', folder: 'apps/web' });
     const first = ship([200, { deploy: null }]);
     await checkWrite({ action: 'deploy', args, env, fetch: first.fetch, login: 'alice', githubId: 7 });
