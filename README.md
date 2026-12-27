@@ -10,7 +10,7 @@ The Actions column counts callable actions as reported by `/api/connections`, ex
 | Connector | Kind | Auth | Actions | Status |
 | --- | --- | --- | --- | --- |
 | [analytics](connectors/analytics.json) | platform | signed service JWT | 6 | adapter built (ADR 0134); visitor data needs its own tick |
-| [ship](connectors/ship.json) | platform | signed service JWT | 3 | adapter built (ADR 0130); a deploy waits for the person's yes |
+| [ship](connectors/ship.json) | platform | signed service JWT | 4 | adapter built (ADR 0130, 0169); a deploy waits for the person's yes |
 | [fleet-computers](connectors/fleet-computers.json) | platform | fleet API key | 9 | adapter built (PR #27 merged as `fleet-computers`, ADR 0110); approval line and `pending.summary` merged (PR #34) |
 | [host](connectors/host.json) | user-key | the user's own host key (host.flisk.si/console) | 4 (`host_get` returns a credential and is not callable) | adapter built; nobody can connect yet (no paste-key connect screen) |
 | [github](connectors/github.json) | oauth | a GitHub App on connectors.flisk.si where the person chooses the repositories ([ADR 0160](docs/adr/0160-github-for-chosen-repositories.md)); login.flisk.si, `connect=github-read` today | 7 (6 reads, and `save_change`, which waits for the person; `git_credential` returns a secret and is not callable) | live through login today; built here behind `GITHUB_ENABLED`, the app is not registered yet |

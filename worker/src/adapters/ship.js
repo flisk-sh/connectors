@@ -12,6 +12,7 @@ export const ROUTES = {
   project_list: ['GET', '/api/projects'],
   project_create: ['POST', '/api/projects'],
   project_deploy: ['POST', '/api/projects/{id}/deploy'],
+  project_look: ['GET', '/api/projects/{id}/look'],
   deployment_read: ['GET', '/api/deployments/{id}'],
 };
 
@@ -40,6 +41,10 @@ const deployArgs = (args) => {
   const [repo, folder] = [repoOf(args), folderOf(args)];
   return folder ? { repo, folder } : { repo };
 };
+
+// The rule of ship's src/look.js. A page of the same app, nothing else.
+const PATH = /^\/[^?#\\\s\x00-\x1f\x7f]{0,199}$/;
+const BAD_PATH = 'path must be a page of the app, like /about. At most 200 characters, without spaces and without a question mark';
 
 export function approvalSummary(action, args) {
   if (action !== 'deploy') return null;
@@ -75,8 +80,10 @@ async function ask(ctx, action, { id, body, query = '' } = {}) {
   }
   const data = await res.json().catch(() => null);
   if (res.status === 409) throw fail(403, data?.needs === 'provider' ? NO_PROVIDER : 'a deploy of this project is still running. Wait until it ends, then ask again');
+  if (res.status === 404 && action === 'project_look') throw fail(404, 'that is not one of your projects. The action projects lists their ids');
   if (res.status === 404) throw fail(404, 'that is not one of your deployments. The action projects lists the id of the last one of each project');
   if (res.status === 400 && data?.needs === 'repo') throw fail(400, repoRefusal(data.error));
+  if (res.status === 400 && action === 'project_look') throw fail(400, BAD_PATH);
   if (res.status === 400) throw fail(400, action === 'project_deploy' ? `ship cannot deploy this project. Open it on ${BASE} to see why` : `ship refused this repository. Try it on ${BASE} to see why`);
   if (res.status < 200 || res.status > 299) throw fail(502, `ship answered ${res.status}`);
   if (!data) throw fail(502, 'ship gave no readable answer');
@@ -104,6 +111,15 @@ function nextOfDeployment({ status, reason, appFolders }) {
   if (/^no free provider/.test(reason)) return `Ship has nowhere to run the app: ${CONNECT}.`;
   if (/^(start pod failed|share failed|this provider cannot)/.test(reason)) return `The computer it runs on is the problem, not the code. Ask for the deploy again in a few minutes. If it fails again, connect another free provider at ${BASE}.`;
   return 'The reason and the end of the log say what went wrong. Fix it in the repository, push, then ask for the deploy again.';
+}
+// The state of an app that `look` did not open, or why a page that opened may look empty.
+const LITTLE_TEXT = 40;
+function nextOfLook({ state, status, text, script }) {
+  if (state === 'sleeping') return 'The app sleeps. It starts again when somebody opens its address in a browser. Then ask again.';
+  if (state === 'queued' || state === 'running') return 'The app is being deployed. Wait at least 10 seconds before asking again.';
+  if (state !== 'live') return 'The app is not online. The action projects says what to do.';
+  if (status < 300 && script && String(text ?? '').length < LITTLE_TEXT) return 'The page is built by its scripts in the browser of the visitor, so little text here does not mean that it is empty.';
+  return null;
 }
 const withNext = (row, next) => (next ? { ...row, next } : row);
 
@@ -136,6 +152,17 @@ export async function call({ action, args, env, fetch, login, githubId }) {
     if (typeof args?.id !== 'string' || !ID.test(args.id)) throw fail(400, 'id must be a deployment id from deploy or projects');
     const d = await ask(ctx, 'deployment_read', { id: args.id });
     return withNext({ id: d.id, project: d.projectId, status: d.status, url: d.status === 'live' ? d.shortDomain || d.domain || d.url : null, reason: d.reason && cleanLog(d.reason), startedAt: d.startedAt, log: cleanLog(d.log) }, nextOfDeployment(d));
+  }
+  if (action === 'look') {
+    if (typeof args?.id !== 'string' || !ID.test(args.id)) throw fail(400, 'id must be a project id from projects or deploy');
+    const path = args.path === undefined || args.path === null || args.path === '' ? '/' : args.path;
+    if (typeof path !== 'string' || !PATH.test(path)) throw fail(400, BAD_PATH);
+    const seen = await ask(ctx, 'project_look', { id: args.id, query: path === '/' ? '' : `?path=${encodeURIComponent(path)}` });
+    const row = { state: seen.state };
+    for (const k of ['status', 'ms', 'size', 'script']) if (seen[k] !== undefined) row[k] = seen[k];
+    // Written by the app, as the log is.
+    for (const k of ['type', 'location', 'title', 'text']) if (seen[k] !== undefined) row[k] = seen[k] && cleanLog(seen[k]);
+    return withNext(row, nextOfLook(seen));
   }
   if (action === 'deploy') {
     const { repo, folder } = deployArgs(args);

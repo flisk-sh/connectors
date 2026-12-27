@@ -3,11 +3,15 @@
 //   GET  /api/pending           approve   the changes waiting for this person from an outside agent (not older than 10 minutes)
 //   GET  /api/agents            read      the agents this person signed in: name, connectors, last use, calls today, recent calls
 //   POST /api/agents/disconnect manage    {id} one agent, or {all: true} every agent of this person
+//   GET  /api/agents/connectors read     ?agent=&connector=  what the page "Let Claude also use Ship?" shows (ADR 0165)
+//   POST /api/agents/connectors manage   {id, add, others} or {id, remove}  one connector more or less for one agent
 //
 // Disconnecting ends the connection at once: its access and refresh tokens are deleted.
 
 import { json } from './http.js';
 import { endConnection } from './agents.js';
+import { FLISK_AI } from './agents-ai.js';
+import { offered, othersTick } from './agents-consent.js';
 
 const DAY = 86400;
 const PENDING_TTL = 600;
@@ -56,4 +60,51 @@ export async function disconnectAgents(req, ctx, claims) {
   }
   for (const id of ids) await endConnection(ctx, id, now);
   return json(200, { disconnected: ids.length });
+}
+
+// Only this person's own connection that has not ended.
+const ownConnection = (ctx, claims, id) =>
+  ctx.db.prepare('SELECT id, client_name, connectors, created FROM agent_connections WHERE id = ? AND login = ? AND revoked_at IS NULL').bind(id, claims.login).first();
+const notFound = () => json(404, { error: 'not_found' });
+
+/**
+ * What the person is asked: the agent, the connector, and what the agent has already. One answer for somebody else's connection, an
+ * ended one and a connector that nobody can tick, so a link says nothing about other people. Flisk AI (ADR 0157) is not in `offered`.
+ */
+export async function agentConnector(url, ctx, claims) {
+  const row = await ownConnection(ctx, claims, url.searchParams.get('agent') || '');
+  const c = offered(ctx).find((x) => x.name === url.searchParams.get('connector'));
+  if (!row || !c) return notFound();
+  const about = ctx.catalog.get(c.name).about;
+  return json(200, {
+    agent: { id: row.id, name: row.client_name, connectors: JSON.parse(row.connectors), created: row.created },
+    connector: { name: c.name, title: c.title, about: typeof about === 'string' ? about : null, others_data: c.othersData, others: c.separate },
+  });
+}
+
+/** One connector more or less. The gateway reads the list on every call, so it counts at once, also in an open conversation. */
+export async function changeAgentConnectors(req, ctx, claims) {
+  const body = await req.json().catch(() => null);
+  const { id, add, remove, others } = body && typeof body === 'object' ? body : {};
+  if (typeof id !== 'string' || (typeof add === 'string') === (typeof remove === 'string')) return json(400, { error: 'id_and_add_or_remove' });
+  const row = await ownConnection(ctx, claims, id);
+  if (!row) return notFound();
+  const had = JSON.parse(row.connectors);
+  let next;
+  if (typeof add === 'string') {
+    // The same list as on the consent page: a connector that is switched off, or unknown, cannot be added by hand either.
+    const c = offered(ctx).find((x) => x.name === add);
+    if (!c) return notFound();
+    // Other people's data is its own yes (ADR 0134).
+    next = [...new Set([...had, add, ...(others === true && c.separate.length ? [othersTick(add)] : [])])];
+  } else {
+    // Flisk AI is a key the app holds. Only ending the connection revokes it.
+    if (remove === FLISK_AI) return json(409, { error: 'disconnect_instead' });
+    next = had.filter((n) => n !== remove && n !== othersTick(remove));
+    if (!next.some((n) => !n.includes(':'))) return json(409, { error: 'last_connector' });
+  }
+  // Two changes at once: the second one sees that the list is not the one it read.
+  const done = await ctx.db.prepare('UPDATE agent_connections SET connectors = ? WHERE id = ? AND revoked_at IS NULL AND connectors = ?').bind(JSON.stringify(next), id, row.connectors).run();
+  if (done.meta.changes !== 1) return json(409, { error: 'changed_meanwhile' });
+  return json(200, { connectors: next });
 }

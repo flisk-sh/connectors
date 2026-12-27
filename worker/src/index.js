@@ -39,7 +39,7 @@ import { startGithubIdFill } from './github-id.js';
 import { PROBE_CLAIMS, isProbeKey } from './probe-key.js';
 import { agentsOn, authenticateAgent, authorize, discovery, issuerOf, loginReturn, register, revoke as agentRevoke, token as agentToken } from './agents.js';
 import { consent, consentSubmit } from './agents-consent.js';
-import { disconnectAgents, listAgents, listWaiting } from './agents-api.js';
+import { agentConnector, changeAgentConnectors, disconnectAgents, listAgents, listWaiting } from './agents-api.js';
 import { agentUses, endConnection } from './agents.js';
 import { landing } from './landing.js';
 import { personRoutes } from './person.js';
@@ -57,7 +57,8 @@ const methodNotAllowed = () => json(405, { error: 'method' });
 
 export async function handle(req, env, deps = {}) {
   const d = { ...defaultDeps(), ...deps };
-  const { pathname } = new URL(req.url);
+  const url = new URL(req.url);
+  const { pathname } = url;
   if (isBrowserCall(req, pathname)) return json(403, { error: 'browser_refused' });
   const home = landing(req, pathname);
   if (home) return home;
@@ -116,6 +117,14 @@ export async function handle(req, env, deps = {}) {
       const auth = await authenticate(req, env, d, 'read');
       if (auth.response) return auth.response;
       return listAgents(ctx, auth.claims);
+    }
+    if (pathname === '/api/agents/connectors') {
+      if (req.method !== 'GET' && req.method !== 'POST') return methodNotAllowed();
+      const auth = await authenticate(req, env, d, req.method === 'GET' ? 'read' : 'manage');
+      if (auth.response) return auth.response;
+      // Rights of agents belong to the person's account page. No other app shows or changes them (ADR 0165).
+      if (auth.claims.app !== 'account') return json(403, { error: 'account_only' });
+      return req.method === 'GET' ? agentConnector(url, ctx, auth.claims) : changeAgentConnectors(req, ctx, auth.claims);
     }
     if (pathname === '/api/agents/disconnect') {
       if (req.method !== 'POST') return methodNotAllowed();
