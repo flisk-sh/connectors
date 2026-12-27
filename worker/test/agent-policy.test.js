@@ -51,7 +51,7 @@ describe('agent policy', () => {
     const { h, token } = await world(['maps']);
     expect((await answer(await call(h, token, NAME, 'items_list'))).error).toBe('not_ticked');
     expect((await answer(await tool(h, token, 'describe', { connector: NAME }))).error).toBe('not_ticked');
-    expect((await answer(await tool(h, token, 'describe', { connector: NAME }))).message).toContain('https://account.flisk.si');
+    expect((await answer(await tool(h, token, 'describe', { connector: NAME }))).message).toContain(`https://account.flisk.si/agents/add?agent=conn-1&connector=${NAME}`);
     const names = (await answer(await tool(h, token, 'list_connections', {}))).connections.map((c) => c.name);
     expect(names).toEqual(['maps']);
   });

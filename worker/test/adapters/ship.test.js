@@ -216,6 +216,6 @@ describe('ship through the gateway', () => {
     expect(done.body.result).toMatchObject({ untrusted: true, source: 'ship', data: { deployment: 'd1' } });
     expect((await approvePending(ctx, account, waiting.body.pending.id)).status).toBe(410);
     expect(sent).toHaveLength(5);
-    expect((await runCall(ctx, { ...agent, connectors: [] }, 'ship', 'projects', {})).body).toMatchObject({ error: 'not_ticked', message: expect.stringMatching(/tick Ship .*https:\/\/account\.flisk\.si/) });
+    expect((await runCall(ctx, { ...agent, connectors: [] }, 'ship', 'projects', {})).body).toMatchObject({ error: 'not_ticked', allow_at: `https://account.flisk.si/agents/add?agent=${agent.agent}&connector=ship`, message: expect.stringContaining('press Allow') });
   });
 });
