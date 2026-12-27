@@ -9,7 +9,7 @@
 // Disconnecting ends the connection at once: its access and refresh tokens are deleted.
 
 import { json } from './http.js';
-import { endConnection } from './agents.js';
+import { OWN_COMPUTER, endConnection } from './agents.js';
 import { FLISK_AI } from './agents-ai.js';
 import { offered, othersTick } from './agents-consent.js';
 
@@ -77,7 +77,7 @@ export async function agentConnector(url, ctx, claims) {
   if (!row || !c) return notFound();
   const about = ctx.catalog.get(c.name).about;
   return json(200, {
-    agent: { id: row.id, name: row.client_name, connectors: JSON.parse(row.connectors), created: row.created },
+    agent: { id: row.id, name: row.client_name, connectors: JSON.parse(row.connectors), created: row.created, local: row.client_name === OWN_COMPUTER },
     connector: { name: c.name, title: c.title, about: typeof about === 'string' ? about : null, others_data: c.othersData, others: c.separate },
   });
 }

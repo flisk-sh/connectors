@@ -1,7 +1,7 @@
 // ADR 0165: one connector more or less for an agent that is already connected.
 import { describe, expect, test } from 'bun:test';
 import { ENV, NAME, NOW, SECRETS, harness, token } from './support.js';
-import { sha256b64 } from '../src/agents.js';
+import { OWN_COMPUTER, sha256b64 } from '../src/agents.js';
 import { createCatalog } from '../src/catalog.js';
 import analytics from '../../connectors/analytics.json';
 import maps from '../../connectors/maps.json';
@@ -81,10 +81,15 @@ describe('adding a connector', () => {
 test('the page gets what it has to show, before anything changes', async () => {
   const { ask, kept } = await world();
   expect(await ask('agent=conn-1&connector=analytics')).toEqual([200, {
-    agent: { id: 'conn-1', name: 'Claude', connectors: ['weather'], created: NOW },
+    agent: { id: 'conn-1', name: 'Claude', connectors: ['weather'], created: NOW, local: false },
     connector: { name: 'analytics', title: analytics.title, about: analytics.about ?? null, others_data: analytics.othersData, others: analytics.capabilities.filter((c) => c.othersData).map((c) => c.title) },
   }]);
   expect(await kept()).toEqual(['weather']);
+});
+test('the page can tell an app on the person\'s own computer', async () => {
+  const { h, ask } = await world();
+  await h.db.prepare('UPDATE agent_connections SET client_name = ?').bind(OWN_COMPUTER).run();
+  expect((await ask('agent=conn-1&connector=maps'))[1].agent.local).toBe(true);
 });
 
 describe('taking a connector away', () => {

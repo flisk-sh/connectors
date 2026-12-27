@@ -86,8 +86,8 @@ describe('ship adapter', () => {
   });
 
   it('says what a visitor gets, with hidden characters cleaned out (ADR 0169)', async () => {
-    const { sent, fetch } = ship([200, { state: 'live', status: 200, ms: 41, type: 'text/html', title: 'Sh\u200bop', text: 'Hello\u202e there', script: false, extra: 'x' }]);
-    expect(await run('look', { id: 'p1' }, fetch)).toEqual({ state: 'live', status: 200, ms: 41, script: false, type: 'text/html', title: 'Sh op', text: 'Hello  there' });
+    const { sent, fetch } = ship([200, { state: 'live', status: 200, ms: 41, type: 'text/html', title: 'Sh\u200bop\u{e0041}', text: 'Hello\u202e there', script: false, extra: 'x' }]);
+    expect(await run('look', { id: 'p1' }, fetch)).toEqual({ state: 'live', status: 200, ms: 41, script: false, type: 'text/html', title: 'Sh op ', text: 'Hello  there' });
     expect(`${sent[0].method} ${sent[0].url}`).toBe(`GET ${AUD}/api/projects/p1/look`);
     expect(await opened(sent[0], 'project_look')).toMatchObject({ login: 'alice', githubId: 7 });
     const other = ship([200, { state: 'live', status: 302, ms: 1, type: null, location: 'https://elsewhere.test/' }]);
@@ -102,6 +102,8 @@ describe('ship adapter', () => {
     expect(await next({ state: 'failed' })).toContain('not online');
     expect(await next({ state: 'live', status: 200, text: '', script: true })).toContain('does not mean that it is empty');
     expect(await next({ state: 'live', status: 200, text: '', script: false })).toBeUndefined();
+    expect(await next({ state: 'live', status: 200, newest: { id: 'd2', state: 'running' } })).toContain('d2, which is still running');
+    expect(await next({ state: 'live', status: 200, newest: { id: 'd2', state: 'failed' } })).toContain('failed. Read deployment d2');
   });
 
   it('refuses a path that is no page of the app, and names the right action for a wrong id', async () => {

@@ -8,6 +8,7 @@
 //   http     kind none, a read, and "http" is "GET https://..." (an absolute catalog URL, {param} filled from args)
 //   none     anything else: 501 not wired yet
 
+import { HIDDEN_CHARS } from './unsafe-chars.js';
 import { isListedApp, mayCall } from './app-policy.js';
 import { overDailyLimit, recordCall } from './agents.js';
 import { encodeUtf8, bytesToB64url } from './base64url.js';
@@ -462,15 +463,14 @@ const guestMayRun = (desc, cap) => cap.access === 'read' && (desc.kind === 'none
 // A readable line for the person who approves a write or spend: the capability's summary template with {name} filled from the args.
 // Args are the caller's own text, so each value is cut short; a missing value shows as "?". Null when the capability has no template.
 // Cuts are by code point (Array.from), never by UTF-16 unit, so an emoji on the cut is not left as a lone surrogate.
-// Controls (C0, DEL, C1), bidi overrides and isolates, line separators and zero-width characters: shown as spaces in an approval line.
-const UNSAFE_SUMMARY_CHARS = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2028\u2029\u2060-\u206f\ufe00-\ufe0f\ufeff\ufff9-\ufffb\u{e0000}-\u{e007f}]/gu;
+// Controls (C0, DEL, C1), bidi overrides and isolates, line separators and zero-width characters (HIDDEN_CHARS): shown as spaces in an approval line.
 // Line breaks (LF, CR, CRLF, VT, FF, NEL, U+2028, U+2029) are shown as a visible marker (⏎), not a space, so a
 // multi-line arg still reads as several lines to the approver.
 const LINE_BREAKS = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/g;
 const LINE_BREAK_MARK = '\u23ce';
 // One approval-line text: line breaks become the marker first (before the controls become spaces), then the rest.
 function visibleLine(text) {
-  return text.replace(LINE_BREAKS, LINE_BREAK_MARK).replace(UNSAFE_SUMMARY_CHARS, ' ');
+  return text.replace(LINE_BREAKS, LINE_BREAK_MARK).replace(HIDDEN_CHARS, ' ');
 }
 
 export function summaryOf(cap, input) {
