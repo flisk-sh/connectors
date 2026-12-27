@@ -1,11 +1,11 @@
 {
   "service": "ship",
   "title": "Ship",
-  "about": "Puts an app from a public GitHub repository online at a public address, and shows the state of those apps.",
+  "about": "Puts an app from a GitHub repository online at a public address, and shows the state of those apps.",
   "kind": "platform",
   "origin": "https://ship.flisk.si",
   "auth": "service-jwt",
-  "note": "Flisk Ship (ADR 0130) puts a public GitHub repository online, on the person's own free sandbox provider. Each call is signed for the person and one action (ADR 0129); ship checks that the project is theirs. deploy is two calls to ship: POST /api/projects finds or creates the project, then its deploy route starts it. Secrets, provider keys, short names, stop and delete stay on ship's page. The adapter is worker/src/adapters/ship.js.",
+  "note": "Flisk Ship (ADR 0130) puts a GitHub repository online, on the person's own free sandbox provider. Each call is signed for the person and one action (ADR 0129); ship checks that the project is theirs. deploy is two calls to ship: POST /api/projects finds or creates the project, then its deploy route starts it. Secrets, provider keys, short names, stop and delete stay on ship's page. The adapter is worker/src/adapters/ship.js.",
   "platformEnv": ["FS1_KEY"],
   "capabilities": [
     {
@@ -35,10 +35,10 @@
     {
       "id": "deploy",
       "title": "Put an app online",
-      "does": "Deploys a public GitHub repository to a public address, and creates the project if it is new. The code must be pushed to GitHub, and the person needs a free provider connected at https://ship.flisk.si. When request_status says done, use projects to find the new deployment id, then deployment to follow it to its address. While the app is live, later pushes to the repository deploy by themselves.",
+      "does": "Deploys a GitHub repository to a public address, and creates the project if it is new. A private repository works once the person has let Ship read it on GitHub: until then the answer has the link for that. The address is public and has the repository's name in it, also for a private one. The code must be pushed to GitHub, and the person needs a free provider connected at https://ship.flisk.si. When request_status says done, use projects to find the new deployment id, then deployment to follow it to its address. While the app is live, later pushes to the repository deploy by themselves.",
       "access": "write",
       "http": "POST /api/projects",
-      "input": { "repo": "public GitHub repository, like octo/shop", "folder": "optional: the folder the app is in, like apps/web. Leave it out and Ship uses the one saved for this project, or looks for the app itself" }
+      "input": { "repo": "GitHub repository, public or private, like octo/shop", "folder": "optional: the folder the app is in, like apps/web. Leave it out and Ship uses the one saved for this project, or looks for the app itself" }
     }
   ]
 }
