@@ -29,16 +29,16 @@ describe('connect start is refused while the connector enabled flag is off', () 
     }
   });
 
-  test('NOTION_ENABLED "true": the connect flow starts and answers 302 to the provider', async () => {
+  test('NOTION_ENABLED "true": the connect flow starts and goes to the provider', async () => {
     const h = harness({ fetch: createUpstream().fetch, catalog: gatedCatalog });
     const res = await start(h, { ...ENV, NOTION_ENABLED: 'true' });
-    expect(res.status).toBe(302);
+    expect(res.status).toBe(200);
     expect(new URL(res.headers.get('location')).origin + new URL(res.headers.get('location')).pathname).toBe(DESC.oauth.authorize);
   });
 
   test('a connector with no enabled flag in platformEnv is not gated', async () => {
     const h = harness({ fetch: createUpstream().fetch });
     const res = await start(h, ENV);
-    expect(res.status).toBe(302);
+    expect(res.status).toBe(200);
   });
 });

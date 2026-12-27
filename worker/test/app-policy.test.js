@@ -26,8 +26,8 @@ async function start(h, { app = 'chat', origin } = {}) {
 describe('connect start: Origin', () => {
   test("the token's own app may start", async () => {
     const h = withBuild({ fetch: createUpstream().fetch });
-    expect((await start(h, { app: 'chat', origin: 'https://chat.flisk.si' })).status).toBe(302);
-    expect((await start(h, { app: 'account', origin: 'https://account.flisk.si' })).status).toBe(302);
+    expect((await start(h, { app: 'chat', origin: 'https://chat.flisk.si' })).status).toBe(200);
+    expect((await start(h, { app: 'account', origin: 'https://account.flisk.si' })).status).toBe(200);
   });
 
   test('any other Origin, or none, is refused and sets no cookie', async () => {

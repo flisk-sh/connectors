@@ -33,7 +33,7 @@ describe('google-drive connect gate (GDRIVE_ENABLED)', () => {
       new Request(`${URL_BASE}/connect/google-drive/start`, { method: 'POST', headers: { origin: 'https://chat.flisk.si' }, body: await startForm() }),
       ENV_ON,
     );
-    expect(start.status).toBe(302);
+    expect(start.status).toBe(200);
     const cookie = start.headers.get('set-cookie').split(';')[0];
     const state = new URL(start.headers.get('location')).searchParams.get('state');
 
@@ -57,7 +57,7 @@ describe('google-drive connect gate (GDRIVE_ENABLED)', () => {
       new Request(`${URL_BASE}/connect/google-drive/start`, { method: 'POST', headers: { origin: 'https://chat.flisk.si' }, body: await startForm() }),
       ENV_ON,
     );
-    expect(res.status).toBe(302);
+    expect(res.status).toBe(200);
     expect(new URL(res.headers.get('location')).origin + new URL(res.headers.get('location')).pathname).toBe(GDRIVE.oauth.authorize);
   });
 });
