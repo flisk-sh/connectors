@@ -3,13 +3,13 @@
   "kind": "none",
   "origin": "https://search.flisk.si",
   "auth": "none",
-  "note": "Web search: no key, no account, no user grant (ADR 0108). The adapter is worker/src/adapters/web-search.js. search uses search.flisk.si (WEB_SEARCH_BACKEND=mcp, the default) or a local fan-out to free public APIs (WEB_SEARCH_BACKEND=local). read refuses private and local addresses and checks every redirect hop. Query text is never logged. SEARCH_URL is an https-only platform env override for staging.",
-  "platformEnv": ["SEARCH_URL", "WEB_SEARCH_BACKEND"],
+  "note": "Web search: no key, no account, no user grant (ADR 0108). The adapter is worker/src/adapters/web-search.js. search uses search.flisk.si and nothing else. read refuses private and local addresses and checks every redirect hop. Query text is never logged. SEARCH_URL is an https-only platform env override for staging.",
+  "platformEnv": ["SEARCH_URL"],
   "capabilities": [
     {
       "id": "search",
       "title": "Web search",
-      "does": "Searches the web and returns the best results, each with a title, a link, a snippet and its source. Uses search.flisk.si, or public sources when the backend is local.",
+      "does": "Searches the web and returns the best results, each with a title, a link, a snippet and its source. Uses search.flisk.si.",
       "access": "read",
       "http": "GET https://search.flisk.si/api/search?q={query}",
       "input": {

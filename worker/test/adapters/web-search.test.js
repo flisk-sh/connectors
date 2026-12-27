@@ -1,8 +1,8 @@
-// The web-search adapter with a stubbed fetch: search (mcp and local), lookup, mentions, read (SSRF and redirects).
+// The web-search adapter with a stubbed fetch: search (through search.flisk.si), lookup, mentions, read (SSRF and redirects).
 // Ported cases from chat's test/search-cache.test.js, test/lookup.test.js and the widget reader rules (ADR 0108).
 import { describe, expect, test } from 'bun:test';
 import {
-  bm25Rank, call, cacheSeconds, cacheTopic, isPrivateAddress, isPrivateHost, parseDuckDuckGo, relevant, titled,
+  call, isPrivateAddress, isPrivateHost,
 } from '../../src/adapters/web-search.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -11,34 +11,7 @@ const hostOf = (url) => new URL(String(url)).host;
 // A public DNS answer for every name the read tests use (the real lookup is DNS over HTTPS, which tests never reach).
 const publicDns = async () => ["93.184.216.34"];
 
-// The fake internet for the local backend: one answer per host. Anything else answers 500.
-function internet(overrides = {}) {
-  return async (url) => {
-    const u = new URL(String(url));
-    if (overrides[u.host]) return overrides[u.host](u);
-    if (u.host === 'hn.algolia.com') return json({ hits: [{ title: 'Bun 1.3 released', url: 'https://bun.sh/blog/bun-v1.3', points: 900, num_comments: 300, objectID: '1' }] });
-    if (u.host === 'api.github.com' && u.pathname.endsWith('/releases/latest')) return json({ name: 'Bun v1.3.2', tag_name: 'bun-v1.3.2', html_url: 'https://github.com/oven-sh/bun/releases/tag/bun-v1.3.2', published_at: '2026-11-10T10:00:00Z', body: 'Faster installs.' });
-    if (u.host === 'api.github.com') return json({ items: [{ full_name: 'oven-sh/bun', html_url: 'https://github.com/oven-sh/bun', description: 'Bun runtime', stargazers_count: 80000 }] });
-    if (u.host === 'en.wikipedia.org' && u.pathname.startsWith('/api/rest_v1/page/summary/')) return json({ extract: 'Bun is a JavaScript runtime.' });
-    if (u.host === 'en.wikipedia.org') return json({ query: { search: [{ title: 'Bun (software)', snippet: 'Bun is a JavaScript runtime' }] } });
-    if (u.host === 'api.stackexchange.com') return json({ items: [] });
-    if (u.host === 'export.arxiv.org') return html('<feed></feed>');
-    if (u.host === 'html.duckduckgo.com') return html('<html></html>');
-    return html('blocked', 500);
-  };
-}
-
-// A cache with the two methods the adapter uses (match, put), keyed by URL.
-const memoryCache = () => {
-  const m = new Map();
-  return {
-    m,
-    match: async (req) => (m.has(req.url) ? new Response(m.get(req.url)) : undefined),
-    put: async (req, res) => { m.set(req.url, await res.text()); },
-  };
-};
-
-describe('search through search.flisk.si (default backend)', () => {
+describe('search through search.flisk.si', () => {
   const mcpAnswer = (results) => json({ jsonrpc: '2.0', id: 1, result: { structuredContent: { results } } });
 
   test('a search posts tools/call search_web and returns the deduplicated results', async () => {
@@ -83,6 +56,20 @@ describe('search through search.flisk.si (default backend)', () => {
     await expect(call({ action: 'search', args: { query: 'bun' }, env: {}, fetch })).rejects.toMatchObject({ status: 502 });
   });
 
+  test('no other source is asked when search.flisk.si is down, also with the old setting for a local search', async () => {
+    const hosts = [];
+    const fetch = async (url) => { hosts.push(hostOf(url)); return new Response('down', { status: 503 }); };
+    await expect(call({ action: 'search', args: { query: 'bun' }, env: { WEB_SEARCH_BACKEND: 'local' }, fetch })).rejects.toMatchObject({ status: 502 });
+    expect(hosts).toEqual(['search.flisk.si']);
+  });
+
+  test('half of an emoji left by the 200-character cut is not sent', async () => {
+    let sent;
+    const fetch = async (_url, init) => { sent = JSON.parse(init.body).params.arguments.q; return mcpAnswer([]); };
+    await call({ action: 'search', args: { query: `${'a'.repeat(199)}\u{1F600}` }, env: {}, fetch });
+    expect(sent).toBe('a'.repeat(199));
+  });
+
   test('SEARCH_URL is used only when it is https', async () => {
     const seen = [];
     const fetch = async (url) => { seen.push(String(url)); return mcpAnswer([]); };
@@ -97,114 +84,6 @@ describe('search through search.flisk.si (default backend)', () => {
     await expect(call({ action: 'search', args: { query: '   ' }, env: {}, fetch })).rejects.toMatchObject({ status: 400 });
     await expect(call({ action: 'search', args: { query: 42 }, env: {}, fetch })).rejects.toMatchObject({ status: 400 });
     expect(seen.length).toBe(0);
-  });
-});
-
-describe('search through the local fan-out (WEB_SEARCH_BACKEND=local)', () => {
-  const local = { WEB_SEARCH_BACKEND: 'local' };
-
-  test('every source is asked, the best results come back ranked, with their source', async () => {
-    const out = await call({ action: 'search', args: { query: 'latest bun release' }, env: local, fetch: internet() });
-    expect(out.results.length).toBeGreaterThan(0);
-    expect(out.results.some((r) => r.source === 'github')).toBe(true);
-    expect(out.results.some((r) => r.source === 'hackernews')).toBe(true);
-    expect(out.results.every((r) => r.url.startsWith('https://') && r.title)).toBe(true);
-  });
-
-  test('the same question again is served from the cache, with no upstream call', async () => {
-    const cache = memoryCache();
-    const first = await call({ action: 'search', args: { query: 'latest bun release' }, env: local, fetch: internet(), cache });
-    expect(first.cached).toBeUndefined();
-    expect(cache.m.size).toBe(1);
-    let calls = 0;
-    const second = await call({ action: 'search', args: { query: 'latest bun release' }, env: local, fetch: async (u, i) => { calls++; return internet()(u, i); }, cache });
-    expect(second.cached).toBe(true);
-    expect(calls).toBe(0);
-  });
-
-  test('a rate-limited source is a failure: the partial answer is not cached', async () => {
-    const cache = memoryCache();
-    const out = await call({ action: 'search', args: { query: 'latest bun release' }, env: local, fetch: internet({ 'hn.algolia.com': () => json({}, 429) }), cache });
-    expect(out.results.length).toBeGreaterThan(0);
-    expect(cache.m.size).toBe(0);
-  });
-
-  test('DuckDuckGo bot challenge (202) is a failure, not "no results"', async () => {
-    const cache = memoryCache();
-    const out = await call({ action: 'search', args: { query: 'latest bun release' }, env: local, fetch: internet({ 'html.duckduckgo.com': () => html('challenge', 202) }), cache });
-    expect(out.results.length).toBeGreaterThan(0);
-    expect(cache.m.size).toBe(0);
-  });
-
-  test('every outbound request of the local backend carries a user-agent (Wikipedia, GitHub, StackExchange answer 403 without one)', async () => {
-    const seen = [];
-    const base = internet();
-    const fetch = async (url, init) => {
-      seen.push({ url: String(url), ua: new Headers(init?.headers).get('user-agent') });
-      return base(url, init);
-    };
-    await call({ action: 'search', args: { query: 'latest bun release' }, env: local, fetch });
-    const hosts = new Set(seen.map((s) => new URL(s.url).host));
-    expect(hosts.has('en.wikipedia.org')).toBe(true);
-    expect(hosts.has('api.github.com')).toBe(true);
-    expect(hosts.has('api.stackexchange.com')).toBe(true);
-    expect(hosts.has('export.arxiv.org')).toBe(true);
-    for (const s of seen) expect(s.ua, s.url).toBeTruthy();
-  });
-
-  test('local search drops a lone surrogate left by the 200-character cut, so every source still runs', async () => {
-    const seen = new Set();
-    const base = internet();
-    const fetch = async (url, init) => {
-      seen.add(new URL(String(url)).host);
-      return base(url, init);
-    };
-    const out = await call({ action: 'search', args: { query: 'a'.repeat(199) + '\u{1F980}' }, env: local, fetch });
-    expect(Array.isArray(out.results)).toBe(true);
-    for (const host of ['en.wikipedia.org', 'hn.algolia.com', 'api.github.com', 'api.stackexchange.com', 'export.arxiv.org', 'html.duckduckgo.com']) {
-      expect(seen.has(host), host).toBe(true);
-    }
-  });
-
-  test('when every source fails the answer is a 502', async () => {
-    const fetch = async () => html('down', 500);
-    await expect(call({ action: 'search', args: { query: 'bun release' }, env: local, fetch })).rejects.toMatchObject({ status: 502 });
-  });
-
-  test('a question nothing answers is an empty list, not an error', async () => {
-    const fetch = internet({ 'en.wikipedia.org': () => json({}) , 'hn.algolia.com': () => json({ hits: [] }) });
-    const out = await call({ action: 'search', args: { query: 'zzqx plorb' }, env: local, fetch });
-    expect(out.results).toEqual([]);
-  });
-});
-
-describe('ranking, relevance and the DuckDuckGo parser', () => {
-  test('bm25 puts the page whose title holds the question first, and drops a page with no question word', () => {
-    const ranked = bm25Rank('bun release', [
-      { title: 'Cooking pasta', snippet: 'boil water', source: 'arxiv' },
-      { title: 'Bun release notes', snippet: 'new bun version', source: 'github' },
-    ]);
-    expect(ranked.map((r) => r.title)).toEqual(['Bun release notes']);
-  });
-
-  test('a title must carry a subject word; a snippet must carry most of the question', () => {
-    expect(titled('latest bun release', { title: 'Android 17' })).toBe(false);
-    expect(titled('latest bun release', { title: 'Bun (software)' })).toBe(true);
-    expect(relevant('bun release', { title: 'Bun', snippet: 'a runtime' })).toBe(false);
-    expect(relevant('bun release', { title: 'Bun release', snippet: '' })).toBe(true);
-  });
-
-  test('DuckDuckGo links are unwrapped, and a javascript: link is dropped', () => {
-    const page = '<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fbun.sh%2F&amp;rut=1">Bun &amp; friends</a><a class="result__snippet" href="x">Fast runtime</a>'
-      + '<a class="result__a" href="javascript:alert(1)">bad</a>';
-    expect(parseDuckDuckGo(page)).toEqual([{ title: 'Bun & friends', url: 'https://bun.sh/', snippet: 'Fast runtime' }]);
-  });
-
-  test('the cache lifetime follows how fast the answer goes stale, and word order is part of the key', () => {
-    expect(cacheSeconds('latest bun release')).toBe(600);
-    expect(cacheSeconds('capital of france')).toBe(86400);
-    expect(cacheTopic('convert python to javascript')).not.toBe(cacheTopic('convert javascript to python'));
-    expect(cacheTopic('latest bun release').startsWith('fresh|')).toBe(true);
   });
 });
 
