@@ -51,6 +51,8 @@ GitHub has two kinds of app ([comparison](https://docs.github.com/en/apps/oauth-
 
 In an organisation, an owner of it may have to agree first. Chat then says that it waits for them.
 
+The app must give short keys. connectors refuses a sign-in whose key would never end, and keeps nothing of it.
+
 ## What the owner has to do
 
 - Run `./rotator/setup-app.sh projects` in flisk-sh/secrets and press "Create GitHub App" on the page that opens ([secrets ADR 0040](https://github.com/flisk-sh/secrets/blob/main/docs/adr/0040-apps-people-install.md)). Nobody sees or copies the app's secret: flisk-sh/secrets keeps it, checks the app's rights and gives connectors what it needs.

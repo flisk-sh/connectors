@@ -35,7 +35,7 @@ export function createGithub({ repo: REPO = 'alice/shop', files: start = SHOP } 
     if (u.host === 'github.com') {
       const body = Object.fromEntries(new URLSearchParams(init.body));
       g.tokenCalls.push(body);
-      return answer({ access_token: `ghu_${g.tokenCalls.length}`, refresh_token: `ghr_${g.tokenCalls.length}`, expires_in: g.expiresIn });
+      return answer({ access_token: `ghu_${g.tokenCalls.length}`, refresh_token: g.expiresIn ? `ghr_${g.tokenCalls.length}` : undefined, expires_in: g.expiresIn });
     }
     const body = init.body ? JSON.parse(init.body) : undefined;
     g.calls.push({ method, path: u.pathname, body, auth: init.headers.authorization });
