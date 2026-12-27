@@ -401,7 +401,7 @@ describe("other people's data has its own tick (ADR 0134)", () => {
     const { runCall } = await import('../src/gateway.js');
     const claims = { login: 'alice', app: 'agent', agent: 'a1', scopes: ['read'], connectors: ['analytics'] };
     const ctx = { env, db: h.db, deps: h.deps, catalog: h.deps.catalog };
-    expect((await runCall(ctx, claims, 'analytics', 'stuck_visitors', {})).body.error).toBe('not_ticked');
+    expect((await runCall(ctx, claims, 'analytics', 'stuck_visitors', {})).body).toMatchObject({ error: 'not_ticked', allow_at: 'https://account.flisk.si/agents/add?agent=a1&connector=analytics' });
     const ticked = { ...claims, connectors: ['analytics', 'analytics:others'] };
     expect((await runCall(ctx, ticked, 'analytics', 'stuck_visitors', {})).body.error).not.toBe('not_ticked');
   });

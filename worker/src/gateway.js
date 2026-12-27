@@ -504,15 +504,15 @@ function rateLimitFor(ctx, claims, connector) {
   return null;
 }
 
-// An outside agent asked for a connector its person did not tick (ADR 0128). The agent cannot change that, so it is told who can, and how.
-// One that is switched off is not on the consent page, so nobody is sent there for it.
-const notTicked = (desc, env) => ({
-  status: 403,
-  body: {
-    error: 'not_ticked',
-    message: !connectorEnabled(desc, env) || !platformConfigured(desc, env) ? `${desc.title || desc.name} is not available in Flisk now, and the person cannot turn it on` : `the person has not allowed this agent to use ${desc.title || desc.name}. Ask them to disconnect Flisk in the settings of the app this agent runs in, connect it again, and tick ${desc.title || desc.name} on the page that opens. They see what is allowed now at https://account.flisk.si`,
-  },
-});
+// An outside agent asked for a connector its person did not tick (ADR 0128). The agent cannot change that, so it gets a link for the
+// person (ADR 0165). The link gives no right: the page asks them. One that is switched off is not offered, so nobody is sent there for it.
+const addLink = (claims, connector) => `https://account.flisk.si/agents/add?${new URLSearchParams({ agent: claims.agent, connector })}`;
+const notTicked = (desc, env, claims) => {
+  const title = desc.title || desc.name;
+  if (!connectorEnabled(desc, env) || !platformConfigured(desc, env)) return { status: 403, body: { error: 'not_ticked', message: `${title} is not available in Flisk now, and the person cannot turn it on` } };
+  const allow_at = addLink(claims, desc.name);
+  return { status: 403, body: { error: 'not_ticked', message: `the person has not allowed this agent to use ${title}. If they want that, give them this link: ${allow_at} . It asks them, and ${title} works here as soon as they press Allow. No new conversation is needed`, allow_at } };
+};
 
 // The one path for every action, used by /api/call and by the MCP "call" tool.
 // claims: {login, app, scopes, githubId?}. Returns {status, body}.
@@ -525,11 +525,11 @@ export async function runCall(ctx, claims, connector, action, args) {
   if (!cap) return { status: 404, body: { error: 'unknown_action' } };
   if (claims.anon && !guestMayRun(desc, cap)) return { status: 403, body: SIGN_IN };
   // An outside agent gets only the connectors its person ticked (ADR 0128).
-  if (claims.agent && !claims.connectors.includes(connector)) return notTicked(desc, ctx.env);
+  if (claims.agent && !claims.connectors.includes(connector)) return notTicked(desc, ctx.env, claims);
   // Other people's data needs its own tick (ADR 0134).
   // An action whose approval needs more than one line to read is only for our own apps, which show it (ADR 0161).
   if (claims.agent && cap.agents === false) return { status: 403, body: { error: 'not_for_agents', message: 'this action is only available inside Flisk' } };
-  if (claims.agent && cap.othersData === true && !claims.connectors.includes(`${connector}:others`)) return { status: 403, body: { error: 'not_ticked', message: 'the person has not ticked this data for the agent' } };
+  if (claims.agent && cap.othersData === true && !claims.connectors.includes(`${connector}:others`)) return { status: 403, body: { error: 'not_ticked', message: `the person has not allowed this agent to see this data. If they want that, give them this link, where it has a box of its own: ${addLink(claims, connector)}`, allow_at: addLink(claims, connector) } };
   const openRead = isListedApp(deps, claims.app) && guestMayRun(desc, cap);
   if (!openRead && !mayCall(deps, claims.app, connector)) return { status: 403, body: { error: 'app_not_allowed' } };
   if (cap.returnsSecret === true) return { status: 403, body: { error: 'secret_action' } };
@@ -817,7 +817,7 @@ async function toolCall(ctx, claims, name, args) {
   if (name === 'describe') {
     const desc = catalog.get(args.connector);
     if (!desc) return { status: 404, body: { error: 'unknown_connector' } };
-    if (claims.agent && !claims.connectors.includes(args.connector)) return notTicked(desc, ctx.env);
+    if (claims.agent && !claims.connectors.includes(args.connector)) return notTicked(desc, ctx.env, claims);
     if (claims.anon && desc.kind !== 'none') return { status: 403, body: SIGN_IN };
     return {
       status: 200,
