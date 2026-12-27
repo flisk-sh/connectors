@@ -2,6 +2,8 @@
 
 Status: Accepted
 
+Changed on 2026-12-27: `search` asks search.flisk.si and nothing else. The local backend (`WEB_SEARCH_BACKEND`, step 4) is removed: Flisk sites get outside results from Search, where the rules for them are (flisk-sh/search ADRs [0009](https://github.com/flisk-sh/search/blob/main/docs/adr/0009-flisk-sites-get-outside-results-from-search.md) and [0010](https://github.com/flisk-sh/search/blob/main/docs/adr/0010-what-search-leaves-out.md)). When Search does not answer, `search` is a 502, as before with the default backend.
+
 ## Context
 
 Web search is three things in chat today, all reachable without a model or a key:

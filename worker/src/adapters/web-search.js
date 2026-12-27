@@ -1,7 +1,7 @@
 // Web search (ADR 0108). Ported from chat's src/search.js, src/lookup.js and src/widgets.js (the web reader).
 // Actions:
-//   search    search.flisk.si (WEB_SEARCH_BACKEND=mcp, the default), or a local fan-out to free public APIs with a
-//             bm25 ranking and a Cache API entry (WEB_SEARCH_BACKEND=local). Both give {results: [{title,url,snippet,source}]}.
+//   search    search.flisk.si, the one place that asks outside sources and leaves results out for all Flisk sites
+//             (its ADRs 0009 and 0010): {results: [{title,url,snippet,source}]}. When it does not answer there is no other way.
 //   lookup    Wikipedia opening paragraphs for a plain question, only pages the question names and that are about it.
 //   mentions  where a name is written about: Hacker News, GitHub, npm and Wikipedia.
 //   read      a public page or feed as text, with the private-address guard and every redirect hop checked.
@@ -18,9 +18,6 @@ const JSON_LIMIT = 1048576; // bytes of any JSON or search answer read
 const FEED_ITEMS = 15;
 const PAGE_TEXT = 6000;
 const UA = 'flisk-connectors/1.0 (+https://connectors.flisk.si)';
-const CACHE_ORIGIN = 'https://search.connectors.flisk.si/v6'; // v6: chat's v5 entries are never read
-const FRESH_SECONDS = 600; // recency-sensitive questions: 10 minutes
-const STABLE_SECONDS = 86400; // plain facts: a day
 
 // An unpaired UTF-16 surrogate: a string holding one cannot be URL-encoded.
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
@@ -116,137 +113,6 @@ export const safeUrl = (u) => {
   }
 };
 
-// DuckDuckGo wraps each link as //duckduckgo.com/l/?uddg=<real url>.
-export function parseDuckDuckGo(html) {
-  const out = [];
-  // One block per result: from one result link to the next, so a missing snippet cannot leak into the neighbour.
-  const blocks = String(html).split(/(?=<a[^>]*class="result__a")/);
-  for (const b of blocks) {
-    if (out.length >= MAX_RESULTS) break;
-    const a = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/.exec(b);
-    if (!a) continue;
-    let href = a[1].replace(/&amp;/g, '&');
-    if (href.startsWith('//')) href = `https:${href}`;
-    try {
-      const u = new URL(href);
-      if (u.searchParams.get('uddg')) href = u.searchParams.get('uddg');
-    } catch {}
-    const url = safeUrl(href);
-    const snip = /class="result__snippet"[^>]*>([\s\S]*?)<\/a>/.exec(b);
-    if (url) out.push({ title: text(a[2], 120), url, snippet: text(snip?.[1], 300) });
-  }
-  return out;
-}
-
-// Words that say nothing about the topic ("latest", "how", "the"): they never count as a match.
-const GENERIC = new Set('is in of to on at be by it as or do if we me my up so no an us you your i am he she they them his her its tell give show find the and for with from about what who whom when where why how which that this are was were has have had can will would should could does did into over latest new newest best top news today now current recent'.split(' '));
-const topicWords = (q) => [...new Set(String(q).toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || [])].filter((w) => !GENERIC.has(w));
-
-// Some sources always answer with their closest page, even a wrong one. A wrong source is worse than none: keep a result
-// only when whole words of the question (not generic ones) appear in it, at least 60% of them.
-export function relevant(q, r) {
-  const words = topicWords(q);
-  if (!words.length) return true;
-  const have = new Set(String(`${r.title} ${r.snippet}`).toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []);
-  return words.filter((w) => have.has(w)).length >= Math.max(1, Math.ceil(words.length * 0.6));
-}
-// A page named by its subject (Wikipedia, a GitHub repo) has the subject in its title: "Android 17" is not an answer to
-// "bun release" because its text says "Cinnamon Bun" somewhere.
-export function titled(q, r) {
-  const words = topicWords(q);
-  if (!words.length) return true;
-  const have = new Set(String(r.title).toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []);
-  return words.some((w) => have.has(w));
-}
-
-const RELEASE_WORDS = new Set(['release', 'releases', 'version', 'versions', 'changelog', 'changes', 'update', 'updates']);
-const RELEASE_Q = /\b(release|releases|version|changelog|changes|update|updates|new in)\b/i;
-
-// Each source: (query, get) -> [{ title, url, snippet }]. `get` records a non-2xx answer as a failure.
-const getJson = async (get, url) => {
-  const r = await get(url, { headers: { accept: 'application/json' } });
-  return r.ok ? parseJson(await readCapped(r, JSON_LIMIT)) : null;
-};
-const SOURCES = {
-  wikipedia: async (q, get) => {
-    const j = await getJson(get, `https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=${MAX_RESULTS}&srsearch=${encodeURIComponent(q)}`);
-    return (j?.query?.search || [])
-      .map((x) => ({ title: text(x.title, 120), url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(x.title).replace(/ /g, '_'))}`, snippet: text(x.snippet, 300) }))
-      .filter((x) => relevant(q, x) && titled(q, x));
-  },
-  hackernews: async (q, get) => {
-    const j = await getJson(get, `https://hn.algolia.com/api/v1/search?tags=story&hitsPerPage=${MAX_RESULTS}&query=${encodeURIComponent(q)}`);
-    return (j?.hits || []).map((x) => ({ title: text(x.title, 120), url: safeUrl(x.url) || `https://news.ycombinator.com/item?id=${x.objectID}`, snippet: text(`${x.points ?? 0} points, ${x.num_comments ?? 0} comments on Hacker News. ${x.story_text || ''}`, 300) }));
-  },
-  github: async (q, get) => {
-    // GitHub's repo search matches names and descriptions: "latest bun release" finds nothing, "bun" finds the repo.
-    const subject = topicWords(q).filter((w) => !RELEASE_WORDS.has(w)).join(' ') || q;
-    const j = await getJson(get, `https://api.github.com/search/repositories?per_page=${MAX_RESULTS - 2}&q=${encodeURIComponent(subject)}`);
-    const repos = (j?.items || [])
-      .map((x) => ({ full: x.full_name, title: text(x.full_name, 120), url: safeUrl(x.html_url), snippet: text(`${x.stargazers_count ?? 0} stars. ${x.description || ''}`, 300) }))
-      .filter((x) => relevant(subject, x) && titled(subject, x));
-    // "latest bun release": the answer is the top repo's latest release, so read it (one more request).
-    if (repos[0] && RELEASE_Q.test(q)) {
-      const rel = await getJson(get, `https://api.github.com/repos/${repos[0].full}/releases/latest`);
-      if (rel?.html_url) repos.unshift({ title: text(`${repos[0].full} latest release: ${rel.name || rel.tag_name}`, 120), url: safeUrl(rel.html_url), snippet: text(`Released ${String(rel.published_at || '').slice(0, 10)}. ${rel.body || ''}`, 300) });
-    }
-    return repos.map(({ full, ...r }) => r);
-  },
-  stackoverflow: async (q, get) => {
-    const j = await getJson(get, `https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&site=stackoverflow&pagesize=${MAX_RESULTS - 2}&q=${encodeURIComponent(q)}`);
-    return (j?.items || []).map((x) => ({ title: text(x.title, 120), url: safeUrl(x.link), snippet: text(`${x.is_answered ? 'Answered' : 'Unanswered'}, ${x.score ?? 0} votes. Tags: ${(x.tags || []).join(', ')}`, 300) }));
-  },
-  arxiv: async (q, get) => {
-    const r = await get(`https://export.arxiv.org/api/query?max_results=3&search_query=all:${encodeURIComponent(q)}`, {});
-    if (!r.ok) return [];
-    const xml = await r.text();
-    return [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map((m) => ({
-      title: text(/<title>([\s\S]*?)<\/title>/.exec(m[1])?.[1], 120),
-      url: safeUrl(text(/<id>([\s\S]*?)<\/id>/.exec(m[1])?.[1], 200)),
-      snippet: text(/<summary>([\s\S]*?)<\/summary>/.exec(m[1])?.[1], 300),
-    }));
-  },
-  duckduckgo: async (q, get) => {
-    const r = await get(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; FliskConnectors/1.0)' } });
-    // 202 is DuckDuckGo's bot challenge page: a failure, not "no results". Throwing marks it as a failed source.
-    if (r.status !== 200) throw new Error('bot challenge');
-    return parseDuckDuckGo(await r.text());
-  },
-};
-// A small prior for how much to trust a source when two results score the same.
-const PRIOR = { wikipedia: 0.3, github: 0.1, stackoverflow: 0.1, hackernews: 0, arxiv: 0, duckduckgo: 0.4 };
-
-const tokens = (s) => String(s ?? '').toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || [];
-
-// bm25 over the candidate set (title counts three times). Documents with no query word at all score 0 and are dropped.
-export function bm25Rank(query, docs) {
-  const q = [...new Set(tokens(query))];
-  if (!q.length || !docs.length) return [];
-  const bags = docs.map((d) => tokens(`${d.title} ${d.title} ${d.title} ${d.snippet}`));
-  const avg = bags.reduce((n, b) => n + b.length, 0) / bags.length || 1;
-  const df = (w) => bags.filter((b) => b.includes(w)).length;
-  const k1 = 1.5;
-  const b = 0.75;
-  const qTopic = topicWords(query);
-  return docs
-    .map((d, i) => {
-      let score = 0;
-      for (const w of q) {
-        const f = bags[i].filter((t) => t === w).length;
-        if (!f) continue;
-        const n = df(w);
-        const idf = Math.log(1 + (docs.length - n + 0.5) / (n + 0.5));
-        score += idf * ((f * (k1 + 1)) / (f + k1 * (1 - b + (b * bags[i].length) / avg)));
-      }
-      // The more of the question's words a title carries, the more it is about that subject: bm25 alone sees only the fragment.
-      const inTitle = new Set(tokens(d.title));
-      const cover = qTopic.filter((w) => inTitle.has(w)).length / (qTopic.length || 1);
-      return { ...d, score: score ? score + (PRIOR[d.source] || 0) + 2 * cover : 0 };
-    })
-    .filter((d) => d.score > 0)
-    .sort((x, y) => y.score - x.score);
-}
-
 // "https://www.x.com/a/?utm=1#top" and "http://x.com/a" are the same page.
 const sameUrl = (u) => String(u).toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
 const dedupe = (rows) => {
@@ -258,69 +124,6 @@ const dedupe = (rows) => {
     return true;
   });
 };
-
-// ---- cache: the Cache API of the Worker's data centre (free, no binding). Only the local backend caches. ----
-// The key is the question's words in the order typed (word order can change the question). The lifetime follows how fast
-// the answer goes stale. The freshness flag is part of the key, so a plain question and a "latest" one never share an entry.
-const FRESH_Q = /\b(latest|today|now|current|currently|news|price|prices|score|scores|weather|tonight|breaking|recent|new in)\b/i;
-export const cacheSeconds = (q) => (FRESH_Q.test(q) || RELEASE_Q.test(q) ? FRESH_SECONDS : STABLE_SECONDS);
-export const cacheTopic = (q) => {
-  const words = String(q).toLowerCase().split(/\s+/).filter(Boolean).join(' ');
-  return `${cacheSeconds(q) === FRESH_SECONDS ? 'fresh' : 'stable'}|${words}`;
-};
-const cacheKey = (q) => new Request(`${CACHE_ORIGIN}?q=${encodeURIComponent(cacheTopic(q))}`);
-async function cacheGet(cache, q) {
-  try {
-    const hit = await cache?.match(cacheKey(q));
-    return hit ? await hit.json() : null;
-  } catch {
-    return null;
-  }
-}
-async function cachePut(cache, q, results) {
-  try {
-    await cache?.put(cacheKey(q), new Response(JSON.stringify(results), { headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${cacheSeconds(q)}` } }));
-  } catch {}
-}
-
-// The local fan-out: every source in parallel, a bm25 ranking, and the Wikipedia summaries for the best Wikipedia pages.
-// A partial answer (a source failed) is never cached: the next try gets the full set.
-async function searchLocal(q, { fetch, cache }) {
-  const names = Object.keys(SOURCES);
-  const failed = [];
-  // Every source gets our User-Agent: Wikipedia, GitHub and StackExchange answer 403 to a request with none (a source may still set its own).
-  const timed = (url, init = {}) => {
-    const headers = new Headers({ 'user-agent': UA });
-    new Headers(init.headers).forEach((v, k) => headers.set(k, v));
-    return fetch(url, { ...init, headers, redirect: 'manual', signal: AbortSignal.timeout(SOURCE_TIMEOUT_MS) });
-  };
-  // A blocked or rate-limited source (429, 403...) answers without throwing: count that as a failure too.
-  const get = (n) => async (url, init) => {
-    const r = await timed(url, init);
-    if (!r.ok && !failed.includes(n)) failed.push(n);
-    return r;
-  };
-  const live = await Promise.all(names.map((n) => SOURCES[n](q, get(n))
-    .then((rs) => rs.filter((x) => x.url && x.title).map((x) => ({ ...x, source: n })))
-    .catch(() => {
-      if (!failed.includes(n)) failed.push(n);
-      return [];
-    })));
-  if (failed.length === names.length) throw upstream('no web source answered');
-  const merged = dedupe(live.flat());
-  // Every source but a real search engine (DuckDuckGo) answers with its closest items: keep one only when a topic word is in its title.
-  const ranked = bm25Rank(q, merged.filter((r) => r.source === 'duckduckgo' || titled(q, r))).slice(0, MAX_RESULTS);
-  const results = ranked.map(({ title, url, snippet, source }) => ({ title, url, snippet, source }));
-  // A search snippet is a fragment; the answer is in the page's opening paragraph (Wikipedia's summary API: free, no key).
-  await Promise.all(results.filter((r) => r.source === 'wikipedia').slice(0, 3).map(async (r) => {
-    const name = decodeURIComponent(r.url.split('/wiki/')[1] || '');
-    const j = name ? await getJson(get('wikipedia'), `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(name)}`).catch(() => null) : null;
-    const extract = text(j?.extract, 600);
-    if (extract.length > r.snippet.length) r.snippet = extract;
-  }));
-  if (!failed.length && results.length) await cachePut(cache, q, results);
-  return results;
-}
 
 // search.flisk.si over JSON-RPC tools/call (one POST, JSON or a single SSE data line).
 async function searchMcp(q, { fetch, env }) {
@@ -367,15 +170,9 @@ async function searchMcp(q, { fetch, env }) {
 }
 
 // search: {query} -> {results: [{title, url, snippet, source}]}, best first. Empty results is a normal answer.
-export async function search(args, { fetch, env, cache }) {
+export async function search(args, { fetch, env }) {
   if (typeof args.query !== 'string' || !cleanQuery(args.query)) throw badInput('query needs words to look for');
-  const q = cleanQuery(args.query);
-  if (env.WEB_SEARCH_BACKEND === 'local') {
-    const saved = await cacheGet(cache, q);
-    if (saved?.length) return { results: saved, cached: true };
-    return { results: await searchLocal(q, { fetch, cache }) };
-  }
-  return { results: await searchMcp(q, { fetch, env }) };
+  return { results: await searchMcp(cleanQuery(args.query), { fetch, env }) };
 }
 
 // ---- lookup: Wikipedia opening paragraphs for a plain question ----
@@ -717,9 +514,9 @@ export async function read(args, { fetch, resolve = dohLookup }) {
 }
 
 // The gateway calls this. action is the catalog id; anything else is refused.
-export async function call({ action, args, env, fetch: fetchImpl, cache = globalThis.caches?.default, resolve = dohLookup }) {
+export async function call({ action, args, env, fetch: fetchImpl, resolve = dohLookup }) {
   const input = args && typeof args === 'object' ? args : {};
-  const ctx = { fetch: fetchImpl, env: env || {}, cache, resolve };
+  const ctx = { fetch: fetchImpl, env: env || {}, resolve };
   if (action === 'search') return search(input, ctx);
   if (action === 'lookup') return lookup(input, ctx);
   if (action === 'mentions') return mentions(input, ctx);
