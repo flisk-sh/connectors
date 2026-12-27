@@ -1,6 +1,6 @@
 # 0167. The owner makes a GitHub App from a phone, and no key is seen or stored on the way
 
-Status: Proposed (2026-12-27), built and waiting for the owner. It touches secrets. Changes how [secrets ADR 0040](https://github.com/flisk-sh/secrets/blob/main/docs/adr/0040-apps-people-install.md) is started, and [secrets ADR 0043](https://github.com/flisk-sh/secrets/blob/main/docs/adr/0043-make-apps-without-a-computer.md) is its other half. Part of [0164](0164-work-that-needs-no-computer-of-the-owner.md).
+Status: Accepted (2026-12-27, by the owner). Changes how [secrets ADR 0040](https://github.com/flisk-sh/secrets/blob/main/docs/adr/0040-apps-people-install.md) is started, and [secrets ADR 0043](https://github.com/flisk-sh/secrets/blob/main/docs/adr/0043-make-apps-without-a-computer.md) is its other half. Part of [0164](0164-work-that-needs-no-computer-of-the-owner.md).
 
 ## In short
 
