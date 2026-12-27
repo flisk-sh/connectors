@@ -20,6 +20,7 @@
 //   GET|DELETE /person-data                  service JWT of account: a person's own data (ADR 0136, src/person.js)
 //   GET  /fs1/check                          where flisk-sh/secrets tests a new key of account
 //   POST|GET|DELETE /api/mailbox...          a mailbox for one task (ADR 0147, src/mailbox.js); off unless MAILBOX_ENABLED=1
+//   /setup/...                                the owner makes a GitHub App (ADR 0167, src/setup-app.js); off unless SETUP_OWNERS is set
 //   POST /webhooks/github-app                GitHub App webhook (off unless GITHUB_APP_ENABLED=1); signed, then the github-app adapter
 
 import { CATALOG } from './catalog.generated.js';
@@ -43,6 +44,7 @@ import { agentConnector, changeAgentConnectors, disconnectAgents, listAgents, li
 import { agentUses, endConnection } from './agents.js';
 import { landing } from './landing.js';
 import { personRoutes } from './person.js';
+import { setupRoutes } from './setup-app.js';
 import { mailboxRoutes, receiveMail, startMailCleanup } from './mailbox.js';
 
 export { json, appSecrets };
@@ -72,6 +74,10 @@ export async function handle(req, env, deps = {}) {
     // A mailbox for one task of one signed-in person (ADR 0147). Off: null, so the path is a 404 like any other.
     const mailbox = await mailboxRoutes(req, ctx);
     if (mailbox) return mailbox;
+
+    // The owner makes a GitHub App from any device (ADR 0167). Off: null, as above.
+    const setup = await setupRoutes(req, ctx);
+    if (setup) return setup;
 
     if (pathname === '/api/connections') {
       if (req.method !== 'GET') return methodNotAllowed();

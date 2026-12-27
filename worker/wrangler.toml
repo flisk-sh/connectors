@@ -21,6 +21,8 @@ keep_vars = true
 
 [vars]
 PUBLIC_ORIGIN = "https://connectors.flisk.si"
+# Who may make a GitHub App of flisk-sh at /setup/app (ADR 0167): GitHub ids, with commas between. Empty: the page does not exist.
+SETUP_OWNERS = "24225497"
 
 # maps.flisk.si for the maps connector (ADR 0107). A Worker on the same zone cannot fetch it publicly, so the binding is the route.
 [[services]]
