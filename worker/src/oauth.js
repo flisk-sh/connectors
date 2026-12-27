@@ -193,7 +193,9 @@ export function enabledFlagOff(desc, env) {
   );
 }
 
-// POST /connect/<name>/start (form fields t and return). Top-level navigation: answers 302 to the provider.
+// POST /connect/<name>/start (form fields t and return). Top-level navigation: answers a page that moves on to the provider.
+// It is not a 302 on purpose: a browser holds a form's redirects to the `form-action` of the page with the form, which names
+// only this service, so a redirect to the provider is stopped and the person is left on a blank page.
 export async function startConnect(req, ctx, desc) {
   const { env, deps } = ctx;
   if (enabledFlagOff(desc, env) || !appClient(desc, env)) {
@@ -213,12 +215,21 @@ export async function startConnect(req, ctx, desc) {
     ret,
     e: now + PENDING_SECONDS,
   });
-  const headers = new Headers({ location: authorizeUrl(desc, { state, challenge, env }), 'cache-control': NO_STORE });
+  const url = authorizeUrl(desc, { state, challenge, env });
+  // `location` stays for a caller that is not a browser: a browser ignores it on a 200.
+  const headers = new Headers({
+    location: url,
+    'content-type': 'text/html; charset=utf-8',
+    'cache-control': NO_STORE,
+    'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+  });
   headers.append(
     'set-cookie',
     `${cookieName(desc.name)}=${sealed}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${PENDING_SECONDS}`,
   );
-  return new Response(null, { status: 302, headers });
+  const to = url.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const page = `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${to}"><title>Connecting</title><p><a href="${to}">Continue</a></p>`;
+  return new Response(page, { status: 200, headers });
 }
 
 export function cookieValue(req, name) {

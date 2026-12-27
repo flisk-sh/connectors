@@ -20,7 +20,7 @@ describe('acceptance: connect start -> callback -> /api/call', () => {
     const h = harness({ fetch: up.fetch });
 
     const start = await connectFlow(h);
-    expect(start.status).toBe(302);
+    expect(start.status).toBe(200);
     const loc = new URL(start.headers.get('location'));
     expect(`${loc.origin}${loc.pathname}`).toBe(DESC.oauth.authorize);
     expect(loc.searchParams.get('code_challenge_method')).toBe('S256');
@@ -149,5 +149,21 @@ describe('connect is bound to the login that started it', () => {
     expect((await alice.json()).connections.find((c) => c.name === NAME).status).toBe('connected');
     const bob = await h.get('/api/connections', { auth: await appAuth(['read'], { login: 'bob' }) });
     expect((await bob.json()).connections.find((c) => c.name === NAME).status).toBe('not_connected');
+  });
+});
+
+// A browser holds a form's redirects to the `form-action` of the page with the form (Chat's names only this service), so a 302 to
+// the provider is stopped there. A page that moves on by itself is not.
+describe('connect start goes on from a page of its own, not by a redirect', () => {
+  test('the page names the provider address, escaped, and runs no script', async () => {
+    const h = harness({ fetch: createUpstream({ sse: true }).fetch });
+    const form = new URLSearchParams({ t: await token({ scopes: ['manage'] }), return: 'https://chat.flisk.si/' });
+    const res = await h.send(new Request(`${URL_BASE}/connect/${NAME}/start`, { method: 'POST', headers: { origin: 'https://chat.flisk.si' }, body: form }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-security-policy')).toBe("default-src 'none'; frame-ancestors 'none'");
+    const page = await res.text();
+    const to = res.headers.get('location').replace(/&/g, '&amp;');
+    expect(page).toContain(`<meta http-equiv="refresh" content="0;url=${to}">`);
+    expect(page).not.toContain('<script');
   });
 });

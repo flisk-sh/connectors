@@ -51,7 +51,7 @@ describe('slack connect start is gated by SLACK_ENABLED', () => {
   test('with SLACK_ENABLED "true", start redirects to Slack authorize', async () => {
     const { h } = slackHarness();
     const res = await startFor(h, ON);
-    expect(res.status).toBe(302);
+    expect(res.status).toBe(200);
     expect(new URL(res.headers.get('location')).origin).toBe('https://slack.com');
   });
 
