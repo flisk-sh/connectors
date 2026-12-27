@@ -1,6 +1,6 @@
 # 0165. A connected agent gets one more connector with one button
 
-Status: Proposed (2026-12-27). This is a change to access rights. Adds to [0128](0128-outside-agents-sign-in.md). Part of [0164](0164-work-that-needs-no-computer-of-the-owner.md).
+Status: Accepted (2026-12-27, by the owner). Not built yet. This is a change to access rights. Adds to [0128](0128-outside-agents-sign-in.md). Part of [0164](0164-work-that-needs-no-computer-of-the-owner.md).
 
 ## In short
 

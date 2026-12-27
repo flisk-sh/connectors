@@ -1,6 +1,6 @@
 # 0164. Agents work through Flisk's own services, not through the owner's computer
 
-Status: Proposed (2026-12-27). An overview: each part has its own ADR and can be accepted alone. It uses [0126](0126-who-signs-in-where.md) and [0128](0128-outside-agents-sign-in.md) and changes neither.
+Status: Accepted (2026-12-27, by the owner), with the two P0 parts: 0165, and ship 0052 with `look` of 0169. The other parts stay proposed. Each has its own ADR and can be accepted alone. It uses [0126](0126-who-signs-in-where.md) and [0128](0128-outside-agents-sign-in.md) and changes neither.
 
 ## In short
 
