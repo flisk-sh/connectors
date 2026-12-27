@@ -70,7 +70,7 @@ The D1 binding is `DB` (database `flisk-connectors`, migrations in `migrations/`
 
 ## Env flags and vars
 
-Set in the Worker's environment, not in code. `wrangler.toml` `[vars]` holds only `PUBLIC_ORIGIN`.
+Set in the Worker's environment, not in code. `wrangler.toml` `[vars]` holds only `PUBLIC_ORIGIN` and `GITHUB_ENABLED`.
 
 | Name | Kind | Value | Effect |
 | --- | --- | --- | --- |
@@ -78,7 +78,7 @@ Set in the Worker's environment, not in code. `wrangler.toml` `[vars]` holds onl
 | `FLEET_CLEANUP_ENABLED` | var (not in `wrangler.toml`) | exactly `1` | Turns on the hourly fleet cleanup. Any other value, or unset, turns it off. ADR 0110, step 2. |
 | `FLEET_URL` | var, optional | an `https://` URL | Overrides fleet's base URL for staging. Any other value falls back to `https://fleet.flisk.si`. |
 | `GITHUB_APP_ENABLED` | var | exactly `1` | Turns on `POST /webhooks/github-app`. Unset: 404. |
-| `GITHUB_ENABLED` | var | exactly `true` | Opens the GitHub sign-in and `list_files`, `read_file` and `save_change` (ADR 0159 to 0161). Any other value: they answer 503. |
+| `GITHUB_ENABLED` | var (in `wrangler.toml`) | exactly `true` | Opens the GitHub sign-in and `list_files`, `read_file` and `save_change` (ADR 0159 to 0161). Any other value: they answer 503. |
 | `GITHUB_CODE_APP_SLUG` | secret, set by flisk-sh/secrets | the name in the app's address, `github.com/apps/<slug>` | The link where a person chooses repositories. |
 | `SLACK_ENABLED` | var | exactly `true` | Opens the Slack connector (ADR 0105, step 1). Unset or any other value: `POST /connect/slack/start` answers 503 and never redirects to slack.com, the callback refuses before any token exchange, and every Slack action answers 503. |
 | `MAPS` | service binding (`wrangler.toml`) | to `flisk-maps` | The maps connector's route to maps.flisk.si. Carries the request when present, in place of the public fetch. |
