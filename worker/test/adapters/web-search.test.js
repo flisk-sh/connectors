@@ -505,8 +505,8 @@ describe('read (a public page or feed, with the private-address guard)', () => {
   });
 
   test('isPrivateHost knows loopback, private, link-local and local names', () => {
-    for (const h of ['127.0.0.1', '10.1.2.3', '192.168.0.1', '172.16.0.1', '169.254.1.1', '[::1]', 'localhost', 'localhost.', 'intranet.internal', 'intranet.internal.']) expect(isPrivateHost(h)).toBe(true);
-    for (const h of ['8.8.8.8', '172.32.0.1', 'example.com']) expect(isPrivateHost(h)).toBe(false);
+    for (const h of ['127.0.0.1', '10.1.2.3', '192.168.0.1', '172.16.0.1', '169.254.1.1', '192.0.0.8', '192.0.2.1', '[::1]', 'localhost', 'localhost.', 'intranet.internal', 'intranet.internal.']) expect(isPrivateHost(h)).toBe(true);
+    for (const h of ['8.8.8.8', '172.32.0.1', '192.0.78.12', 'example.com']) expect(isPrivateHost(h)).toBe(false);
   });
 });
 
