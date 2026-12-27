@@ -31,7 +31,7 @@ const REVOKE = {
 const iso = (seconds) => (seconds == null ? null : new Date(seconds * 1000).toISOString());
 const rows = async (stmt) => (await stmt.all()).results || [];
 // "google-drive" is "Google Drive" for a person.
-export const titleOf = (name) => name.split('-').map((w) => (w === 'github' ? 'GitHub' : w[0].toUpperCase() + w.slice(1))).join(' ');
+export const titleOf = (name) => name.split('-').map((w) => (w === 'github' ? 'GitHub' : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
 // A computer's id can hold a token after "~".
 const shortId = (id) => String(id).split('~')[0];
 

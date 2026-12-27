@@ -33,7 +33,8 @@ export async function serviceRoutes(req, ctx) {
     // The ids stay here: they are only good for a change, and this caller makes none. "analytics:others" is a tick inside a connector.
     agents: agents.map(({ name, connectors, created, last_used, calls_today, recent }) => ({
       name, connectors: connectors.filter((c) => !c.includes(':')).map(titleOf), created, last_used, calls_today,
-      recent: recent.map(({ at, connector, action, code }) => ({ at, connector: titleOf(connector), action, code })),
+      // "-" is a call to the gateway itself, such as listing the connections. An agent can also send a made-up name.
+      recent: recent.map(({ at, connector, action, code }) => ({ at, connector: connector === '-' ? null : titleOf(connector), action, code })),
     })),
     waiting: waiting.map(({ connector, summary, created, expires }) => ({ connector: titleOf(connector), summary, created, expires })),
   });

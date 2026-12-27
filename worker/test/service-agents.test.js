@@ -24,6 +24,8 @@ function start() {
   agent('ended', 'alice', 42, ['maps'], NOW - 5);
   agent('before', 'alice', 7, ['linear']); // whoever had the name before
   run("INSERT INTO agent_calls (at, conn_id, connector, action, code) VALUES (?, 'mine', 'google-drive', 'search', 200)", NOW - 60);
+  // The agent only listed its connections, and it asked for a name that does not exist.
+  run("INSERT INTO agent_calls (at, conn_id, connector, action, code) VALUES (?, 'mine', '-', 'list_connections', 200), (?, 'mine', 'a--b', 'x', 404)", NOW - 70, NOW - 80);
   change('p1', 'alice', 42, 'agent', NOW - 30);
   change('p2', 'alice', 42, 'agent', NOW - 700);
   change('p3', 'alice', 42, 'chat', NOW - 30);
@@ -39,7 +41,11 @@ test('platform reads this GitHub id, without ids, arguments or what somebody els
   const res = await start().ask();
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual({
-    agents: [{ name: 'Claude', connectors: ['Google Drive', 'Analytics'], created: NOW - 900, last_used: NOW - 60, calls_today: 1, recent: [{ at: NOW - 60, connector: 'Google Drive', action: 'search', code: 200 }] }],
+    agents: [{ name: 'Claude', connectors: ['Google Drive', 'Analytics'], created: NOW - 900, last_used: NOW - 60, calls_today: 3, recent: [
+      { at: NOW - 60, connector: 'Google Drive', action: 'search', code: 200 },
+      { at: NOW - 70, connector: null, action: 'list_connections', code: 200 },
+      { at: NOW - 80, connector: 'A  B', action: 'x', code: 404 },
+    ] }],
     waiting: [{ connector: 'Ship', summary: 'Deploy alice/shop', created: NOW - 30, expires: NOW + 570 }],
   });
 });
