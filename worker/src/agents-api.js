@@ -15,12 +15,14 @@ import { offered, othersTick } from './agents-consent.js';
 
 const DAY = 86400;
 const PENDING_TTL = 600;
+// A service token names the GitHub id (src/service-callers.js), an app token only the login.
+const ownerOf = (claims) => (claims.githubId ? 'github_id = ?' : 'login = ?');
 
 export async function listWaiting(ctx, claims) {
   const now = ctx.deps.now();
   const { results } = await ctx.db
-    .prepare("SELECT id, connector, action, summary, created FROM pending WHERE login = ? AND app = 'agent' AND status = 'waiting' AND created > ? ORDER BY created DESC LIMIT 50")
-    .bind(claims.login, now - PENDING_TTL)
+    .prepare(`SELECT id, connector, action, summary, created FROM pending WHERE ${ownerOf(claims)} AND app = 'agent' AND status = 'waiting' AND created > ? ORDER BY created DESC LIMIT 50`)
+    .bind(claims.githubId ?? claims.login, now - PENDING_TTL)
     .all();
   return json(200, { waiting: (results || []).map((r) => ({ ...r, expires: r.created + PENDING_TTL })) });
 }
@@ -28,8 +30,8 @@ export async function listWaiting(ctx, claims) {
 export async function listAgents(ctx, claims) {
   const now = ctx.deps.now();
   const { results } = await ctx.db
-    .prepare('SELECT id, client_name, connectors, created, last_used FROM agent_connections WHERE login = ? AND revoked_at IS NULL ORDER BY created DESC LIMIT 50')
-    .bind(claims.login)
+    .prepare(`SELECT id, client_name, connectors, created, last_used FROM agent_connections WHERE ${ownerOf(claims)} AND revoked_at IS NULL ORDER BY created DESC LIMIT 50`)
+    .bind(claims.githubId ?? claims.login)
     .all();
   const agents = [];
   for (const c of results || []) {

@@ -8,6 +8,7 @@ import { json } from './http.js';
 import { MAIL_DOMAIN } from './mailbox-limits.js';
 import { personData } from './person-data.js';
 import * as jwt from './service-jwt.js';
+import { CALLERS as READERS } from './service-callers.js';
 import { openGrant } from './vault.js';
 
 const HOUR = 3600;
@@ -30,7 +31,7 @@ const REVOKE = {
 const iso = (seconds) => (seconds == null ? null : new Date(seconds * 1000).toISOString());
 const rows = async (stmt) => (await stmt.all()).results || [];
 // "google-drive" is "Google Drive" for a person.
-const titleOf = (name) => name.split('-').map((w) => (w === 'github' ? 'GitHub' : w[0].toUpperCase() + w.slice(1))).join(' ');
+export const titleOf = (name) => name.split('-').map((w) => (w === 'github' ? 'GitHub' : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
 // A computer's id can hold a token after "~".
 const shortId = (id) => String(id).split('~')[0];
 
@@ -149,9 +150,9 @@ async function countDelete(db, { githubId }, now) {
   return recent(db, now);
 }
 
-// GET /fs1/check, where flisk-sh/secrets tests a new key of account before account gets it.
+// GET /fs1/check, where flisk-sh/secrets tests a new key of a caller before the caller gets it.
 async function checkKey(req, env, origin, now) {
-  const callers = jwt.callersWithKeys({ account: { actions: ['check'], why: ['cleanup'] } }, env);
+  const callers = jwt.callersWithKeys(Object.fromEntries(['account', ...Object.keys(READERS)].map((name) => [name, { actions: ['check'], why: ['cleanup'] }])), env);
   try {
     await jwt.verifyServiceJwt(jwt.serviceJwtOf(req), { callers, aud: origin, action: 'check', now });
     return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });

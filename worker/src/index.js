@@ -18,7 +18,8 @@
 //   GET  /embed                              "My connections" widget page (iframe, no cookies)
 //   POST /embed/api/connections              widget's list call; fa1 token in the JSON body, Origin must be this site
 //   GET|DELETE /person-data                  service JWT of account: a person's own data (ADR 0136, src/person.js)
-//   GET  /fs1/check                          where flisk-sh/secrets tests a new key of account
+//   GET  /fs1/check                          where flisk-sh/secrets tests a new key of account or platform
+//   GET  /service/agents                     service JWT of platform: a person's agents and waiting changes, read only (ADR 0170)
 //   POST|GET|DELETE /api/mailbox...          a mailbox for one task (ADR 0147, src/mailbox.js); off unless MAILBOX_ENABLED=1
 //   /setup/...                                the owner makes a GitHub App (ADR 0167, src/setup-app.js); off unless SETUP_OWNERS is set
 //   POST /webhooks/github-app                GitHub App webhook (off unless GITHUB_APP_ENABLED=1); signed, then the github-app adapter
@@ -44,6 +45,7 @@ import { agentConnector, changeAgentConnectors, disconnectAgents, listAgents, li
 import { agentUses, endConnection } from './agents.js';
 import { landing } from './landing.js';
 import { personRoutes } from './person.js';
+import { serviceRoutes } from './service-callers.js';
 import { setupRoutes } from './setup-app.js';
 import { mailboxRoutes, receiveMail, startMailCleanup } from './mailbox.js';
 
@@ -70,6 +72,10 @@ export async function handle(req, env, deps = {}) {
     // A person downloads or deletes their data on account.flisk.si (ADR 0136).
     const person = await personRoutes(req, ctx);
     if (person) return person;
+
+    // Platform shows a person the agents they signed in (ADR 0170).
+    const service = await serviceRoutes(req, ctx);
+    if (service) return service;
 
     // A mailbox for one task of one signed-in person (ADR 0147). Off: null, so the path is a 404 like any other.
     const mailbox = await mailboxRoutes(req, ctx);
