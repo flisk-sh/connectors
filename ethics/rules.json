@@ -19,6 +19,6 @@
   "blocked": {
     "domains": [],
     "archive": [],
-    "github": []
+    "github": ["flisk-sh/browser"]
   }
 }
