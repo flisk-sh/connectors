@@ -1,0 +1,34 @@
+{
+  "service": "ethics",
+  "kind": "none",
+  "origin": "https://connectors.flisk.si",
+  "auth": "none",
+  "note": "The ethics gate (ADR 0174): public, keyless, read only. The list is ethics/rules.json, the check is client/ethics.js and the adapter is worker/src/adapters/ethics.js. No upstream call. Only the owner approves a change to the list.",
+  "capabilities": [
+    {
+      "id": "check",
+      "title": "Do we trust this place?",
+      "useWhen": "Use before you recommend, list or cite something from outside",
+      "notFor": "Not a virus scan and not a check of what a page says",
+      "does": "Says for each place if Flisk trusts it: trusted, unknown or blocked. Unknown means that nobody has looked at it yet. Trusted means that a person chose the place, not that every page there is right.",
+      "access": "read",
+      "adapterOnly": true,
+      "input": {
+        "places": "a list of 1 to 50: web addresses, github:owner/repo, github:owner or archive:collection. One place may also be plain text"
+      },
+      "output": {
+        "answers": "list of { place, answer }, in the order asked; answer is trusted, unknown or blocked"
+      },
+      "asks": ["does Flisk trust this site", "is this MCP server on the trusted list"]
+    },
+    {
+      "id": "rules",
+      "title": "The whole list",
+      "does": "The places that are trusted or blocked, and the parts of trusted sites where anybody can write. The same as https://connectors.flisk.si/ethics/rules.json.",
+      "access": "read",
+      "adapterOnly": true,
+      "input": {},
+      "output": "{ version, trusted, anybody, blocked }; trusted and blocked each have domains, archive and github"
+    }
+  ]
+}

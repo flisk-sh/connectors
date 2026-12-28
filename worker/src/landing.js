@@ -2,6 +2,7 @@
 // Nothing here reads the database or a secret, so it costs one Worker request and nothing else.
 import { FLISK_BAR_CSP, FLISK_SANS_LINK, json } from './http.js';
 import { FAVICON_ICO_BASE64 } from './icon.js'; // delivered from flisk-sh/flisk-emoji
+import ETHICS_RULES from '../../ethics/rules.json';
 
 const PAGE = `<!doctype html>
 <html lang="en">
@@ -80,11 +81,17 @@ export function notFound(req, pathname) {
   return new Response(req.method === 'HEAD' ? null : NOT_FOUND, { status: 404, headers: { ...HEADERS, 'cache-control': 'no-store' } });
 }
 
-// A response for "/", "/health", "/favicon.ico", "/robots.txt" and "/sitemap.xml", or null for any other path.
+// The list of the ethics gate (ADR 0174), for our sites and GEL. They keep it for five minutes, so no cache may add much to that.
+export const ETHICS_PATH = '/ethics/rules.json';
+const ETHICS_BODY = JSON.stringify(ETHICS_RULES);
+const ETHICS_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=60', 'access-control-allow-origin': '*', 'x-content-type-options': 'nosniff' };
+
+// A response for "/", "/health", ETHICS_PATH, "/favicon.ico", "/robots.txt" and "/sitemap.xml", or null for any other path.
 export function landing(req, pathname) {
-  if (pathname !== '/' && pathname !== '/health' && pathname !== '/favicon.ico' && !Object.hasOwn(CRAWLER_FILES, pathname)) return null;
+  if (pathname !== '/' && pathname !== '/health' && pathname !== '/favicon.ico' && pathname !== ETHICS_PATH && !Object.hasOwn(CRAWLER_FILES, pathname)) return null;
   if (req.method !== 'GET' && req.method !== 'HEAD') return json(405, { error: 'method' });
   if (pathname === '/health') return json(200, { status: 'ok' });
+  if (pathname === ETHICS_PATH) return new Response(req.method === 'HEAD' ? null : ETHICS_BODY, { status: 200, headers: ETHICS_HEADERS });
   if (pathname === '/favicon.ico') return new Response(req.method === 'HEAD' ? null : FAVICON, { status: 200, headers: { 'content-type': 'image/x-icon', 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' } });
   if (pathname !== '/') {
     const [type, body] = CRAWLER_FILES[pathname];

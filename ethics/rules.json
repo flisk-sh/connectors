@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "trusted": {
+    "domains": [
+      "flisk.si", "flisk.sh",
+      "wikipedia.org", "wikidata.org", "britannica.com",
+      "www.w3.org", "spec.whatwg.org", "www.rfc-editor.org", "www.iso.org", "www.unicode.org", "www.ecma-international.org", "tc39.es", "www.openapis.org",
+      "developer.mozilla.org", "web.dev", "developer.chrome.com", "docs.python.org", "nodejs.org", "react.dev", "vuejs.org", "www.typescriptlang.org",
+      "www.rust-lang.org", "doc.rust-lang.org", "go.dev", "bun.sh", "docs.deno.com", "docs.kernel.org", "www.sqlite.org", "www.postgresql.org", "git-scm.com",
+      "docs.github.com", "developers.cloudflare.com", "docs.docker.com", "kubernetes.io", "learn.microsoft.com", "docs.aws.amazon.com", "docs.cloud.google.com",
+      "developer.apple.com", "developer.android.com", "modelcontextprotocol.io", "platform.claude.com", "code.claude.com",
+      "www.nasa.gov", "www.nih.gov", "www.cdc.gov", "www.who.int", "europa.eu",
+      "peertube.beeldengeluid.nl", "fedi.video", "video.canadiancivil.com", "tube.kockatoo.org", "tilvids.com", "makertube.net", "video.blender.org", "spectra.video"
+    ],
+    "archive": ["prelinger", "nasa", "academic_films", "us_government_films", "avgeeks"],
+    "github": ["flisk-sh"]
+  },
+  "anybody": ["app.flisk.si", "pages.flisk.si", "jobs.flisk.si", "voto.flisk.si", "*.flisk.sh", "developer.apple.com/forums", "learn.microsoft.com/answers", "discuss.kubernetes.io", "www.postgresql.org/message-id"],
+  "blocked": {
+    "domains": [],
+    "archive": [],
+    "github": []
+  }
+}
