@@ -43,7 +43,7 @@ import { agentsOn, authenticateAgent, authorize, discovery, issuerOf, loginRetur
 import { consent, consentSubmit } from './agents-consent.js';
 import { agentConnector, changeAgentConnectors, disconnectAgents, listAgents, listWaiting } from './agents-api.js';
 import { agentUses, endConnection } from './agents.js';
-import { landing } from './landing.js';
+import { landing, notFound } from './landing.js';
 import { personRoutes } from './person.js';
 import { serviceRoutes } from './service-callers.js';
 import { setupRoutes } from './setup-app.js';
@@ -264,7 +264,7 @@ export async function handle(req, env, deps = {}) {
     throw err;
   }
 
-  return json(404, { error: 'not_found' });
+  return notFound(req, pathname);
 }
 
 // 401 for /mcp with the pointer an agent follows to sign in (RFC 9728).

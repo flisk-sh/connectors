@@ -19,6 +19,10 @@ keep_vars = true
 #
 # Variables for the hourly cleanup (src/fleet-cleanup.js). Off by default; set FLEET_CLEANUP_ENABLED = "1" to stop due fleet computers.
 
+# The share image, a static file. Everything else runs the Worker.
+[assets]
+directory = "./public"
+
 [vars]
 PUBLIC_ORIGIN = "https://connectors.flisk.si"
 # Opens the GitHub sign-in and list_files, read_file and save_change (ADR 0159 to 0161). Here and not on the live Worker, so that a
