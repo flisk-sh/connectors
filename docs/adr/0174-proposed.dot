@@ -1,0 +1,21 @@
+// Drawn for 0174-an-ethics-gate-for-everything-that-comes-in.md. Redraw: dot -Tsvg docs/adr/0174-proposed.dot -o docs/adr/0174-proposed.svg
+digraph proposed {
+  rankdir=TB; nodesep=0.3; ranksep=0.55; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>Decided: one ethics gate, the first step at every door</b><br/><font point-size="13">green = new, dashed = the list, copied every five minutes</font><br/> >;
+  node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [color="#7a7f87"];
+  s [label=<<b>Search</b><br/><font point-size="12">web, videos, games</font>>];
+  l [label=<<b>Lists</b><br/><font point-size="12">Ranker, Games, MCP</font>>];
+  p [label=<<b>Pull requests</b><br/><font point-size="12">from outside</font>>];
+  f [label=<<b>Forms</b><br/><font point-size="12">products, jobs, sites</font>>];
+  a [label=<<b>AI answers</b><br/><font point-size="12">their sources</font>>];
+  gate [label=<<b>Ethics gate</b><br/><font point-size="12">Do we trust who it is from? Is it good enough?</font>>, color="#2e8b57", penwidth=3, width=5];
+  list [label=<<b>Ethics connector</b><br/><font point-size="12">one list, changed only with the owner's yes</font>>, color="#2e8b57", penwidth=2];
+  t [label=<<b>Trusted</b><br/><font point-size="12">goes on to ranking or review</font>>, color="#2e8b57", penwidth=2];
+  u [label=<<b>Unknown</b><br/><font point-size="12">waits for a person, or stands lower</font>>, color="#d9822b", penwidth=2];
+  b [label=<<b>Blocked</b><br/><font point-size="12">not shown, closed without a reason</font>>, color="#c0392b", penwidth=2];
+  {s l p f a} -> gate;
+  {rank=same; gate; list}
+  list -> gate [style=dashed, constraint=false];
+  gate -> t; gate -> u; gate -> b;
+}
