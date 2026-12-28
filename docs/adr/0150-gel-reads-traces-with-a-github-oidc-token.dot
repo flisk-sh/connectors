@@ -6,5 +6,5 @@ digraph g { rankdir=LR; bgcolor=white; pad=0.3; nodesep=0.4; ranksep=0.9; fontna
   p -> t1 [label="session cookie"]; k -> t1 [label="Bearer"]; }
  subgraph cluster_b { label="Proposed"; color="#d0d5dd"; fontsize=16;
   g [label="gel, trace-watch.yml\non main, id-token: write" color="#2e8b57"]; gh [label="GitHub\nOIDC provider" color="#2e8b57"]; t2 [label="Traces\nGET /api/groups only" color="#2e8b57"];
-  g -> gh [label="1. token for\naudience traces.flisk.si"]; g -> t2 [label="2. Bearer token"]; t2 -> gh [label="3. public keys\n(cached 1 hour)" style=dashed]; }
+  g -> gh [label="1. token for\naudience https://traces.flisk.si"]; g -> t2 [label="2. Bearer token"]; t2 -> gh [label="3. public keys\n(cached 1 hour)" style=dashed]; }
 }

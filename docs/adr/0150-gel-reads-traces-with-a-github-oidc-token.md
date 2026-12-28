@@ -9,7 +9,7 @@ Status: Accepted (2026-12-24, by the owner). Part of [.github ADR 0006](https://
 - The identity may do one thing: read `GET /api/groups`. It cannot read events, cannot change a group, and cannot write.
 - The real cost: whoever can get a change into the Trace watch workflow on gel `main` can read the groups. Section "Risks" says how big that is.
 
-![Today: a signed-in person or ADMIN_KEY. Proposed: the gel job asks GitHub for a token for the audience traces.flisk.si, sends it to Traces, and Traces checks it with GitHub's public keys](0150-gel-reads-traces-with-a-github-oidc-token.svg)
+![Today: a signed-in person or ADMIN_KEY. Proposed: the gel job asks GitHub for a token for the audience https://traces.flisk.si, sends it to Traces, and Traces checks it with GitHub's public keys](0150-gel-reads-traces-with-a-github-oidc-token.svg)
 
 ## Context
 
