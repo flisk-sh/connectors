@@ -12,6 +12,7 @@
     "gate:maps": "bun run build && bun gates/maps.gate.mjs",
     "gate:citable": "bun run build && bun gates/citable.gate.mjs",
     "gate:commerce": "bun run build && bun gates/commerce.gate.mjs",
+    "gate:ethics": "bun run build && bun gates/ethics.gate.mjs",
     "gate:fleet-computers": "bun run build && bun gates/fleet-computers.gate.mjs",
     "gate:github": "bun run build && bun gates/github.gate.mjs",
     "gate:github-app": "bun run build && bun gates/github-app.gate.mjs",

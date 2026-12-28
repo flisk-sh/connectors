@@ -18,6 +18,7 @@
 //   GET  /embed                              "My connections" widget page (iframe, no cookies)
 //   POST /embed/api/connections              widget's list call; fa1 token in the JSON body, Origin must be this site
 //   GET|DELETE /person-data                  service JWT of account: a person's own data (ADR 0136, src/person.js)
+//   GET  /ethics/rules.json                  public: the list of the ethics gate (ADR 0174, src/landing.js)
 //   GET  /fs1/check                          where flisk-sh/secrets tests a new key of account or platform
 //   GET  /service/agents                     service JWT of platform: a person's agents and waiting changes, read only (ADR 0170)
 //   POST|GET|DELETE /api/mailbox...          a mailbox for one task (ADR 0147, src/mailbox.js); off unless MAILBOX_ENABLED=1
