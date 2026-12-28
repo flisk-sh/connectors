@@ -1,8 +1,8 @@
 # 0174. An ethics gate for everything that comes in
 
-Status: Proposed (2026-12-28), waits for the owner. Nothing is built.
+Status: Accepted (2026-12-28, by the owner, on a card: "Accept: trusted first, unknown lower").
 
-It would change four accepted or proposed pages: Search's [0010](https://github.com/flisk-sh/search/blob/main/docs/adr/0010-what-search-leaves-out.md), Videos' [0026](https://github.com/flisk-sh/videos/blob/main/docs/adr/0026-the-wider-search-asks-only-places-we-trust.md), Ranker's [0007](https://github.com/flisk-sh/ranker/blob/main/docs/adr/0007-other-sites-read-a-checked-catalog.md), and GEL's [0032](https://github.com/flisk-sh/gel/blob/main/docs/adr/0032-approved-contributor-pull-requests-merge-by-themselves.md) for pull requests from outside.
+It changes four pages: Search's [0010](https://github.com/flisk-sh/search/blob/main/docs/adr/0010-what-search-leaves-out.md), Videos' [0026](https://github.com/flisk-sh/videos/blob/main/docs/adr/0026-the-wider-search-asks-only-places-we-trust.md), Ranker's [0007](https://github.com/flisk-sh/ranker/blob/main/docs/adr/0007-other-sites-read-a-checked-catalog.md), and GEL's [0032](https://github.com/flisk-sh/gel/blob/main/docs/adr/0032-approved-contributor-pull-requests-merge-by-themselves.md) for pull requests from outside.
 
 ## In short
 
@@ -10,7 +10,7 @@ It would change four accepted or proposed pages: Search's [0010](https://github.
 - **[P0]** The gate gives one of three answers: `trusted`, `unknown` or `blocked`. Only what is trusted goes on by itself.
 - **[P1]** The list behind it is in one place, a new connector named `ethics`. Each site and GEL use the same list and the same check.
 
-![Proposed](0174-proposed.svg)
+![Decided](0174-proposed.svg)
 
 ## Context
 
@@ -124,7 +124,7 @@ Search's ADR 0009 refused "a service that only filters". Option A respects that:
 
 ## Order of work
 
-Each step is a pull request of its own and starts only after the owner accepts this page.
+Each step is a pull request of its own.
 
 1. **[P0]** Here: the list, the check, the connector with its gate, and the rule that only the owner approves changes to the list.
 2. **[P0]** GEL: pull requests from outside, in all repositories. It only reports for the first week, then it holds and closes.
