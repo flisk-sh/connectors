@@ -48,6 +48,20 @@ function githubName(host, path) {
   return `${owner}/${hasRepo ? repo.replace(/\.git$/, '') : ''}`.replace(/\/$/, '').toLowerCase();
 }
 
+// A copy of a page is that page: an archive or a file service in front of a blocked place is stopped too. A copy is never trusted for it.
+const JSDELIVR = ['cdn.jsdelivr.net', 'fastly.jsdelivr.net', 'gcore.jsdelivr.net'];
+function copyOf(url) {
+  const host = url.hostname.replace(/\.$/, '');
+  if (JSDELIVR.includes(host)) {
+    const [kind, owner, repo] = url.pathname.split('/').filter(Boolean).map(decoded);
+    return kind?.toLowerCase() === 'gh' && owner && repo ? `github:${owner}/${repo.split('@')[0].replace(/\.git$/, '')}` : null;
+  }
+  const kept = host === 'web.archive.org' && /^\/web\/[^/]+\/(.+)$/.exec(url.pathname)?.[1];
+  if (!kept) return null;
+  const address = /^https?%3a/i.test(kept) ? decoded(kept) : kept + url.search;
+  return /^https?:/i.test(address) ? address.replace(/^(https?):\/*/i, '$1://') : `http://${address}`;
+}
+
 const answer = (name, side, has) => (has(side('blocked'), name) ? 'blocked' : has(side('trusted'), name) ? 'trusted' : 'unknown');
 const exactly = (list, name) => list.includes(name);
 
@@ -62,6 +76,8 @@ export function judge(thing, rules) {
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return 'unknown';
   const host = url.hostname.replace(/\.$/, '');
   if (domainIn(rules.blocked.domains, host)) return 'blocked';
+  const copied = copyOf(url);
+  if (copied && judge(copied, rules) === 'blocked') return 'blocked';
   const github = githubName(host, url.pathname);
   if (github !== null) return github ? answer(github, (s) => rules[s].github, githubIn) : 'unknown';
   if (openToAnybody(rules.anybody, host, url.pathname.toLowerCase())) return 'unknown';

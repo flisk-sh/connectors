@@ -7,7 +7,7 @@ It changes four pages: Search's [0010](https://github.com/flisk-sh/search/blob/m
 ## In short
 
 - **[P0]** Everything that comes into Flisk from outside passes one gate first: search results, videos, games, products, MCP servers, pull requests, forms and the sources of AI answers.
-- **[P0]** The gate gives one of three answers: `trusted`, `unknown` or `blocked`. Only what is trusted goes on by itself.
+- **[P0]** The gate gives one of three answers: `trusted`, `unknown` or `blocked`. Each door decides what an answer does there (the table in part 3).
 - **[P1]** The list behind it is in one place, a new connector named `ethics`. Each site and GEL use the same list and the same check.
 
 ![Decided](0174-proposed.svg)
@@ -72,6 +72,7 @@ Forms were first going to hold what is `unknown` for a person. The owner chose o
 
 - **`connectors/ethics.json`** describes the connector. It has two read actions: `rules` gives the whole list, and `check` takes up to 50 addresses and gives an answer for each. Agents and Chat use `check`.
 - **`connectors.flisk.si/ethics/rules.json`** is the list for our sites and for GEL.
+- **A copy is the page.** A web.archive.org copy, or a jsDelivr file of a GitHub project, is blocked when the original is. A copy is never trusted because the original is. Other copy services are not recognised.
 - **`client/ethics.js`** is the check itself, one small function without a network call. Its source is `templates/shared/ethics/ethics.js` in flisk-sh/gel, which brings every copy up to date by itself.
 - **GEL** runs the same function on every pull request from outside, in all repositories, and leaves the answer for the merge job.
 - A site reads the list at most every five minutes in each Cloudflare location, and carries a copy from its last deploy.
