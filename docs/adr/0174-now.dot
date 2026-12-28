@@ -1,0 +1,19 @@
+// Drawn for 0174-an-ethics-gate-for-everything-that-comes-in.md. Redraw: dot -Tsvg docs/adr/0174-now.dot -o docs/adr/0174-now.svg
+digraph now {
+  rankdir=LR; nodesep=0.25; ranksep=1.1; bgcolor="white"; pad=0.2; fontname="Helvetica"; fontsize=17; labelloc=t;
+  label=<<b>Today: every door has its own rules, or none</b><br/><font point-size="13">orange = rules only this door knows, red = no written rule about trust</font><br/> >;
+  node [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [color="#7a7f87"];
+  web [label=<<b>Open web</b>>];
+  uploads [label=<<b>PeerTube, Archive, channels</b>>];
+  github [label=<<b>GitHub projects</b>>];
+  games [label=<<b>Games, MCP servers</b>>];
+  prs [label=<<b>Pull requests from outside</b>>];
+  s [label=<<b>Search</b><br/><font point-size="12">blocked list: 0 sites</font>>, color="#d9822b", penwidth=2];
+  v [label=<<b>Videos</b><br/><font point-size="12">13 trusted places</font>>, color="#d9822b", penwidth=2];
+  r [label=<<b>Ranker</b><br/><font point-size="12">0 blocked, 1,235 of 2,743 held back</font>>, color="#d9822b", penwidth=2];
+  l [label=<<b>Lists</b><br/><font point-size="12">whoever reviews decides</font>>, color="#c0392b", penwidth=2];
+  g [label=<<b>GEL</b><br/><font point-size="12">checks the code, not who or what for</font>>, color="#c0392b", penwidth=2];
+  out [label=<<b>Shown or merged</b>>];
+  web -> s -> out; uploads -> v -> out; github -> r -> out; games -> l -> out; prs -> g -> out;
+}
