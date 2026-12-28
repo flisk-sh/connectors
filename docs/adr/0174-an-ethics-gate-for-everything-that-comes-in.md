@@ -61,8 +61,10 @@ For a pull request from outside the signs are:
 | Videos, Games, MCP list | shown | not shown | not shown |
 | Ranker | recommended | in the ranking, as today, but other sites do not get it | not shown |
 | **Pull request from outside** | normal review | label `hold`, on the owner's morning list, never merged by the bot | closed with one polite line, no reason |
-| Forms: a product, a job, a site for the index | accepted | waits for a person | refused, no reason |
+| Forms: a product, a job, a site for the index | accepted | accepted, with the checks each form has already | refused, no reason |
 | AI answers, in Search and Chat | may be used as a source | only when there is no trusted source | never read |
+
+Forms were first going to hold what is `unknown` for a person. The owner chose on 2026-12-28 to stop only what is blocked: almost everybody new is unknown, and each of these sites would stand still until somebody looks.
 
 `trusted` never merges a pull request. It only means that the normal review starts. The label and the morning list exist already (GEL's ADRs [0112](https://github.com/flisk-sh/gel/blob/main/docs/adr/0112-a-major-change-waits-for-the-owner.md) and [0034](https://github.com/flisk-sh/gel/blob/main/docs/adr/0034-what-waits-for-the-owner-is-one-issue.md)).
 
