@@ -163,8 +163,12 @@ async function searchMcp(q, { fetch, env }) {
       data = null;
     }
   }
-  const rows = (Array.isArray(data?.results) ? data.results : [])
-    .map((x) => ({ title: text(x?.title, 120), url: safeUrl(x?.url), snippet: text(x?.snippet, 300), source: 'search.flisk.si' }))
+  const found = Array.isArray(data?.results) ? data.results : [];
+  // Search marks the pages of places that Flisk trusts (ADR 0174). Next to one, a product that Ranker matched by its exact name counts too.
+  const anyTrusted = found.some((x) => x?.trusted === true);
+  const isTrusted = (x) => anyTrusted && (x?.trusted === true || x?.source === 'ranker');
+  const rows = found
+    .map((x) => ({ title: text(x?.title, 120), url: safeUrl(x?.url), snippet: text(x?.snippet, 300), source: 'search.flisk.si', ...(isTrusted(x) ? { trusted: true } : {}) }))
     .filter((x) => x.url && x.title);
   return dedupe(rows).slice(0, MAX_RESULTS);
 }

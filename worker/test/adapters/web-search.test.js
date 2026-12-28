@@ -30,6 +30,13 @@ describe('search through search.flisk.si', () => {
     expect(JSON.parse(calls[0].init.body)).toEqual({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search_web', arguments: { q: 'bun release' } } });
   });
 
+  test('pages of trusted places are marked, and a product by its name only next to one', async () => {
+    const rows = [{ title: 'A', url: 'https://a.example/', source: 'searxng' }, { title: 'B', url: 'https://b.example/', source: 'ranker' }];
+    const marks = async (results) => (await call({ action: 'search', args: { query: 'a' }, env: {}, fetch: async () => mcpAnswer(results) })).results.map((r) => r.trusted);
+    expect(await marks([...rows, { title: 'C', url: 'https://c.example/', source: 'searxng', trusted: true }])).toEqual([undefined, true, true]);
+    expect(await marks(rows)).toEqual([undefined, undefined]);
+  });
+
   test('an answer sent as one server-sent event line is read too', async () => {
     const fetch = async () => new Response(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: 1, result: { structuredContent: { results: [{ title: 'Bun', url: 'https://bun.sh/', snippet: 'runtime' }] } } })}\n`, { status: 200 });
     const out = await call({ action: 'search', args: { query: 'bun' }, env: {}, fetch });
