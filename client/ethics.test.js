@@ -54,6 +54,16 @@ describe('judge', () => {
     ['github:flisk-sh/old', 'blocked'],
     ['github:FLISK-SH/new', 'trusted'],
     ['github:nobody', 'unknown'],
+    ['https://web.archive.org/web/2024/https://bad.com/x', 'blocked'],
+    ['https://web.archive.org/web/2024id_/bad.com', 'blocked'],
+    ['https://web.archive.org/web/2024/https:/bad.com', 'blocked'],
+    ['https://web.archive.org/web/2024/https%3A%2F%2Fbad.com', 'blocked'],
+    ['https://web.archive.org/web/2024/https://github.com/spammer/x', 'blocked'],
+    ['https://web.archive.org/web/2024/https://good.org/', 'unknown'],
+    ['https://cdn.jsdelivr.net/gh/spammer/x@1.0/a.js', 'blocked'],
+    ['https://fastly.jsdelivr.net/gh/flisk-sh/old/a.js', 'blocked'],
+    ['https://cdn.jsdelivr.net/gh/flisk-sh/ship/a.js', 'unknown'],
+    ['https://cdn.jsdelivr.net/npm/spammer', 'unknown'],
   ])('GitHub is judged by its account: %s is %s', (address, want) => expect(judge(address, rules)).toBe(want));
 
   test('a collection of the Archive is judged by its name', () => {
