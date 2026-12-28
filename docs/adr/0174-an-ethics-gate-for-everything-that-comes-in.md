@@ -70,7 +70,7 @@ For a pull request from outside the signs are:
 
 - **`connectors/ethics.json`** describes the connector. It has two read actions: `rules` gives the whole list, and `check` takes up to 50 addresses and gives an answer for each. Agents and Chat use `check`.
 - **`connectors.flisk.si/ethics/rules.json`** is the list for our sites and for GEL.
-- **`client/ethics.js`** is the check itself, one small function without a network call. Sites already take code from `client/`.
+- **`client/ethics.js`** is the check itself, one small function without a network call. Its source is `templates/shared/ethics/ethics.js` in flisk-sh/gel, which brings every copy up to date by itself.
 - **GEL** runs the same function on every pull request from outside, in all repositories, and leaves the answer for the merge job.
 - A site reads the list at most every five minutes in each Cloudflare location, and carries a copy from its last deploy.
 - **When the list cannot be read,** the last copy is used. The gate never lets everything in.

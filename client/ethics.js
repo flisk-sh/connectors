@@ -1,4 +1,5 @@
-// The ethics check (docs/adr/0174): is this from a place that we trust? The list is ethics/rules.json, served at RULES_URL.
+// The ethics check (flisk-sh/connectors ADR 0174): is this from a place that we trust? The list is ethics/rules.json there, served at RULES_URL.
+// Pure, except loadRules. Its tests are in flisk-sh/connectors (client/ethics.test.js) and tests/ethics-gate.test.mjs of flisk-sh/gel.
 // Three answers. 'trusted': a person put the place on the list. 'blocked': a person took it off for good. 'unknown': everything else.
 // A door may keep a trusted thing 'unknown' for reasons of its own (a weak title, a new repository); it never turns a blocked one into anything else.
 //
