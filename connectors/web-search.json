@@ -16,7 +16,7 @@
         "query": "the words to look for, 1 to 200 characters"
       },
       "output": {
-        "results": "list of { title, url, snippet, source }, at most 6, best first; empty when nothing relevant was found"
+        "results": "list of { title, url, snippet, source, trusted }, at most 6, best first; trusted is true for a page from a place that Flisk trusts, and is left out otherwise; empty when nothing relevant was found"
       },
       "asks": ["search the web for cheap flights to Bled", "web search node.js release"]
     },
