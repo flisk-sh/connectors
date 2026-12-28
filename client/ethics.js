@@ -33,12 +33,19 @@ function openToAnybody(list, host, path) {
 // An account covers its projects.
 const githubIn = (list, name) => list.some((entry) => name === entry.toLowerCase() || name.startsWith(`${entry.toLowerCase()}/`));
 
-// Everybody can have a page on GitHub, so an address there is judged by its account and never by the domain.
+// Everybody can have a page on GitHub, so an address there is judged by its account and never by the domain. The same account is also behind
+// its files, its downloads and the API, and "%61cme" in an address is "acme" to GitHub.
+const GITHUB = ['github.com', 'www.github.com', 'raw.githubusercontent.com', 'gist.github.com', 'gist.githubusercontent.com', 'codeload.github.com', 'api.github.com', 'media.githubusercontent.com'];
+const BEFORE_THE_ACCOUNT = { 'github.com': ['orgs', 'users', 'sponsors'], 'www.github.com': ['orgs', 'users', 'sponsors'], 'api.github.com': ['repos', 'users', 'orgs'], 'media.githubusercontent.com': ['media'] };
+const decoded = (part) => { try { return decodeURIComponent(part); } catch { return part; } };
 function githubName(host, path) {
-  const [owner = '', repo = ''] = path.split('/').filter(Boolean);
   if (host.endsWith('.github.io')) return host.slice(0, -'.github.io'.length);
-  if (['github.com', 'www.github.com', 'raw.githubusercontent.com', 'gist.github.com'].includes(host)) return `${owner}/${host === 'gist.github.com' ? '' : repo.replace(/\.git$/, '')}`.replace(/\/$/, '').toLowerCase();
-  return null;
+  if (!GITHUB.includes(host)) return null;
+  const parts = path.split('/').filter(Boolean).map(decoded);
+  const isInside = BEFORE_THE_ACCOUNT[host]?.includes(parts[0]?.toLowerCase());
+  const [owner = '', repo = ''] = isInside ? parts.slice(1) : parts;
+  const hasRepo = !host.startsWith('gist.') && !(isInside && !['repos', 'media'].includes(parts[0].toLowerCase()));
+  return `${owner}/${hasRepo ? repo.replace(/\.git$/, '') : ''}`.replace(/\/$/, '').toLowerCase();
 }
 
 const answer = (name, side, has) => (has(side('blocked'), name) ? 'blocked' : has(side('trusted'), name) ? 'trusted' : 'unknown');
