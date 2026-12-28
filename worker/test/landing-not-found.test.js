@@ -26,3 +26,13 @@ test('the front page has a share image of 1200x630', async () => {
   const png = readFileSync(new URL('../public/og.png', import.meta.url));
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
 });
+
+test('the front page promises only what the catalog says: reads run, writes wait', async () => {
+  const html = await (await get('/', 'text/html')).text();
+  const promises = [...html.matchAll(/data-can="([\w-]+)\.([\w-]+)".*?class="tag (runs|waits)"/g)];
+  expect(promises.length).toBeGreaterThan(4);
+  for (const [, service, id, tag] of promises) {
+    const { capabilities } = JSON.parse(readFileSync(new URL(`../../connectors/${service}.json`, import.meta.url), 'utf8'));
+    expect([service, id, capabilities.find((c) => c.id === id)?.access]).toEqual([service, id, tag === 'runs' ? 'read' : 'write']);
+  }
+});
