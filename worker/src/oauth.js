@@ -228,7 +228,7 @@ export async function startConnect(req, ctx, desc) {
     `${cookieName(desc.name)}=${sealed}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${PENDING_SECONDS}`,
   );
   const to = url.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-  const page = `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${to}"><title>Connecting</title><p><a href="${to}">Continue</a></p>`;
+  const page = `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${to}"><title>Connecting</title><script src="https://flisk.si/assets/bar.js" defer></script><script src="https://flisk.si/assets/footer.js" defer></script><p><a href="${to}">Continue</a></p>`;
   return new Response(page, { status: 200, headers });
 }
 
