@@ -1,6 +1,6 @@
 # 0175. Speech to text is not a connector
 
-Status: Proposed (2026-12-29). The owner approved the map of voice behind it on 2026-12-29. It adds to [0111](0111-migrate-voice-and-studio.md).
+Status: Accepted (2026-12-29, by the owner, together with Inference ADR 0010). It adds to [0111](0111-migrate-voice-and-studio.md).
 
 ## In short
 
