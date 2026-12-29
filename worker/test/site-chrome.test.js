@@ -6,9 +6,9 @@ import { expect, test } from "bun:test";
 const BAR = "https://flisk.si/assets/bar.js";
 const FOOTER = "https://flisk.si/assets/footer.js";
 // pages with the shared header, the ones that also take the shared footer, and pages that must stay without both
-const WITH_BAR = ["../src/oauth.js"];
-const WITH_FOOTER = ["../src/oauth.js"];
-const BARE = [];
+const WITH_BAR = [];
+const WITH_FOOTER = [];
+const BARE = ["../src/oauth.js"];
 
 const read = (file) => readFileSync(join(import.meta.dirname, file), "utf8");
 const count = (text, part) => text.split(part).length - 1;
