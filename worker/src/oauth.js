@@ -1,3 +1,4 @@
+// gel:no-site-chrome the page here only sends a person on to a sign-in, and its policy lets no script run
 // OAuth connectors (kind "oauth"): the user approves once on the provider's page.
 // Public PKCE client (S256), no client secret. One exception: a connector whose oauth block names an "app" (github, ADR 0160) is a
 // registered app, and its id and secret are the Worker's <app>_CLIENT_ID and <app>_CLIENT_SECRET. Everything provider-specific is in the
@@ -228,7 +229,7 @@ export async function startConnect(req, ctx, desc) {
     `${cookieName(desc.name)}=${sealed}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${PENDING_SECONDS}`,
   );
   const to = url.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-  const page = `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${to}"><title>Connecting</title><script src="https://flisk.si/assets/bar.js" defer></script><script src="https://flisk.si/assets/footer.js" defer></script><p><a href="${to}">Continue</a></p>`;
+  const page = `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${to}"><title>Connecting</title><p><a href="${to}">Continue</a></p>`;
   return new Response(page, { status: 200, headers });
 }
 
