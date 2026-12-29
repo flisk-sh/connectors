@@ -48,7 +48,7 @@ Every service gets one function, `may(user, action, thing)`, and every route ask
 
 ### 3. Teams, later
 
-A user id starts with `usr_`. A team id would start with `team_`, and fit in the same `owner` column. So teams can come without changing every table. What a team is, who invites and who pays is its own ADR.
+A user id starts with `usr_`. A team id would start with `team_`, and fit in the same `owner` column. So teams can come without changing every table. What a team is, who invites and who pays is its own ADR. [0176](0176-a-team-can-own-things.md) proposes it.
 
 ### 4. A record of changes
 

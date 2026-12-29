@@ -8,7 +8,10 @@ Words used in this repo and its ADRs. One meaning each.
 : A human who uses Flisk. A person can have more than one user, such as one for work and one of their own.
 
 **User**
-: The one record Flisk has for a person, with its own id (`usr_...`), kept at Flisk Login ([ADR 0137](docs/adr/0137-a-flisk-user.md)). Everything a service stores belongs to a user. _Avoid_: account (that is the page), member
+: The one record Flisk has for a person, with its own id (`usr_...`), kept at Flisk Login ([ADR 0137](docs/adr/0137-a-flisk-user.md)). Everything a service stores belongs to a user or, once 0176 is built, to a team. _Avoid_: account (that is the page), member
+
+**Team**
+: Users who share things. A team can own a thing, as a user can. Its id starts with `team_`. Proposed in [ADR 0176](docs/adr/0176-a-team-can-own-things.md); this word and member, admin and Team page are in the [shared glossary](https://github.com/flisk-sh/.github/blob/main/docs/GLOSSARY.md), which wins over this file.
 
 **Identity**
 : One way to sign in to a user: a GitHub account or a Google account, known by that provider's own id and never by name or email. A user has at most one of each.
