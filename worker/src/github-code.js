@@ -6,6 +6,7 @@
 // what the person reads; the same checks run again when it is approved, because GitHub may have moved on in between.
 import { lineDiff, CELL_BUDGET } from './line-diff.js';
 import { UNSAFE_SUMMARY_CHARS } from './unsafe-chars.js';
+import { GEL_PATH, GEL_WORKFLOW } from './gel-workflow.js';
 
 const API = 'https://api.github.com';
 const TIMEOUT_MS = 8000;
@@ -92,7 +93,9 @@ export function saveArgs(args) {
   const files = input.files.map((f) => {
     if (!f || typeof f !== 'object') throw bad('each file needs a path, and content or delete: true');
     const path = pathOf(f.path);
-    if (path.split('/')[0].toLowerCase() === '.github') throw bad('files in .github cannot be changed from here: they decide what runs with the keys of the repository');
+    // One file is allowed, with exactly these words (ADR 0177).
+    const isGel = path === GEL_PATH && f.content === GEL_WORKFLOW;
+    if (!isGel && path.split('/')[0].toLowerCase() === '.github') throw bad('files in .github cannot be changed from here: they decide what runs with the keys of the repository');
     if (seen.has(path)) throw bad(`${path.slice(0, 120)} is in the list twice`);
     seen.add(path);
     if (f.delete === true) {
@@ -221,13 +224,15 @@ async function readFile(ctx, input) {
 // Did the person let Flisk into this repository? Asked before every read and every change. GitHub itself would let the key read any public
 // repository, but the promise to the person is one: only what you chose. Before a change it also means that nobody approves one that
 // GitHub would refuse.
-async function mustBeChosen(ctx, repo) {
+async function mustBeChosen(ctx, repo, workflow = false) {
   const owner = repo.split('/')[0].toLowerCase();
   const no = fail(403, `${repo} is not one of the repositories you chose for Flisk.${chooseAt(ctx.env)}`);
   const r = await gh(ctx, '/user/installations?per_page=100');
   if (!r.ok || !Array.isArray(r.data?.installations)) throw unexpected(r, 'your repositories');
   const at = r.data.installations.find((i) => String(i?.account?.login).toLowerCase() === owner && !i.suspended_at);
   if (!at || at.permissions?.contents !== 'write' || at.permissions?.pull_requests !== 'write') throw no;
+  // A right the app got later counts only once the person has accepted it.
+  if (workflow && at.permissions?.workflows !== 'write') throw fail(403, `Flisk may not add a workflow file for ${owner} yet: accept the new permission at GitHub.${chooseAt(ctx.env)}`);
   if (at.repository_selection === 'all') return;
   for (let page = 1; page <= PAGES; page++) {
     const l = await gh(ctx, `/user/installations/${Number(at.id)}/repositories?per_page=100&page=${page}`);
@@ -245,7 +250,7 @@ async function ready(ctx, change) {
   if (info.archived === true) throw fail(403, `${repo} is archived, so nothing can be changed in it`);
   if (info.permissions && info.permissions.push !== true) throw fail(403, `your GitHub account may not write to ${repo}`);
   if (branch === info.default_branch) throw bad('Flisk never saves to the main branch of a repository');
-  await mustBeChosen(ctx, repo);
+  await mustBeChosen(ctx, repo, change.files.some((f) => f.path === GEL_PATH));
   const head = await headOf(ctx, repo, branch);
   if (head && head !== base) throw fail(409, `${branch} has changed since these files were read. Read them again and redo the change`);
   if (!head) {
@@ -320,7 +325,10 @@ async function openPull(ctx, change, into) {
   const owner = repo.split('/')[0];
   const list = await gh(ctx, `/repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}&per_page=1`);
   if (list.ok && Array.isArray(list.data) && list.data[0]) return { number: list.data[0].number, url: ghUrl(list.data[0].html_url), isNew: false };
-  const body = `${change.summary ? `${quiet(change.summary)}\n\n` : ''}Made with Flisk Chat. The text above was written by an AI model; the person who opened this saw and approved the changed lines.`;
+  const how = ctx.app === 'platform'
+    ? 'Made with Flisk Platform, after the person pressed for it. No AI model wrote this change.'
+    : 'Made with Flisk Chat. The text above was written by an AI model; the person who opened this saw and approved the changed lines.';
+  const body = `${change.summary ? `${quiet(change.summary)}\n\n` : ''}${how}`;
   const made = await gh(ctx, `/repos/${repo}/pulls`, { method: 'POST', body: { title: quiet(change.title), head: branch, base: into, body } });
   return made.ok ? { number: made.data.number, url: ghUrl(made.data.html_url), isNew: true } : null;
 }
@@ -341,7 +349,7 @@ async function saveChange(given, args) {
     },
   });
   if (!t.ok) throw t.status === 403 || t.status === 404 ? fail(403, `Flisk may not change ${repo}.${chooseAt(ctx.env)}`) : unexpected(t, 'the new files');
-  const c = await gh(ctx, `/repos/${repo}/git/commits`, { method: 'POST', body: { message: `${change.title}\n\nMade with Flisk Chat`, tree: t.data.sha, parents: [base] } });
+  const c = await gh(ctx, `/repos/${repo}/git/commits`, { method: 'POST', body: { message: `${change.title}\n\nMade with Flisk ${ctx.app === 'platform' ? 'Platform' : 'Chat'}`, tree: t.data.sha, parents: [base] } });
   if (!c.ok) throw unexpected(c, 'the commit');
   const commit = c.data.sha;
   // Until here nothing is visible in the repository. force: false, so GitHub refuses when somebody saved in between.

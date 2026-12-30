@@ -21,6 +21,7 @@
 //   GET  /ethics/rules.json                  public: the list of the ethics gate (ADR 0174, src/landing.js)
 //   GET  /fs1/check                          where flisk-sh/secrets tests a new key of account or platform
 //   GET  /service/agents                     service JWT of platform: a person's agents and waiting changes, read only (ADR 0170)
+//   POST /service/analytics-tag, /service/gel service JWT of platform: a pull request with our tag or our checks (ADR 0177)
 //   POST|GET|DELETE /api/mailbox...          a mailbox for one task (ADR 0147, src/mailbox.js); off unless MAILBOX_ENABLED=1
 //   /setup/...                                the owner makes a GitHub App (ADR 0167, src/setup-app.js); off unless SETUP_OWNERS is set
 //   POST /webhooks/github-app                GitHub App webhook (off unless GITHUB_APP_ENABLED=1); signed, then the github-app adapter

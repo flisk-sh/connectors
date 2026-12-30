@@ -279,6 +279,7 @@ async function runAdapter(ctx, desc, cap, login, input, { refused = null } = {})
       token,
       login,
       githubId: ctx.githubId,
+      app: ctx.app,
       connector: desc.name,
     });
     return { status: 200, body: { result: wrap(desc.name, data === undefined ? null : data) } };
