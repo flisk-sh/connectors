@@ -213,10 +213,10 @@ export async function checkWrite({ action, args, token, env, fetch: fetchImpl })
 }
 
 // The gateway calls this. action is the catalog id; anything else is refused. token is the user's access token.
-export async function call({ action, args, token, env, fetch: fetchImpl }) {
+export async function call({ action, args, token, env, app, fetch: fetchImpl }) {
   const input = args && typeof args === 'object' ? args : {};
   if (typeof token !== 'string' || !token) throw Object.assign(new Error('no GitHub sign-in'), { status: 401 });
-  if (action === 'list_files' || action === 'read_file' || action === 'save_change') return codeCall(action, { fetch: fetchImpl, token, env }, input);
+  if (action === 'list_files' || action === 'read_file' || action === 'save_change') return codeCall(action, { fetch: fetchImpl, token, env, app }, input);
   if (action === 'my_pull_requests') return myPullRequests(fetchImpl, token);
   if (action === 'get_pull_request') {
     const { repo, number } = repoAndNumber(input);

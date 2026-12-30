@@ -33,7 +33,7 @@ Flisk Code asks before each change and command, or not at all in Autopilot. Ther
 3. **Refused by connectors, whoever asks:**
    - the repository's default branch, and every branch that does not start with `flisk/`;
    - a force-push, a deleted branch, a merge;
-   - anything in `.github/`, and `.git`;
+   - anything in `.github/` (except the one GEL file of [0177](0177-one-press-pull-requests-from-platform.md)), and `.git`;
    - a file that looks like a key or holds one (`.env`, a private key, a known token form);
    - outside agents. Their approval page shows one line, and one line is not enough to judge a change to code.
 4. **A yes counts for one change.** The next commit on the same pull request asks again. The person sees only what is new.
