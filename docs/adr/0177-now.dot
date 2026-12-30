@@ -1,0 +1,15 @@
+// Drawn for 0177-usage-and-wallet.md. Redraw: dot -Tsvg docs/adr/0177-now.dot -o docs/adr/0177-now.svg
+digraph now {
+  rankdir=LR; bgcolor="white"; pad=0.2; nodesep=0.3; ranksep=0.6; fontname="Helvetica"; fontsize=17; labelloc=t;
+  node [fontname="Helvetica", fontsize=14, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=12, color="#7a7f87", fontcolor="#444444"];
+  label=<<b>Now: each product counts for itself, and nobody adds it up</b><br/> >;
+  person [label=<<b>A person</b><br/><font point-size="12">"What did I use?"</font>>];
+  inf [label=<<b>Inference</b><br/><font point-size="12">tokens per key and day, no model</font>>];
+  chat [label=<<b>Chat</b><br/><font point-size="12">messages a day</font>>];
+  search [label=<<b>Search</b><br/><font point-size="12">calls per key and day</font>>];
+  fleet [label=<<b>Fleet</b><br/><font point-size="12">computers, with price and times<br/>Ship's computers are here too</font>>];
+  code [label=<<b>Code</b><br/><font point-size="12">tokens, in a file on your computer</font>>];
+  host [label=<<b>Host</b><br/><font point-size="12">records nothing</font>>, style="rounded,dashed", color="#c0392b"];
+  person -> {inf chat search fleet code}; person -> host [style=dashed, color="#c0392b"];
+}
