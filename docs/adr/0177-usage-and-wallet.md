@@ -1,6 +1,6 @@
 # 0177. Usage says what was used, and Wallet keeps the money
 
-Status: Proposed (2026-12-30). Kate decided that everyone in Flisk Platform gets $100 of Flisk money, only for Flisk's own services, and that there are two new repositories, `usage` and `wallet`. The rest of this page is a proposal. It builds on [0129](0129-service-tokens-are-jwt.md), [0132](0132-platform-acts-for-a-person.md), [0136](0136-download-and-delete-my-data.md), [0151](0151-one-project-a-practice-account-and-switching.md) and [0176](0176-a-team-can-own-things.md).
+Status: Accepted (2026-12-30, by Kate). Nothing here is built yet, except the first Usage screen in Platform. One question is open, at the end. It builds on [0129](0129-service-tokens-are-jwt.md), [0132](0132-platform-acts-for-a-person.md), [0136](0136-download-and-delete-my-data.md), [0151](0151-one-project-a-practice-account-and-switching.md) and [0176](0176-a-team-can-own-things.md).
 
 ## In short
 
@@ -132,8 +132,10 @@ Usage and Wallet have no pages of their own at first, so **Login does not change
 - **One more request for each answer.** Reports and holds count toward the shared free requests a day. Measure on Search before Chat joins.
 - **A new picture of a person.** Usage knows when somebody works. Only the person sees it. An admin sees a team's totals, not who did what, until that is decided.
 
-## For the owner to decide
+## Decided by Kate (2026-12-30)
 
-1. Does the $100 end? Proposed: no.
-2. What does Flisk money cost to spend? Proposed: Cloudflare's own list price, with nothing added.
-3. May Wallet keep the hash for 12 months after a deletion?
+1. Everyone in Flisk Platform gets $100 of Flisk money, only for Flisk's own services.
+2. The $100 does not end.
+3. Spending it costs Cloudflare's own list price, with nothing added.
+
+**Still open, before Wallet is built:** may Wallet keep the hash for 12 months after a deletion? Proposed: yes.
