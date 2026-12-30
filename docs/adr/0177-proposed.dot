@@ -1,0 +1,21 @@
+// Drawn for 0177-usage-and-wallet.md. Redraw: dot -Tsvg docs/adr/0177-proposed.dot -o docs/adr/0177-proposed.svg
+digraph proposed {
+  rankdir=LR; bgcolor="white"; pad=0.2; nodesep=0.3; ranksep=0.6; fontname="Helvetica"; fontsize=17; labelloc=t;
+  node [fontname="Helvetica", fontsize=14, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=12, color="#7a7f87", fontcolor="#444444"];
+  label=<<b>Proposed: two services, and Platform shows both</b><br/><font point-size="13">green = new, dashed = no answer is needed for the product to work</font><br/> >;
+  prod [label=<<b>Products</b><br/><font point-size="12">Chat, Inference, Search, Host,<br/>Fleet, Ship, Connectors</font>>];
+  code [label=<<b>Code</b><br/><font point-size="12">on your computer,<br/>only if you turn it on</font>>];
+  usage [label=<<b>Flisk Usage</b><br/><font point-size="12">what was used, and what it is worth</font>>, color="#2e8b57", penwidth=2];
+  wallet [label=<<b>Flisk Wallet</b><br/><font point-size="12">Flisk money: $100, and each change to it</font>>, color="#2e8b57", penwidth=2];
+  platform [label=<<b>Platform</b><br/><font point-size="12">the Usage and Wallet screens</font>>];
+  account [label=<<b>Account</b><br/><font point-size="12">download and delete</font>>];
+  gate [label=<<b>Connectors</b><br/><font point-size="12">an agent reads your usage</font>>];
+  login [label=<<b>Login</b><br/><font point-size="12">who the person is, and their teams</font>>];
+  prod -> usage [label="how much (binding)", style=dashed, color="#2e8b57"];
+  code -> usage [label="tokens per day", style=dashed, color="#2e8b57"];
+  prod -> wallet [label="hold, then take (signed)", color="#2e8b57"];
+  usage -> platform [dir=back, label="signed read"]; wallet -> platform [dir=back, label="signed read"];
+  usage -> account [dir=back]; wallet -> account [dir=back]; usage -> gate [dir=back];
+  {account platform} -> login [style=dotted, dir=back, label="sign-in"];
+}

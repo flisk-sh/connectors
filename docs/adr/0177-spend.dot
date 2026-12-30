@@ -1,0 +1,14 @@
+// Drawn for 0177-usage-and-wallet.md. Redraw: dot -Tsvg docs/adr/0177-spend.dot -o docs/adr/0177-spend.svg
+digraph spend {
+  rankdir=TB; bgcolor="white"; pad=0.2; nodesep=0.3; ranksep=0.6; fontname="Helvetica"; fontsize=17; labelloc=t;
+  node [fontname="Helvetica", fontsize=14, shape=box, style="rounded,filled", fillcolor="white", color="#4a74c9", margin="0.16,0.1"];
+  edge [fontname="Helvetica", fontsize=12, color="#7a7f87", fontcolor="#444444"];
+  label=<<b>One AI answer that Flisk money pays for</b><br/> >;
+  a [label=<<b>1. A person asks</b><br/><font point-size="12">in Chat, for example</font>>];
+  b [label=<<b>2. Chat asks Wallet to hold the most it can cost</b><br/><font point-size="12">amount and unit; Wallet knows the price</font>>];
+  no [label=<<b>Not enough</b><br/><font point-size="12">nothing runs, and the person is told</font>>, color="#c0392b"];
+  c [label=<<b>3. The model answers</b>>];
+  d [label=<<b>4. Chat says what was really used</b><br/><font point-size="12">Wallet takes that and gives back the rest</font>>, color="#2e8b57", penwidth=2];
+  e [label=<<b>It failed, or nobody came back</b><br/><font point-size="12">the hold ends after 15 minutes, nothing is taken</font>>, color="#d9822b"];
+  a -> b; b -> no [label="no"]; b -> c [label="held"]; c -> d; c -> e;
+}
