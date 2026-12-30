@@ -23,7 +23,7 @@ The owner saw people leave at steps they had to do by hand: copy a tag into a fi
 - **The press is the yes** (0132 rule 1). Platform says what will be added before the press, and the person reads the lines in the pull request before they merge it.
 - **`save_change` still refuses everything in `.github`**, with one exception: that path with exactly those words. It cannot be edited, deleted or extended, by any caller.
 - The workflow has read rights only and names no secret.
-- A second press shows the branch of the first one instead of opening another pull request.
+- A second press on the same code shows the branch of the first one. The branch is named after the main commit, so after main moved a press opens a new pull request, and an old unmerged one may still be open.
 - A person connects GitHub and chooses repositories as before (0160). A person who installed the App earlier accepts the new right at GitHub first; until then GEL says so, and the tag works.
 
 ## Options

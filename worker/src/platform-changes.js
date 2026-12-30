@@ -57,19 +57,21 @@ function session(ctx, claims, repo) {
   return {
     list,
     read,
-    /** A press before this one left its branch. Its change is shown, and no second pull request is opened. */
+    /** The branch is named after the main commit it starts from. So a branch that is there is the change of an earlier press on this very
+     * code: it is shown, and no second pull request is opened. When main has moved, there is a new branch, never a stale one. */
     async branchFor(main, name, path, has) {
+      const branch = `${name}-${main.commit.slice(-12)}`;
       let earlier;
       try {
-        earlier = await list(name);
+        earlier = await list(branch);
       } catch (err) {
-        if (err instanceof Stop && err.out.status === 404) return { branch: name };
+        if (err instanceof Stop && err.out.status === 404) return { branch };
         throw err;
       }
       if (earlier.files.some((f) => f.path === path) && (await read(earlier.commit, path)).includes(has)) {
-        return { shown: { earlier: true, url: `https://github.com/${repo}/compare/${encodeURIComponent(main.defaultBranch)}...${name}?expand=1` } };
+        return { shown: { earlier: true, url: `https://github.com/${repo}/compare/${encodeURIComponent(main.defaultBranch)}...${branch}?expand=1` } };
       }
-      return { branch: `${name}-${main.commit.slice(0, 7)}` };
+      return { branch };
     },
     async save(change) {
       const { pending } = await call('save_change', change);

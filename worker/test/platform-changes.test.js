@@ -57,17 +57,24 @@ describe('one press', () => {
     const { g, press } = await start();
     const r = await press();
     expect(r).toEqual({ status: 200, body: { url: 'https://github.com/alice/shop/pull/1', path: 'index.html' } });
-    expect(g.pulls[0]).toMatchObject({ title: 'Add Flisk Analytics', head: 'flisk/analytics-tag', base: 'main' });
+    expect(g.pulls[0]).toMatchObject({ title: 'Add Flisk Analytics', head: `flisk/analytics-tag-${g.first.slice(-12)}`, base: 'main' });
     expect(g.pulls[0].body).toContain('No AI model wrote this change');
-    expect(g.commits[g.branches['flisk/analytics-tag']].files['index.html'].text).toBe(withTag(PAGE, 'shop.example.com'));
+    expect(g.commits[g.branches[`flisk/analytics-tag-${g.first.slice(-12)}`]].files['index.html'].text).toBe(withTag(PAGE, 'shop.example.com'));
     expect(g.branches.main).toBe(g.first);
   });
   test('a second press shows the first change and writes nothing', async () => {
     const { g, press } = await start();
     await press();
     const writes = g.writes().length;
-    expect((await press()).body).toEqual({ earlier: true, url: 'https://github.com/alice/shop/compare/main...flisk/analytics-tag?expand=1' });
+    expect((await press()).body).toEqual({ earlier: true, url: 'https://github.com/alice/shop/compare/main...flisk/analytics-tag-' + g.first.slice(-12) + '?expand=1' });
     expect(g.writes().length).toBe(writes);
+  });
+  test('after main moved, a new press starts from the new code, past the branch of the old one', async () => {
+    const { g, press } = await start();
+    await press();
+    const moved = g.commitTo('main', { 'a.txt': g.file('x') });
+    expect((await press()).body.url).toBe('https://github.com/alice/shop/pull/2');
+    expect(g.pulls[1].head).toBe(`flisk/analytics-tag-${moved.slice(-12)}`);
   });
   test.each([
     ['the tag is there', { 'index.html': { text: `<head>${tagOf('shop.example.com')}</head>`, mode: '100644' } }, { already: true, path: 'index.html' }],
@@ -113,7 +120,7 @@ describe('GEL', () => {
     const { g, gel } = await start();
     allow(g);
     expect((await gel()).body).toEqual({ url: 'https://github.com/alice/shop/pull/1', path: GEL_PATH });
-    const files = g.commits[g.branches['flisk/gel']].files;
+    const files = g.commits[g.branches[`flisk/gel-${g.first.slice(-12)}`]].files;
     expect(Object.keys(files).sort()).toEqual([GEL_PATH, 'index.html']);
     expect(files[GEL_PATH].text).toBe(GEL_WORKFLOW);
     expect(g.branches.main).toBe(g.first);
