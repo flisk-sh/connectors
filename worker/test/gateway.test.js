@@ -148,12 +148,13 @@ describe('write -> pending -> approve', () => {
 });
 
 describe('MCP endpoint', () => {
-  test('tools/list returns exactly the four tools', async () => {
+  test('tools/list returns exactly the five tools', async () => {
     const h = harness({ fetch: createUpstream().fetch });
     const res = await h.post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' }, { auth: await appAuth(['read']) });
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.result.tools.map((t) => t.name)).toEqual(['list_connections', 'describe', 'call', 'request_status']);
+    expect(body.result.tools.map((t) => t.name)).toEqual(['list_connections', 'describe', 'read', 'call', 'request_status']);
+    expect(body.result.tools.find((t) => t.name === 'read').annotations.readOnlyHint).toBe(true);
   });
 
   test('initialize, notifications and unknown methods follow JSON-RPC', async () => {

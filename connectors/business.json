@@ -1,0 +1,47 @@
+{
+  "service": "business",
+  "title": "Flisk Business",
+  "about": "For the owner of a small shop, studio or app: whether people and AI can find a website, and who to write to first.",
+  "kind": "none",
+  "origin": "https://business.flisk.si",
+  "auth": "none",
+  "mcp": "https://business.flisk.si/mcp",
+  "note": "business.flisk.si (ADR 0178, business ADR 0003): public and keyless. The adapter is worker/src/adapters/business.js: MCP tools/call over the BUSINESS service binding. Grow limits plans for one visitor and for everybody, and calls from the gateway count as one visitor.",
+  "platformEnv": [
+    "BUSINESS"
+  ],
+  "capabilities": [
+    {
+      "id": "look_at_site",
+      "title": "Look at a website",
+      "does": "Can people and AI find this website, does its email arrive, and does a shared link look right? Each check has a state and what to fix.",
+      "access": "read",
+      "http": "GET /mcp",
+      "mcpTool": "look_at_site",
+      "input": {
+        "site": "the website, like example.com"
+      },
+      "asks": [
+        "can ChatGPT find my shop",
+        "look at my website example.com"
+      ],
+      "needsComputer": false
+    },
+    {
+      "id": "customer_plan",
+      "title": "Who to write to today",
+      "does": "A plan to find the first customers of a website: who buys it, where they are, and emails to send yourself. Nothing is sent. It takes up to two minutes, and plans are limited each day.",
+      "access": "read",
+      "http": "GET /mcp",
+      "mcpTool": "customer_plan",
+      "input": {
+        "site": "the website, like example.com"
+      },
+      "asks": [
+        "who should I write to about my shop",
+        "how do I find customers for example.com"
+      ],
+      "needsComputer": false
+    }
+  ]
+}

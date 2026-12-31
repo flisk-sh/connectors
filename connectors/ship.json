@@ -5,7 +5,7 @@
   "kind": "platform",
   "origin": "https://ship.flisk.si",
   "auth": "service-jwt",
-  "note": "Flisk Ship (ADR 0130) puts a GitHub repository online, on the person's own free sandbox provider. Each call is signed for the person and one action (ADR 0129); ship checks that the project is theirs. deploy is two calls to ship: POST /api/projects finds or creates the project, then its deploy route starts it. Secrets, provider keys, short names, stop and delete stay on ship's page. The adapter is worker/src/adapters/ship.js.",
+  "note": "Flisk Ship (ADR 0130) puts a GitHub repository online, on the person's own free sandbox provider. Each call is signed for the person and one action (ADR 0129); ship checks that the project is theirs. deploy is two calls to ship: POST /api/projects finds or creates the project, then its deploy route starts it. stop is one call, after the person's yes (ADR 0178). Secrets, provider keys, short names and delete stay on ship's page. The adapter is worker/src/adapters/ship.js.",
   "platformEnv": ["FS1_KEY"],
   "capabilities": [
     {
@@ -39,6 +39,14 @@
       "access": "write",
       "http": "POST /api/projects",
       "input": { "repo": "GitHub repository, public or private, like octo/shop", "folder": "optional: the folder the app is in, like apps/web. Leave it out and Ship uses the one saved for this project, or looks for the app itself" }
+    },
+    {
+      "id": "stop",
+      "title": "Stop an app",
+      "does": "Stops the computer that runs one of your apps, so it no longer costs anything. Data the app keeps on that computer is lost. The project stays and can be deployed again. A site without a server stays online.",
+      "access": "write",
+      "http": "POST /api/projects/{id}/stop",
+      "input": { "repo": "the repository of the project, like octo/shop", "folder": "optional: the folder, when several projects use one repository" }
     }
   ]
 }

@@ -1,4 +1,4 @@
-// The gateway: POST /api/call, POST /api/pending/<id>/approve or /refuse, and POST /mcp (four tools).
+// The gateway: POST /api/call, POST /api/pending/<id>/approve or /refuse, and POST /mcp (five tools).
 // Every answer is wrapped as {"untrusted": true, "source": "<connector>", "data": ...} when it carries upstream data.
 // Read actions run now. Write and spend actions only create a pending row; a human-approved call runs them once.
 //
@@ -752,7 +752,7 @@ export async function approvePending(ctx, claims, id) {
   }
 }
 
-// ---- MCP endpoint: exactly four tools ----
+// ---- MCP endpoint: exactly five tools ----
 
 export const MCP_TOOLS = [
   {
@@ -771,6 +771,23 @@ export const MCP_TOOLS = [
       type: 'object',
       properties: { connector: { type: 'string' } },
       required: ['connector'],
+      additionalProperties: false,
+    },
+  },
+  {
+    // The same as call for an action that only reads, under a name an app can allow without allowing changes (ADR 0178).
+    name: 'read',
+    title: 'Read',
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    description: 'Runs one action of a connector that only reads (access read in describe) and answers now. It never changes or pays anything: use call for that.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        connector: { type: 'string' },
+        action: { type: 'string' },
+        args: { type: 'object' },
+      },
+      required: ['connector', 'action'],
       additionalProperties: false,
     },
   },
@@ -844,6 +861,11 @@ async function toolCall(ctx, claims, name, args) {
     // Only outside agents have changes that somebody else approves (ADR 0155). An app of ours approves its own and gets the answer.
     if (!claims.agent) return { status: 403, body: { error: 'agents_only' } };
     return typeof args.id === 'string' ? pendingOutcome(ctx, claims, args.id) : { status: 400, body: { error: 'args', message: 'id must be the pending id that call answered with' } };
+  }
+  // read refuses an action that changes or pays before anything is parked or run. An unknown one gets the answer call gives.
+  if (name === 'read') {
+    const cap = catalog.capability(args.connector, args.action);
+    if (cap && cap.access !== 'read') return { status: 400, body: { error: 'not_a_read', message: 'this action changes something or costs money: use call, and the person approves it' } };
   }
   return runCall(ctx, claims, args.connector, args.action, args.args);
 }

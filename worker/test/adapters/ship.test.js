@@ -26,18 +26,34 @@ const run = (action, args, fetch) => call({ action, args, env, fetch, login: 'al
 const opened = (sent, action) =>
   verifyServiceJwt(sent.headers.authorization.slice(7), {
     // ship's own list for this caller (flisk-sh/ship src/service-callers.js)
-    callers: { connectors: { keys: { [KID]: publicKey }, actions: ['project_list', 'project_create', 'project_deploy', 'project_look', 'deployment_read'], why: ['approved'] } },
+    callers: { connectors: { keys: { [KID]: publicKey }, actions: ['project_list', 'project_create', 'project_deploy', 'project_look', 'deployment_read', 'project_stop'], why: ['approved'] } },
     aud: AUD, action, now: Math.floor(Date.now() / 1000),
   });
 
 describe('ship adapter', () => {
-  it('matches the catalog: reads by GET, one write', () => {
-    const [list, read, look, deploy] = catalog.capabilities;
+  it('matches the catalog: reads by GET, two writes', () => {
+    const [list, read, look, deploy, stop] = catalog.capabilities;
+    expect(stop.http).toBe(ROUTES.project_stop.join(' '));
     expect(list.http).toBe(ROUTES.project_list.join(' '));
     expect(read.http).toBe(ROUTES.deployment_read.join(' '));
     expect(look.http).toBe(ROUTES.project_look.join(' '));
     expect(deploy.http).toBe(ROUTES.project_create.join(' '));
-    expect(catalog.capabilities.map((c) => [c.id, c.access])).toEqual([['projects', 'read'], ['deployment', 'read'], ['look', 'read'], ['deploy', 'write']]);
+    expect(catalog.capabilities.map((c) => [c.id, c.access])).toEqual([['projects', 'read'], ['deployment', 'read'], ['look', 'read'], ['deploy', 'write'], ['stop', 'write']]);
+  });
+
+  it('stops the project of the repository the person approved', async () => {
+    expect(approvalSummary('stop', { repo: 'octo/shop' })).toStartWith('Stop octo/shop on Ship.');
+    const { sent, fetch } = ship([200, { projects: [{ id: 'p1', repo: 'Octo/Shop' }] }], [200, { stopped: true }]);
+    expect(await run('stop', { repo: 'octo/shop' }, fetch)).toEqual({ stopped: true, project: 'p1', repo: 'Octo/Shop' });
+    expect(sent.map((s) => `${s.method} ${s.url}`)).toEqual([`GET ${AUD}/api/projects`, `POST ${AUD}/api/projects/p1/stop`]);
+    expect(await opened(sent[1], 'project_stop')).toMatchObject({ login: 'alice', githubId: 7 });
+  });
+
+  it('asks for the folder when two projects use one repository, and refuses a repository that has none', async () => {
+    const two = ship([200, { projects: [{ id: 'p1', repo: 'octo/shop', folder: 'web' }, { id: 'p2', repo: 'octo/shop', folder: 'api' }] }]);
+    await expect(run('stop', { repo: 'octo/shop' }, two.fetch)).rejects.toThrow('Name the folder: web, api');
+    const none = ship([200, { projects: [] }]);
+    await expect(checkWrite({ action: 'stop', args: { repo: 'octo/shop' }, env, fetch: none.fetch, login: 'alice', githubId: 7 })).rejects.toThrow('no project of yours');
   });
 
   it('deploys with two calls, each with its own token for the person', async () => {
