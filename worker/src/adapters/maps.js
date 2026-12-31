@@ -64,7 +64,7 @@ function transportOf(env, fetchImpl) {
 
 // One MCP tools/call. Answers may be JSON or an SSE stream ("data:" lines). A tool that reports isError is a notice
 // (nothing found, a message to show), not a failure.
-export async function mcpCall(fetchImpl, base, tool, args) {
+export async function mcpCall(fetchImpl, base, tool, args, timeoutMs = MCP_TIMEOUT_MS) {
   let res;
   try {
     res = await fetchImpl(`${base}/mcp`, {
@@ -72,7 +72,7 @@ export async function mcpCall(fetchImpl, base, tool, args) {
       headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: args } }),
       redirect: 'manual',
-      signal: AbortSignal.timeout(MCP_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
     throw upstream('no answer');

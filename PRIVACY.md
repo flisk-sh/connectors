@@ -38,3 +38,7 @@ The rules are in [ADR 0160](docs/adr/0160-github-for-chosen-repositories.md) and
 **Buttons on platform.flisk.si:** "Add Analytics" and "Add GEL" open a pull request in one of the repositories you chose, when you press. Flisk writes only our Analytics tag or one GEL workflow file, both without an AI model ([ADR 0177](docs/adr/0177-one-press-pull-requests-from-platform.md)). For the GEL file the GitHub app has the right to change workflow files. Flisk uses it for that one file.
 
 **After you save:** the change is a commit and a pull request on GitHub under your name. Deleting your data at Flisk does not remove it there.
+
+## Flisk Business and Flisk Pages
+
+When your agent uses the `business` connector, the website you name goes to Flisk Business, which asks Flisk Platform and Flisk Grow about it. With `pages`, the text of the file you check goes to the Pages server, which keeps nothing from a check. Connectors keeps neither.

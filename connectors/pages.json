@@ -1,0 +1,44 @@
+{
+  "service": "pages",
+  "title": "Flisk Pages",
+  "about": "Checks a web page before it goes online on pages.flisk.si, and says how to put it there.",
+  "kind": "none",
+  "origin": "https://pages.flisk.si",
+  "auth": "none",
+  "mcp": "https://pages.flisk.si/mcp",
+  "note": "pages.flisk.si (ADR 0178): public and keyless, reading only. The adapter is worker/src/adapters/pages.js: MCP tools/call over the PAGES_MCP service binding. Publishing, updating and removing stay on pages.flisk.si/mcp, because publishing answers with a key that is shown once.",
+  "platformEnv": [
+    "PAGES_MCP"
+  ],
+  "capabilities": [
+    {
+      "id": "check_page",
+      "title": "Check a page",
+      "does": "Checks the text of a web page, script or SVG file with the same rules as publishing, and says what to fix. Nothing is published or stored.",
+      "access": "read",
+      "http": "GET /mcp",
+      "mcpTool": "check_page",
+      "input": {
+        "content": "the text of the file",
+        "name": "its file name, like index.html"
+      },
+      "asks": [
+        "check this page before I put it online"
+      ],
+      "needsComputer": false
+    },
+    {
+      "id": "how_to",
+      "title": "How to put a page online",
+      "does": "The steps and the one command that put a page online as a public link on pages.flisk.si.",
+      "access": "read",
+      "http": "GET /mcp",
+      "mcpTool": "how_to_put_page_online",
+      "input": {},
+      "asks": [
+        "how do I put this page online for free"
+      ],
+      "needsComputer": false
+    }
+  ]
+}

@@ -13,6 +13,7 @@ export const ROUTES = {
   project_create: ['POST', '/api/projects'],
   project_deploy: ['POST', '/api/projects/{id}/deploy'],
   project_look: ['GET', '/api/projects/{id}/look'],
+  project_stop: ['POST', '/api/projects/{id}/stop'],
   deployment_read: ['GET', '/api/deployments/{id}'],
 };
 
@@ -47,13 +48,32 @@ const PATH = /^\/[^?#\\\s\x00-\x1f\x7f]{0,199}$/;
 const BAD_PATH = 'path must be a page of the app, like /about. At most 200 characters, without spaces and without a question mark';
 
 export function approvalSummary(action, args) {
+  if (action === 'stop') {
+    const { repo, folder } = deployArgs(args);
+    return `Stop ${folder ? `the folder ${folder} of ` : ''}${repo} on Ship. The computer it runs on is stopped, and data the app keeps there is lost. It can be deployed again. A site without a server stays online`;
+  }
   if (action !== 'deploy') return null;
   const { repo, folder } = deployArgs(args);
   return `Put ${folder ? `the folder ${folder} of ` : ''}${repo} online at a public address. While it is live, later pushes to it go online without asking again. If the repository is public, people can also find the app in Flisk Search, until you turn that off on Ship`;
 }
 
 // What is stored, approved and run: the repository, written as owner/name, and the app's folder when it is named.
-export const normalizeArgs = (action, args) => (action === 'deploy' ? deployArgs(args) : args);
+export const normalizeArgs = (action, args) => (action === 'deploy' || action === 'stop' ? deployArgs(args) : args);
+
+// The one project a stop is for. The person approves a repository, not an id they cannot read.
+async function projectOf(ctx, args) {
+  const { repo, folder } = deployArgs(args);
+  const { projects } = await ask(ctx, 'project_list');
+  if (!Array.isArray(projects)) throw fail(502, 'ship gave no readable answer');
+  const found = projects.filter((p) => String(p.repo).toLowerCase() === repo.toLowerCase() && (!folder || p.folder === folder));
+  if (!found.length) throw fail(400, 'no project of yours has that repository. The action projects lists them');
+  if (found.length > 1) {
+    const folders = foundFolders(found.map((p) => p.folder));
+    throw fail(400, folders.length ? `several projects use that repository. Name the folder: ${folders.join(', ')}` : `several projects use that repository. Stop it on ${BASE}`);
+  }
+  if (!ID.test(found[0].id)) throw fail(502, 'ship gave no readable answer');
+  return found[0];
+}
 
 // Ship's own sentence about a repository it cannot read: "Ship cannot read octo/shop. ...", ending with the link where the person
 // lets Ship read a private one. With the longest name that is 300 characters, and a link that is cut off opens nothing.
@@ -82,6 +102,7 @@ async function ask(ctx, action, { id, body, query = '' } = {}) {
   const data = await res.json().catch(() => null);
   if (res.status === 409) throw fail(403, data?.needs === 'provider' ? NO_PROVIDER : 'a deploy of this project is still running. Wait until it ends, then ask again');
   if (res.status === 404 && action === 'project_look') throw fail(404, 'that is not one of your projects. The action projects lists their ids');
+  if (res.status === 404 && action === 'project_stop') throw fail(404, 'that is not one of your projects. The action projects lists them');
   if (res.status === 404) throw fail(404, 'that is not one of your deployments. The action projects lists the id of the last one of each project');
   if (res.status === 400 && data?.needs === 'repo') throw fail(400, repoRefusal(data.error));
   if (res.status === 400 && action === 'project_look') throw fail(400, BAD_PATH);
@@ -134,6 +155,11 @@ const cleanLog = (log) =>
 // Ship away or without an answer is no refusal here: the approved call asks again.
 export async function checkWrite({ action, args, env, fetch, login, githubId }) {
   const key = newestKey(env);
+  if (action === 'stop' && key) {
+    // Refused before the person is asked when there is nothing to stop. Ship without an answer is no refusal here.
+    await projectOf({ key, fetch, login, githubId }, args).catch((e) => { if (e.status === 400) throw e; });
+    return;
+  }
   if (action !== 'deploy' || !key) return;
   const { repo, folder } = deployArgs(args);
   const list = await ask({ key, fetch, login, githubId }, 'project_list', { query: `?deploy=${encodeURIComponent(repo)}${folder ? `&folder=${encodeURIComponent(folder)}` : ''}` }).catch(() => null);
@@ -167,6 +193,11 @@ export async function call({ action, args, env, fetch, login, githubId }) {
     // Written by the app, as the log is.
     for (const k of ['type', 'location', 'title', 'text']) if (seen[k] !== undefined) row[k] = seen[k] && cleanLog(seen[k]);
     return withNext(row, nextOfLook({ ...seen, newest: row.newest }));
+  }
+  if (action === 'stop') {
+    const project = await projectOf(ctx, args);
+    await ask(ctx, 'project_stop', { id: project.id });
+    return { stopped: true, project: project.id, repo: project.repo };
   }
   if (action === 'deploy') {
     const { repo, folder } = deployArgs(args);

@@ -52,6 +52,15 @@ service = "flisk-ranker"
 binding = "LINK_PREVIEW"
 service = "link-preview"
 
+# business.flisk.si and the MCP server of pages.flisk.si (the business and pages connectors, ADR 0178). Same zone, so through bindings.
+[[services]]
+binding = "BUSINESS"
+service = "flisk-business"
+
+[[services]]
+binding = "PAGES_MCP"
+service = "flisk-pages-mcp"
+
 # inference.flisk.si makes and revokes the Flisk AI key of an app a person signed in (ADR 0157). Same zone, so through a binding.
 [[services]]
 binding = "INFERENCE"
