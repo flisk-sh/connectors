@@ -44,9 +44,13 @@
     "log-injection": "report",
     "workflow-checkout-safety": "report",
     "model-deprecation": "report",
-    "llm-surface": "report"
+    "llm-surface": "report",
+    "mcp-server": "block"
   },
   "mcp_server": {
     "url": "https://connectors.flisk.si/mcp"
-  }
+  },
+  "enforce": [
+    "mcp-server"
+  ]
 }
