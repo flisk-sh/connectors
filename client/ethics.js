@@ -1,4 +1,4 @@
-// gel:shared ethics/ethics.js 31fb83ff
+// gel:shared ethics/ethics.js 2ccf666b
 // The ethics check (flisk-sh/connectors ADR 0174): is this from a place that we trust? The list is ethics/rules.json there, served at RULES_URL.
 // Pure, except loadRules. Its tests are in flisk-sh/connectors (client/ethics.test.js) and tests/ethics-gate.test.mjs of flisk-sh/gel.
 // Three answers. 'trusted': a person put the place on the list. 'blocked': a person took it off for good. 'unknown': everything else.
@@ -49,18 +49,34 @@ function githubName(host, path) {
   return `${owner}/${hasRepo ? repo.replace(/\.git$/, '') : ''}`.replace(/\/$/, '').toLowerCase();
 }
 
-// A copy of a page is that page: an archive or a file service in front of a blocked place is stopped too. A copy is never trusted for it.
-const JSDELIVR = ['cdn.jsdelivr.net', 'fastly.jsdelivr.net', 'gcore.jsdelivr.net'];
+// A copy of a page is that page: an archive, a file service or a translation in front of a blocked place is stopped too. A copy is never trusted for it.
+// A short address that does not say what it copies (archive.ph/AbCd1) cannot be read, so it stays unknown.
+// The files of a GitHub project behind another host: the folder in front of the account, or '' when the account comes first.
+const GITHUB_FILES = { 'cdn.jsdelivr.net': 'gh', 'fastly.jsdelivr.net': 'gh', 'gcore.jsdelivr.net': 'gh', 'cdn.statically.io': 'gh', 'raw.githack.com': '', 'rawcdn.githack.com': '' };
+// Hosts that show the page whose address stands in their path, after a date or a word.
+const PAGE_IN_PATH = { 'web.archive.org': /^\/web\/[^/]+\/(.+)$/, 'r.jina.ai': /^\/(.+)$/ };
+for (const end of ['today', 'ph', 'is', 'li', 'md', 'vn', 'fo']) PAGE_IN_PATH[`archive.${end}`] = /^\/(?:(?:newest|oldest|timegate|\d{4,14})\/(.+)|(https?(?::|%3a).+))$/i;
+// Hosts that show the page named in their question: the name of the field, or '' when the whole question is the address.
+const PAGE_IN_QUERY = { 'translate.google.com': 'u', 'htmlpreview.github.io': '' };
+
+const withScheme = (address) => (/^https?:/i.test(address) ? address.replace(/^(https?):\/*/i, '$1://') : `http://${address}`);
 function copyOf(url) {
   const host = url.hostname.replace(/\.$/, '');
-  if (JSDELIVR.includes(host)) {
-    const [kind, owner, repo] = url.pathname.split('/').filter(Boolean).map(decoded);
-    return kind?.toLowerCase() === 'gh' && owner && repo ? `github:${owner}/${repo.split('@')[0].replace(/\.git$/, '')}` : null;
+  if (Object.hasOwn(GITHUB_FILES, host)) {
+    const parts = url.pathname.split('/').filter(Boolean).map(decoded);
+    if (GITHUB_FILES[host] && parts.shift()?.toLowerCase() !== GITHUB_FILES[host]) return null;
+    const [owner, repo] = parts;
+    return owner && repo ? `github:${owner}/${repo.split('@')[0].replace(/\.git$/, '')}` : null;
   }
-  const kept = host === 'web.archive.org' && /^\/web\/[^/]+\/(.+)$/.exec(url.pathname)?.[1];
-  if (!kept) return null;
-  const address = /^https?%3a/i.test(kept) ? decoded(kept) : kept + url.search;
-  return /^https?:/i.test(address) ? address.replace(/^(https?):\/*/i, '$1://') : `http://${address}`;
+  // Google writes a.b-c.com as a-b--c-com.translate.goog.
+  if (host.endsWith('.translate.goog')) return `http://${host.slice(0, -'.translate.goog'.length).replace(/--|-/g, (dash) => (dash === '-' ? '.' : '-'))}${url.pathname}`;
+  if (Object.hasOwn(PAGE_IN_QUERY, host)) {
+    const field = PAGE_IN_QUERY[host], page = field ? url.searchParams.get(field) : decoded(url.search.slice(1));
+    return page ? withScheme(page) : null;
+  }
+  const found = Object.hasOwn(PAGE_IN_PATH, host) && PAGE_IN_PATH[host].exec(url.pathname), page = found && (found[1] ?? found[2]);
+  if (!page) return null;
+  return withScheme(/^https?%3a/i.test(page) ? decoded(page) : page + url.search);
 }
 
 const answer = (name, side, has) => (has(side('blocked'), name) ? 'blocked' : has(side('trusted'), name) ? 'trusted' : 'unknown');
