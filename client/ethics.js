@@ -1,3 +1,4 @@
+// gel:shared ethics/ethics.js 31fb83ff
 // The ethics check (flisk-sh/connectors ADR 0174): is this from a place that we trust? The list is ethics/rules.json there, served at RULES_URL.
 // Pure, except loadRules. Its tests are in flisk-sh/connectors (client/ethics.test.js) and tests/ethics-gate.test.mjs of flisk-sh/gel.
 // Three answers. 'trusted': a person put the place on the list. 'blocked': a person took it off for good. 'unknown': everything else.
