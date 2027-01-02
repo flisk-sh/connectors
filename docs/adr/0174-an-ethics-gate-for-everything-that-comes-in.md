@@ -72,7 +72,7 @@ Forms were first going to hold what is `unknown` for a person. The owner chose o
 
 - **`connectors/ethics.json`** describes the connector. It has two read actions: `rules` gives the whole list, and `check` takes up to 50 addresses and gives an answer for each. Agents and Chat use `check`.
 - **`connectors.flisk.si/ethics/rules.json`** is the list for our sites and for GEL.
-- **A copy is the page.** A web.archive.org copy, or a jsDelivr file of a GitHub project, is blocked when the original is. A copy is never trusted because the original is. Other copy services are not recognised.
+- **A copy is the page.** A copy is blocked when the original is, and never trusted because the original is. The check knows web.archive.org, archive.today, r.jina.ai, Google Translate, and the files of a GitHub project behind jsDelivr, Statically, GitHack and HTML Preview. Another service, or a short address that does not name the page it copies (`archive.ph/AbCd1`), is `unknown`.
 - **`client/ethics.js`** is the check itself, one small function without a network call. Its source is `templates/shared/ethics/ethics.js` in flisk-sh/gel, which brings every copy up to date by itself.
 - **GEL** runs the same function on every pull request from outside, in all repositories, and leaves the answer for the merge job.
 - A site reads the list at most every five minutes in each Cloudflare location, and carries a copy from its last deploy.

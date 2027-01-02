@@ -1,6 +1,6 @@
 # 0159. Chat works on a project's code
 
-Status: Accepted (2026-12-25, by the owner). The connectors part is built and switched off. The parts of chat are not built. It needs [0160](0160-github-for-chosen-repositories.md) (which repositories Flisk may touch) and [0161](0161-a-person-saves-each-change.md) (what waits for a yes).
+Status: Accepted (2026-12-25, by the owner). On for everybody since 2026-12-27, steps 1 to 3. `copy_repository` (step 4) and `get_checks` (step 5) are not built. It needs [0160](0160-github-for-chosen-repositories.md) (which repositories Flisk may touch) and [0161](0161-a-person-saves-each-change.md) (what waits for a yes).
 
 ## In short
 
