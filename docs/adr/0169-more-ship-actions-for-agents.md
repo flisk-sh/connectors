@@ -1,6 +1,6 @@
 # 0169. The ship connector can look, list deploys, name missing secrets and stop
 
-Status: `look` is accepted (2026-12-27, by the owner). `deployments`, `secrets` and `stop` are proposed. Adds to [0130](0130-add-ship-connector.md). Ship's side is its ADRs 0052, 0053 and 0054. Part of [0164](0164-work-that-needs-no-computer-of-the-owner.md).
+Status: `look` is accepted (2026-12-27, by the owner). `stop` was accepted in [0178](0178-an-agent-reads-apart-and-reaches-business-and-pages.md) and is built. `deployments` and `secrets` are proposed. Adds to [0130](0130-add-ship-connector.md). Ship's side is its ADRs 0052, 0053 and 0054. Part of [0164](0164-work-that-needs-no-computer-of-the-owner.md).
 
 ## In short
 

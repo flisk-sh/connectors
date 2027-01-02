@@ -1,6 +1,6 @@
 # 0163. Switch between any accounts, on every Flisk site
 
-Status: Accepted (2026-12-26, by the owner). Nothing here is built yet. It extends [0139](0139-switch-between-users.md): 20 accounts and not five, two more kinds of account, and every site. It keeps the five rules of [0133](0133-switch-accounts.md). It adds two ways to sign in to [0137](0137-a-flisk-user.md) and changes the order in [0145](0145-what-is-built-next-for-users-and-their-data.md).
+Status: Accepted (2026-12-26, by the owner). Built on 2026-12-27: step 1, and from step 3 the list of up to 20 accounts, on 17 sites. "Sign out everywhere" ends that list, not the sites that are open. Steps 2, 4 and 5 are not built. It extends [0139](0139-switch-between-users.md): 20 accounts and not five, two more kinds of account, and every site. It keeps the five rules of [0133](0133-switch-accounts.md). It adds two ways to sign in to [0137](0137-a-flisk-user.md) and changes the order in [0145](0145-what-is-built-next-for-users-and-their-data.md).
 
 ## In short
 

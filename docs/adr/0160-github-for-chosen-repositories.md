@@ -1,6 +1,6 @@
 # 0160. GitHub for the repositories a person chooses
 
-Status: Accepted (2026-12-25, by the owner). Built in connectors and switched off, until the app is registered. The Workflows right was added on 2026-12-30 by [0177](0177-one-press-pull-requests-from-platform.md). This is a new access right. It changes the sign-in of the `github` connector in [0102](0102-migrate-github.md). Needed by [0159](0159-chat-works-on-a-projects-code.md).
+Status: Accepted (2026-12-25, by the owner). Built, and on since 2026-12-27 with the app "Flisk Chat Projects". The Workflows right was added on 2026-12-30 by [0177](0177-one-press-pull-requests-from-platform.md). This is a new access right. It changes the sign-in of the `github` connector in [0102](0102-migrate-github.md). Needed by [0159](0159-chat-works-on-a-projects-code.md).
 
 ## In short
 
